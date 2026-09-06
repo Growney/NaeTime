@@ -1,4 +1,5 @@
 using NaeTime.Events.Domain;
+using NaeTime.Events.Integration;
 using NaeTime.Hardware.ELRS.Abstractions;
 using NaeTime.Query.Abstractions;
 using NaeTime.Query.Abstractions.Models;
@@ -13,7 +14,6 @@ internal class BackpackReactions
     private readonly IPilotQueryHandler _pilotQueryHandler;
     private readonly ITimingQueryHandler _openPracticeQueryHandler;
 
-
     public BackpackReactions(IBackpackConnectorProvider backpackConnectorProvider, IHardwareQueryHandler hardwareQueryHandler, IPilotQueryHandler pilotQueryHandler, ITimingQueryHandler openPracticeQueryHandler)
     {
         _backpackConnectorProvider = backpackConnectorProvider ?? throw new ArgumentNullException(nameof(backpackConnectorProvider));
@@ -21,8 +21,7 @@ internal class BackpackReactions
         _pilotQueryHandler = pilotQueryHandler ?? throw new ArgumentNullException(nameof(pilotQueryHandler));
         _openPracticeQueryHandler = openPracticeQueryHandler ?? throw new ArgumentNullException(nameof(openPracticeQueryHandler));
     }
-    private Task When(OpenPracticePilotDetectionTriggered occured) => TriggerLap(occured.SessionId, occured.TrackId, occured.PilotId, occured.DetectionId);
-    private Task When(OpenPracticePilotDetectionOccured occured) => TriggerLap(occured.SessionId, occured.TrackId, occured.PilotId, occured.DetectionId);
+    private Task When(LiveDetectionAssignedToPilot occured) => TriggerLap(occured.SessionId, occured.TrackId, occured.PilotId, occured.DetectionId);
 
     private async Task TriggerLap(Guid sessionId, Guid trackId, Guid pilotId, Guid detectionId)
     {
@@ -73,7 +72,6 @@ internal class BackpackReactions
 
         double filteredTime = filteredLaps.Sum(x => x.Duration.TotalSeconds);
         double filteredLapsCount = filteredLaps.Count();
-
 
         foreach (SerialELRSBackpackInterface backpack in backpacks)
         {

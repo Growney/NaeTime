@@ -1,4 +1,5 @@
 ﻿using NaeTime.Reactions;
+using NaeTime.Reactions.Abstractions;
 using System.Threading.Channels;
 
 namespace Microsoft.Extensions.DependencyInjection;

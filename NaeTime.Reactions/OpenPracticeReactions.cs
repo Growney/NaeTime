@@ -3,9 +3,6 @@ using NaeTime.Command.Abstractions;
 using NaeTime.Command.Aggregates;
 using NaeTime.Events.Domain;
 using NaeTime.Query.Abstractions;
-using NaeTime.Query.Abstractions.Models;
-using System.Text;
-using static System.Collections.Specialized.BitVector32;
 
 namespace NaeTime.Reactions;
 

@@ -1,6 +1,5 @@
 ﻿using NaeTime.Announcer.Abstractions;
 using NaeTime.Collections;
-using NaeTime.Events.Domain;
 using NaeTime.Hardware.Frequency;
 using NaeTime.Query.Abstractions;
 using NaeTime.Query.Abstractions.Models;
