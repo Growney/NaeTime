@@ -1,10 +1,9 @@
 ﻿using ELRS.Backpack;
-using EventDbLite.Reactions.Abstractions;
 using Microsoft.Extensions.Hosting;
 using NaeTime.Events.Integration;
+using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Hardware.ELRS.Abstractions;
 using NaeTime.Query.Abstractions;
-using NaeTime.Reactions.Abstractions;
 using System.Collections.Concurrent;
 
 namespace NaeTime.Hardware.ELRS;

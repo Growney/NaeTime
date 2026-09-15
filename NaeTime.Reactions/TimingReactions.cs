@@ -2,10 +2,10 @@
 using NaeTime.Command.Aggregates;
 using NaeTime.Events.Domain;
 using NaeTime.Events.Integration;
+using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Query.Abstractions;
 using NaeTime.Query.Abstractions.Models;
 using NaeTime.Query.Abstractions.Projections;
-using NaeTime.Reactions.Abstractions;
 
 namespace NaeTime.Reactions;
 
@@ -38,11 +38,13 @@ public class TimingReactions
             return;
         }
 
-        await HandleSessionDetection(activeSession.Id, detectionId, activeSession.TrackId, lane, utcTime);
+        await HandleSessionDetection(activeSession.Id, activeSession.Type, detectionId, activeSession.TrackId, lane, utcTime);
     }
-    private async Task HandleSessionDetection(Guid sessionId, Guid detectionId, Guid trackId, byte lane, DateTime utcTime)
+    private async Task HandleSessionDetection(Guid sessionId, Query.Abstractions.Models.SessionType sessionType, Guid detectionId, Guid trackId, byte lane, DateTime utcTime)
     {
-        await _eventChannel.PublishAsync(new LiveDetectionAssignedToSession(sessionId, detectionId));
+        var eventSessionType = GetEventSessionType(sessionType);
+
+        await _eventChannel.PublishAsync(new LiveDetectionAssignedToSession(sessionId, eventSessionType, detectionId));
 
         _laneConfigurationProjection = await _projectionProvider.CloneOrPull(_laneConfigurationProjection);
 
@@ -53,18 +55,18 @@ public class TimingReactions
             return;
         }
 
-        await _eventChannel.PublishAsync(new LiveDetectionAssignedToPilot(sessionId, trackId, detectionId, lanePilot.Value));
+        await _eventChannel.PublishAsync(new LiveDetectionAssignedToPilot(sessionId, eventSessionType, trackId, detectionId, lanePilot.Value));
 
         _timingProjection = await _projectionProvider.CloneOrPull(_timingProjection);
 
         var lastDetection = _timingProjection.Object.GetLastPilotDetection(sessionId, trackId, lanePilot.Value);
 
-        if(lastDetection?.Id != detectionId)
+        if (lastDetection?.Id != detectionId)
         {
             return;
         }
 
-        await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(sessionId, trackId, detectionId, lanePilot.Value, utcTime));
+        await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(sessionId, eventSessionType, trackId, detectionId, lanePilot.Value, utcTime));
     }
 
     private async Task When(DetectionPilotOverridden detection)
@@ -91,32 +93,36 @@ public class TimingReactions
             return;
         }
 
+        var currentSessionType = GetEventSessionType(currentContext.Value.sessionType);
+
         if (previousPilotId.HasValue && previousContext.HasValue)
         {
+            var previousSessionType = GetEventSessionType(previousContext.Value.sessionType);
+
             var previousLastDetection = previousTimingProjection?.Object.GetLastPilotDetection(previousContext.Value.sessionId, previousContext.Value.trackId, previousPilotId.Value);
             if (previousLastDetection?.Id == detection.Id)
             {
                 var oldPilotNewLastDetection = _timingProjection.Object.GetLastPilotDetection(previousContext.Value.sessionId, previousContext.Value.trackId, previousPilotId.Value);
                 if (oldPilotNewLastDetection is null)
                 {
-                    await _eventChannel.PublishAsync(new PilotsMostRecentDetectionCleared(previousContext.Value.sessionId, previousContext.Value.trackId, previousPilotId.Value));
+                    await _eventChannel.PublishAsync(new PilotsMostRecentDetectionCleared(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, previousPilotId.Value));
                 }
                 else
                 {
-                    await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(previousContext.Value.sessionId, previousContext.Value.trackId, oldPilotNewLastDetection.Id, previousPilotId.Value, oldPilotNewLastDetection.UtcTime));
+                    await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, oldPilotNewLastDetection.Id, previousPilotId.Value, oldPilotNewLastDetection.UtcTime));
                 }
             }
 
-            await _eventChannel.PublishAsync(new PilotsTimingChanged(previousContext.Value.sessionId, previousContext.Value.trackId, previousPilotId.Value));
+            await _eventChannel.PublishAsync(new PilotsTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, previousPilotId.Value));
         }
 
         var newPilotLastDetection = _timingProjection.Object.GetLastPilotDetection(currentContext.Value.sessionId, currentContext.Value.trackId, newPilotId.Value);
         if (newPilotLastDetection?.Id == detection.Id)
         {
-            await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(currentContext.Value.sessionId, currentContext.Value.trackId, detection.Id, newPilotId.Value, currentDetection.UtcTime));
+            await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, detection.Id, newPilotId.Value, currentDetection.UtcTime));
         }
 
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(currentContext.Value.sessionId, currentContext.Value.trackId, newPilotId.Value));
+        await _eventChannel.PublishAsync(new PilotsTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, newPilotId.Value));
     }
 
     private async Task When(DetectionSessionOverridden detection)
@@ -146,32 +152,36 @@ public class TimingReactions
             return;
         }
 
+        var currentSessionType = GetEventSessionType(currentContext.Value.sessionType);
+
         if (previousContext.HasValue)
         {
+
+            var previousSessionType = GetEventSessionType(previousContext.Value.sessionType);
             var previousLastDetection = previousTimingProjection?.Object.GetLastPilotDetection(previousContext.Value.sessionId, previousContext.Value.trackId, pilotId);
             if (previousLastDetection?.Id == detection.Id)
             {
                 var oldSessionNewLastDetection = _timingProjection.Object.GetLastPilotDetection(previousContext.Value.sessionId, previousContext.Value.trackId, pilotId);
                 if (oldSessionNewLastDetection is null)
                 {
-                    await _eventChannel.PublishAsync(new PilotsMostRecentDetectionCleared(previousContext.Value.sessionId, previousContext.Value.trackId, pilotId));
+                    await _eventChannel.PublishAsync(new PilotsMostRecentDetectionCleared(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, pilotId));
                 }
                 else
                 {
-                    await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(previousContext.Value.sessionId, previousContext.Value.trackId, oldSessionNewLastDetection.Id, pilotId, oldSessionNewLastDetection.UtcTime));
+                    await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, oldSessionNewLastDetection.Id, pilotId, oldSessionNewLastDetection.UtcTime));
                 }
             }
 
-            await _eventChannel.PublishAsync(new PilotsTimingChanged(previousContext.Value.sessionId, previousContext.Value.trackId, pilotId));
+            await _eventChannel.PublishAsync(new PilotsTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, pilotId));
         }
 
         var newSessionLastDetection = _timingProjection.Object.GetLastPilotDetection(currentContext.Value.sessionId, currentContext.Value.trackId, pilotId);
         if (newSessionLastDetection?.Id == detection.Id)
         {
-            await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(currentContext.Value.sessionId, currentContext.Value.trackId, detection.Id, pilotId, currentDetection.UtcTime));
+            await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, detection.Id, pilotId, currentDetection.UtcTime));
         }
 
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(currentContext.Value.sessionId, currentContext.Value.trackId, pilotId));
+        await _eventChannel.PublishAsync(new PilotsTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, pilotId));
     }
 
     private async Task When(DetectionStatusSet detection)
@@ -193,7 +203,8 @@ public class TimingReactions
             return;
         }
 
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, context.Value.trackId, currentDetection.PilotId.Value));
+        var sessionType = GetEventSessionType(context.Value.sessionType);
+        await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value));
     }
 
     private async Task When(DetectionMoved detection)
@@ -219,36 +230,32 @@ public class TimingReactions
 
         var currentLastDetection = _timingProjection.Object.GetLastPilotDetection(context.Value.sessionId, context.Value.trackId, currentDetection.PilotId.Value);
         var previousLastDetection = previousTimingProjection?.Object.GetLastPilotDetection(context.Value.sessionId, context.Value.trackId, currentDetection.PilotId.Value);
+        var sessionType = GetEventSessionType(context.Value.sessionType);
 
         if (currentLastDetection?.Id == detection.Id)
         {
-            await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(context.Value.sessionId, context.Value.trackId, detection.Id, currentDetection.PilotId.Value, detection.UtcTime));
+            await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(context.Value.sessionId, sessionType, context.Value.trackId, detection.Id, currentDetection.PilotId.Value, detection.UtcTime));
         }
         else if (previousLastDetection?.Id == detection.Id)
         {
             if (currentLastDetection is null)
             {
-                await _eventChannel.PublishAsync(new PilotsMostRecentDetectionCleared(context.Value.sessionId, context.Value.trackId, currentDetection.PilotId.Value));
+                await _eventChannel.PublishAsync(new PilotsMostRecentDetectionCleared(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value));
             }
             else
             {
-                await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(context.Value.sessionId, context.Value.trackId, currentLastDetection.Id, currentDetection.PilotId.Value, currentLastDetection.UtcTime));
+                await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentLastDetection.Id, currentDetection.PilotId.Value, currentLastDetection.UtcTime));
             }
         }
 
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, context.Value.trackId, currentDetection.PilotId.Value));
+        await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value));
     }
 
-    private async Task<(Guid sessionId, Guid trackId)?> ResolveSessionAndTrack(Guid? sessionId, Guid? trackId)
+    private async Task<(Guid sessionId, Query.Abstractions.Models.SessionType sessionType, Guid trackId)?> ResolveSessionAndTrack(Guid? sessionId, Guid? trackId)
     {
         if (!sessionId.HasValue)
         {
             return null;
-        }
-
-        if (trackId.HasValue)
-        {
-            return (sessionId.Value, trackId.Value);
         }
 
         _sessionProjection = await _projectionProvider.CloneOrPull(_sessionProjection);
@@ -259,6 +266,13 @@ public class TimingReactions
             return null;
         }
 
-        return (sessionInfo.Id, sessionInfo.TrackId);
+        return (sessionInfo.Id, sessionInfo.Type, trackId ?? sessionInfo.TrackId);
     }
+
+    private NaeTime.Events.Integration.Models.SessionType GetEventSessionType(Query.Abstractions.Models.SessionType sessionType) =>
+        sessionType switch
+        {
+            SessionType.OpenPractice => Events.Integration.Models.SessionType.OpenPractice,
+            _ => throw new NotImplementedException()
+        };
 }

@@ -2,10 +2,10 @@
 using ImmersionRC.LapRF.Abstractions;
 using NaeTime.Command.Abstractions;
 using NaeTime.Hardware.Abstractions;
-using NaeTime.Timing.ImmersionRC.Abstractions;
+using NaeTime.Hardware.ImmersionRC.Abstractions;
 using System.Net;
 
-namespace NaeTime.Timing.ImmersionRC;
+namespace NaeTime.Hardware.ImmersionRC;
 internal class LapRFConnectionFactory : ILapRFConnectionFactory
 {
     private readonly ILapRFCommunicationFactory _communicationFactory;
@@ -25,7 +25,7 @@ internal class LapRFConnectionFactory : ILapRFConnectionFactory
         _rssiChannel = rssiChannel;
     }
 
-    public LapRFConnection CreateEthernetConnection(Guid timerId, IPAddress address, ushort port)
+    public ILapRFConnection CreateEthernetConnection(Guid timerId, IPAddress address, ushort port)
     {
         ILapRFCommunication communication = _communicationFactory.CreateEthernetCommunication(address, port);
         ILapRFProtocol protocol = _protocolFactory.Create(communication);

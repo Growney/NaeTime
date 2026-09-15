@@ -1,5 +1,5 @@
-﻿using NaeTime.Reactions;
-using NaeTime.Reactions.Abstractions;
+﻿using NaeTime.Events.Integration.Abstractions;
+using NaeTime.Reactions;
 using System.Threading.Channels;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -18,6 +18,9 @@ public static class IServiceCollectionExtensions
 
         services.AddConstantReactionClass<OpenPracticeReactions>();
         services.AddConstantReactionClass<TimingReactions>();
+        services.AddConstantReactionClass<ElrsBackpackConnectorReactions>();
+        services.AddConstantReactionClass<ImmersionRCLapRFConnectorReactions>();
+        services.AddConstantReactionClass<NaeTimeNodeConnectorReactions>();
 
         return services;
     }

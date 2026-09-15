@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -16,6 +16,8 @@
     <ProjectReference Include="..\NaeTime.Bytes\NaeTime.Bytes.csproj" />
     <ProjectReference Include="..\NaeTime.Collections\NaeTime.Collections.csproj" />
     <ProjectReference Include="..\NaeTime.Command.Abstractions\NaeTime.Command.Abstractions.csproj" />
+    <ProjectReference Include="..\NaeTime.Events\NaeTime.Events.csproj" />
+    <ProjectReference Include="..\NaeTime.Events.Integration\NaeTime.Events.Integration.csproj" />
     <ProjectReference Include="..\NaeTime.Hardware\NaeTime.Hardware.csproj" />
     <ProjectReference Include="..\NaeTime.Query.Abstractions\NaeTime.Query.Abstractions.csproj" />
   </ItemGroup>

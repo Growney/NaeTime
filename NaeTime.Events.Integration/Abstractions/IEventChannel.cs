@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace NaeTime.Reactions.Abstractions;
+namespace NaeTime.Events.Integration.Abstractions;
 
 public interface IEventChannel
 {

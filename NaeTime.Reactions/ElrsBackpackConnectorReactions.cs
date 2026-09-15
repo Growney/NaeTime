@@ -1,8 +1,8 @@
 ﻿using EventDbLite.Abstractions;
 using NaeTime.Events.Domain;
 using NaeTime.Events.Integration;
+using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Query.Abstractions.Projections;
-using NaeTime.Reactions.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Text;

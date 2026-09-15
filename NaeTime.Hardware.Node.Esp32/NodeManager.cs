@@ -1,26 +1,28 @@
-﻿using EventDbLite.Reactions.Abstractions;
 using Microsoft.Extensions.Hosting;
+using NaeTime.Events.Integration;
+using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Hardware.Node.Esp32.Abstractions;
 using NaeTime.Query.Abstractions;
 using System.Collections.Concurrent;
 using System.Net;
 
 namespace NaeTime.Hardware.Node.Esp32;
+
 internal class NodeManager : BackgroundService
 {
     private readonly INodeConnectionFactory _connectionFactory;
     private readonly IHardwareQueryHandler _queryHandler;
     private readonly INodeConnectionProvider _connectionProvider;
-    private readonly IReactionProviderFactory _reactionProviderFactory;
+    private readonly IEventChannel _eventChannel;
 
-    private readonly ConcurrentDictionary<Guid, INodeConnection> _hardwareProcesses = new();
+    private readonly ConcurrentDictionary<Guid, INodeConnection> _nodeConnections = new();
 
-    public NodeManager(INodeConnectionFactory connectionFactory, IHardwareQueryHandler queryHandler, INodeConnectionProvider connectionProvider, IReactionProviderFactory reactionProviderFactory)
+    public NodeManager(INodeConnectionFactory connectionFactory, IHardwareQueryHandler queryHandler, INodeConnectionProvider connectionProvider, IEventChannel eventChannel)
     {
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
         _queryHandler = queryHandler ?? throw new ArgumentNullException(nameof(queryHandler));
         _connectionProvider = connectionProvider ?? throw new ArgumentNullException(nameof(connectionProvider));
-        _reactionProviderFactory = reactionProviderFactory ?? throw new ArgumentException("Connection factory must implement IServiceProvider to allow access to reaction provider.", nameof(connectionFactory));
+        _eventChannel = eventChannel ?? throw new ArgumentNullException(nameof(eventChannel));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -31,49 +33,37 @@ internal class NodeManager : BackgroundService
         {
             INodeConnection connection = device switch
             {
-                NaeTime.Query.Abstractions.Models.NetworkNaeTimeNode ethernetDevice => _connectionFactory.CreateTcpConnection(ethernetDevice.Id, System.Net.IPAddress.Parse(ethernetDevice.IPAddress), ethernetDevice.Port),
+                Query.Abstractions.Models.NetworkNaeTimeNode ethernetDevice => _connectionFactory.CreateTcpConnection(device.Id, IPAddress.Parse(ethernetDevice.IPAddress), ethernetDevice.Port),
                 _ => throw new NotSupportedException($"NaeTime node device type {device.GetType().FullName} is not supported.")
             };
 
             _connectionProvider.SetNodeConnection(device.Id, connection);
-            _hardwareProcesses[device.Id] = connection;
+            _nodeConnections[device.Id] = connection;
+
             await connection.Start();
         }
 
-        await Task.WhenAll(
-            _reactionProviderFactory.On<Events.NaeTimeNodeNetworkConfigurationChanged>(HandleNetworkConfigurationChange, stoppingToken),
-            _reactionProviderFactory.On<Events.NaeTimeNodeNetworkDeviceRegistered>(HandleNetworkDeviceRegistered, stoppingToken));
+        await _eventChannel.On<NaeTimeNodeInterfaceConfigured>(HandleNodeConfigured, stoppingToken);
     }
 
-    private async Task HandleNetworkConfigurationChange(Events.NaeTimeNodeNetworkConfigurationChanged e)
+    private async Task HandleNodeConfigured(NaeTimeNodeInterfaceConfigured e)
     {
-        if (_hardwareProcesses.TryGetValue(e.TimerId, out INodeConnection? existingConnection))
+        if (!IPAddress.TryParse(e.IPAddress, out IPAddress? address))
         {
-            await existingConnection.Stop();
-            _hardwareProcesses.TryRemove(e.TimerId, out _);
+            return;
         }
-        if (IPAddress.TryParse(e.IPAddress, out IPAddress? ipAddress))
-        {
-            INodeConnection connection = _connectionFactory.CreateTcpConnection(e.TimerId, ipAddress, e.Port);
-            _connectionProvider.SetNodeConnection(e.TimerId, connection);
-            _hardwareProcesses[e.TimerId] = connection;
-            await connection.Start();
-        }
-    }
 
-    private async Task HandleNetworkDeviceRegistered(Events.NaeTimeNodeNetworkDeviceRegistered e)
-    {
-        if (_hardwareProcesses.TryGetValue(e.TimerId, out INodeConnection? existingConnection))
+        if (_nodeConnections.TryGetValue(e.Id, out INodeConnection? existingConnection))
         {
             await existingConnection.Stop();
-            _hardwareProcesses.TryRemove(e.TimerId, out _);
+            _nodeConnections.TryRemove(e.Id, out _);
         }
-        if (IPAddress.TryParse(e.IPAddress, out IPAddress? ipAddress))
-        {
-            INodeConnection connection = _connectionFactory.CreateTcpConnection(e.TimerId, ipAddress, e.Port);
-            _connectionProvider.SetNodeConnection(e.TimerId, connection);
-            _hardwareProcesses[e.TimerId] = connection;
-            await connection.Start();
-        }
+
+        INodeConnection connection = _connectionFactory.CreateTcpConnection(e.Id, address, e.Port);
+
+        _connectionProvider.SetNodeConnection(e.Id, connection);
+        _nodeConnections[e.Id] = connection;
+
+        await connection.Start();
     }
 }

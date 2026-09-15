@@ -1,7 +1,7 @@
 ﻿using System.Net;
 
-namespace NaeTime.Timing.ImmersionRC.Abstractions;
-internal interface ILapRFConnectionFactory
+namespace NaeTime.Hardware.ImmersionRC.Abstractions;
+public interface ILapRFConnectionFactory
 {
-    LapRFConnection CreateEthernetConnection(Guid timerId, IPAddress address, ushort port);
+    ILapRFConnection CreateEthernetConnection(Guid timerId, IPAddress address, ushort port);
 }

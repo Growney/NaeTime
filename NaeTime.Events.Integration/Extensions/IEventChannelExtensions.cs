@@ -1,9 +1,8 @@
-﻿using NaeTime.Reactions.Abstractions;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace NaeTime.Reactions.Abstractions;
+namespace NaeTime.Events.Integration.Abstractions;
 
 public static class IEventChannelExtensions
 {

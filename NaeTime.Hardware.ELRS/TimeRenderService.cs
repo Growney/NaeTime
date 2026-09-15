@@ -1,27 +1,42 @@
-using NaeTime.Events.Domain;
+using Microsoft.Extensions.Hosting;
 using NaeTime.Events.Integration;
+using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Hardware.ELRS.Abstractions;
 using NaeTime.Query.Abstractions;
 using NaeTime.Query.Abstractions.Models;
-using System.Security.Cryptography;
+using System.Diagnostics.Tracing;
 
 namespace NaeTime.Hardware.ELRS;
 
-internal class BackpackReactions
+internal class TimeRenderService : BackgroundService
 {
     private readonly IBackpackConnectorProvider _backpackConnectorProvider;
     private readonly IHardwareQueryHandler _hardwareQueryHandler;
     private readonly IPilotQueryHandler _pilotQueryHandler;
     private readonly ITimingQueryHandler _openPracticeQueryHandler;
+    private readonly IEventChannel _eventChannel;
 
-    public BackpackReactions(IBackpackConnectorProvider backpackConnectorProvider, IHardwareQueryHandler hardwareQueryHandler, IPilotQueryHandler pilotQueryHandler, ITimingQueryHandler openPracticeQueryHandler)
+    public TimeRenderService(IBackpackConnectorProvider backpackConnectorProvider, IHardwareQueryHandler hardwareQueryHandler, IPilotQueryHandler pilotQueryHandler, ITimingQueryHandler openPracticeQueryHandler, IEventChannel eventChannel)
     {
         _backpackConnectorProvider = backpackConnectorProvider ?? throw new ArgumentNullException(nameof(backpackConnectorProvider));
         _hardwareQueryHandler = hardwareQueryHandler ?? throw new ArgumentNullException(nameof(hardwareQueryHandler));
         _pilotQueryHandler = pilotQueryHandler ?? throw new ArgumentNullException(nameof(pilotQueryHandler));
         _openPracticeQueryHandler = openPracticeQueryHandler ?? throw new ArgumentNullException(nameof(openPracticeQueryHandler));
+        _eventChannel = eventChannel ?? throw new ArgumentNullException(nameof(eventChannel));
     }
-    private Task When(LiveDetectionAssignedToPilot occured) => TriggerLap(occured.SessionId, occured.TrackId, occured.PilotId, occured.DetectionId);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await foreach (var assignedDetection in _eventChannel.SubscribeAsync<LiveDetectionAssignedToPilot>(stoppingToken))
+        {
+            await(assignedDetection.SessionType switch
+            {
+                Events.Integration.Models.SessionType.OpenPractice => TriggerLap(assignedDetection.SessionId, assignedDetection.TrackId, assignedDetection.PilotId, assignedDetection.DetectionId),
+                _ => Task.CompletedTask
+            });
+        }
+    }
+
 
     private async Task TriggerLap(Guid sessionId, Guid trackId, Guid pilotId, Guid detectionId)
     {

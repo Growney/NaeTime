@@ -12,7 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ELRS.Backpack\ELRS.Backpack.csproj" />
-    <ProjectReference Include="..\EventDbLite\EventDbLite\EventDbLite.csproj" />
+    <ProjectReference Include="..\NaeTime.Events.Integration\NaeTime.Events.Integration.csproj" />
     <ProjectReference Include="..\NaeTime.Query.Abstractions\NaeTime.Query.Abstractions.csproj" />
   </ItemGroup>
 

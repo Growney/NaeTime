@@ -1,4 +1,4 @@
-using NaeTime.Reactions.Abstractions;
+using NaeTime.Events.Integration.Abstractions;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;

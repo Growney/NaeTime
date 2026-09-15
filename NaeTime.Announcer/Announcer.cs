@@ -1,44 +1,29 @@
 ﻿using Microsoft.Extensions.Hosting;
 using NaeTime.Announcer.Abstractions;
 using NaeTime.Announcer.Models;
+using System.Threading.Channels;
 
 namespace NaeTime.Announcer;
-public class Announcer(IEnumerable<IAnnouncmentProvider> providers, ISpeechProvider speechProvider) : BackgroundService
+public class Announcer(Channel<Announcement> announcementChannel, IAnnouncementFilter filter,  ISpeechProvider speechProvider) : BackgroundService
 {
-    private readonly IEnumerable<IAnnouncmentProvider> _providers = providers ?? throw new ArgumentNullException(nameof(providers));
-    private readonly ISpeechProvider _speechProvider = speechProvider ?? throw new ArgumentNullException(nameof(speechProvider));
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(250));
-
         while (!stoppingToken.IsCancellationRequested)
         {
+
             try
             {
-
-                await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false);
-                foreach (IAnnouncmentProvider provider in _providers)
+                Announcement nextAnnouncement = await announcementChannel.Reader.ReadAsync(stoppingToken);
+                if (!await filter.ShouldAnnounce(nextAnnouncement))
                 {
-                    //Doing it this way allows for the first provider to have priority, BUT could end up with a provider blocking the others constantly if they are constantly returning announcements may need to look at a better way to handle this.
-                    Announcement? nextAnnouncement;
-                    do
-                    {
-                        nextAnnouncement = await provider.GetNextAnnouncement();
-                        if (nextAnnouncement != null)
-                        {
-                            await Announce(nextAnnouncement);
-                        }
-
-                    } while (nextAnnouncement != null);
+                    continue;
                 }
+
+                await speechProvider.SpeakAsync(nextAnnouncement.Message);
             }
             catch (OperationCanceledException)
             {
             }
         }
     }
-
-    private Task Announce(Announcement announcement) => _speechProvider.SpeakAsync(announcement.Message);
-
 }

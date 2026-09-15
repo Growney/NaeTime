@@ -9,7 +9,7 @@ using NaeTime.Hardware.Abstractions;
 using NaeTime.Hardware.ImmersionRC.Abstractions;
 using NaeTime.Hardware.ImmersionRC.Models;
 
-namespace NaeTime.Timing.ImmersionRC;
+namespace NaeTime.Hardware.ImmersionRC;
 internal class LapRFConnection : ILapRFConnection
 {
 
