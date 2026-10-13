@@ -103,6 +103,35 @@ public static class ImmersionRCCommandEndpoints
             return Results.NoContent();
         });
 
+        // POST /api/immersionrc/fail-lane-status?id={id}&lane={lane}&desiredStatus={desiredStatus}&reason={reason}
+        app.MapPost("/api/immersionrc/fail-lane-status", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] bool desiredStatus, [FromQuery] string reason) =>
+        {
+            await handler.FailLaneStatusConfiguration(id, (byte)lane, desiredStatus, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        // POST /api/immersionrc/fail-frequency?id={id}&lane={lane}&frequencyInMHz={frequencyInMHz}&reason={reason}&bandId={bandId}
+        app.MapPost("/api/immersionrc/fail-frequency", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int frequencyInMHz, [FromQuery] string reason, [FromQuery] int? bandId) =>
+        {
+            byte? band = bandId.HasValue ? (byte?)bandId.Value : null;
+            await handler.FailLaneFrequencyTuning(id, (byte)lane, band, frequencyInMHz, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        // POST /api/immersionrc/fail-threshold?id={id}&lane={lane}&threshold={threshold}&reason={reason}
+        app.MapPost("/api/immersionrc/fail-threshold", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] double threshold, [FromQuery] string reason) =>
+        {
+            await handler.FailLaneThresholdConfiguration(id, (byte)lane, (float)threshold, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        // POST /api/immersionrc/fail-gain?id={id}&lane={lane}&gain={gain}&reason={reason}
+        app.MapPost("/api/immersionrc/fail-gain", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int gain, [FromQuery] string reason) =>
+        {
+            await handler.FailLaneGainConfiguration(id, (byte)lane, (ushort)gain, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
         // POST /api/immersionrc/mark-connected?id={id}
         app.MapPost("/api/immersionrc/mark-connected", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id) =>
         {

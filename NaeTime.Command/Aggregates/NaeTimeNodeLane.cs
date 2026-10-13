@@ -244,4 +244,36 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
             CheckAndRaiseConfirmed();
         }
     }
+
+    public void FailLaneStatusConfiguration(bool desiredStatus, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new NaeTimeNodeRFLaneStatusConfigurationFailed(Id.SessionId, Id.LaneId, desiredStatus, reason));
+        CheckAndRaiseMismatch();
+    }
+
+    public void FailLaneFrequencyTuning(byte? bandId, int frequencyInMHz, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new NaeTimeNodeLaneFrequencyTuningFailed(Id.SessionId, Id.LaneId, bandId, frequencyInMHz, reason));
+        CheckAndRaiseMismatch();
+    }
+
+    public void FailLaneEntryThresholdConfiguration(ushort threshold, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new NaeTimeNodeLaneEntryThresholdConfigurationFailed(Id.SessionId, Id.LaneId, threshold, reason));
+        CheckAndRaiseMismatch();
+    }
+
+    public void FailLaneExitThresholdConfiguration(ushort threshold, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new NaeTimeNodeLaneExitThresholdConfigurationFailed(Id.SessionId, Id.LaneId, threshold, reason));
+        CheckAndRaiseMismatch();
+    }
 }

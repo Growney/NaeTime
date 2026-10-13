@@ -1,6 +1,4 @@
-﻿using EventDbLite.Abstractions;
-using NaeTime.Command.Abstractions;
-using NaeTime.Events.Domain;
+﻿using NaeTime.Command.Abstractions;
 using NaeTime.Hardware.Abstractions;
 using NaeTime.Hardware.Node.Esp32.Abstractions;
 
@@ -12,7 +10,7 @@ internal class NodeConnection : INodeConnection
     private readonly INodeCommunication _communication;
     private readonly INodeProtocol _protocol;
     private readonly ISoftwareTimer _softwareTimer;
-    private readonly IStreamEventWriter _writer;
+    private readonly IDetectionCommandHandler _detectionCommandHandler;
     private readonly INaeTimeNodeCommandHandler _commandHandler;
     private readonly IRssiChannel _rssiChannel;
     private readonly Guid _timerId;
@@ -22,20 +20,18 @@ internal class NodeConnection : INodeConnection
 
     private Task[] _runningTasks =[];
 
-    private readonly string _detectionsStream;
     private readonly string _rssiStream;
 
-    public NodeConnection(Guid timerId, ISoftwareTimer softwareTimer, INodeCommunication communication, INodeProtocol protocol, IStreamEventWriter writer, INaeTimeNodeCommandHandler commandHandler, IRssiChannel rssiChannel)
+    public NodeConnection(Guid timerId, ISoftwareTimer softwareTimer, INodeCommunication communication, INodeProtocol protocol, IDetectionCommandHandler detectionCommandHandler, INaeTimeNodeCommandHandler commandHandler, IRssiChannel rssiChannel)
     {
         _timerId = timerId;
 
-        _detectionsStream = $"NaeTime-Node-{_timerId}-Detections";
         _rssiStream = $"NaeTime-Node-{_timerId}-Rssi";
 
         _softwareTimer = softwareTimer ?? throw new ArgumentNullException(nameof(softwareTimer));
         _communication = communication ?? throw new ArgumentNullException(nameof(communication));
         _protocol = protocol ?? throw new ArgumentNullException(nameof(protocol));
-        _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _detectionCommandHandler = detectionCommandHandler ?? throw new ArgumentNullException(nameof(detectionCommandHandler));
         _commandHandler = commandHandler ?? throw new ArgumentNullException(nameof(commandHandler));
 
         _cancellationTokenSource = new CancellationTokenSource();
@@ -114,7 +110,7 @@ internal class NodeConnection : INodeConnection
                     continue;
                 }
 
-                await _writer.AppendToStream(_detectionsStream, new NaeTime.Events.HardwareDetectionOccured(Guid.NewGuid(), _timerId, passingRecord.Lane, passingRecord.Time, _softwareTimer.ElapsedMilliseconds, DateTime.UtcNow)).ConfigureAwait(false);
+                await _detectionCommandHandler.Trigger(Guid.NewGuid(), _timerId, passingRecord.Lane, passingRecord.Time, _softwareTimer.ElapsedMilliseconds, DateTime.UtcNow).ConfigureAwait(false);
             }
             catch
             {

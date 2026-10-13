@@ -17,7 +17,9 @@
     <ProjectReference Include="..\..\NaeTime.Hardware.ImmersionRC\NaeTime.Hardware.ImmersionRC.csproj" />
     <ProjectReference Include="..\..\NaeTime.Hardware.Node.Esp32\NaeTime.Hardware.Node.Esp32.csproj" />
     <ProjectReference Include="..\..\NaeTime.Hardware\NaeTime.Hardware.csproj" />
+    <ProjectReference Include="..\..\NaeTime.Events.Integration.Channel\NaeTime.Events.Integration.Channel.csproj" />
     <ProjectReference Include="..\..\NaeTime.Query\NaeTime.Query.csproj" />
+    <ProjectReference Include="..\..\NaeTime.Reactions\NaeTime.Reactions.csproj" />
     <ProjectReference Include="..\NaeTime.Client.BlazorWebApp.Client\NaeTime.Client.BlazorWebApp.Client.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.0" />
     <PackageReference Include="System.Speech" Version="10.0.1" />

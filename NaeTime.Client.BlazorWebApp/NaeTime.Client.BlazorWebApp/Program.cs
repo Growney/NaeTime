@@ -37,6 +37,7 @@ builder.Services.AddEsp32NodeTimers();
 builder.Services.AddSingleton<IRssiConsumer, RssiDistributionService>();
 
 builder.Services.AddHostedService<ServerSpeech>();
+builder.Services.AddHostedService<IntegrationEventDistributionService>();
 
 builder.Services.AddRazorComponents()
     .AddInteractiveWebAssemblyComponents();
@@ -64,6 +65,7 @@ app.UseAntiforgery();
 
 app.MapStaticAssets();
 app.MapHub<RssiHub>("/rssiHub");
+app.MapHub<IntegrationEventHub>("/integrationEventHub");
 
 app.MapEventDbLiteService();
 app.MapRazorComponents<App>()

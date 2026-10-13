@@ -106,6 +106,32 @@ public class ImmersionRCCommandClient : IImmersionRCLapRFCommandHandler
         return PostNoContentAsync(url);
     }
 
+    public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason)
+    {
+        var url = $"/api/immersionrc/fail-lane-status?id={id}&lane={lane}&desiredStatus={desiredStatus.ToString().ToLowerInvariant()}&reason={Uri.EscapeDataString(reason)}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"/api/immersionrc/fail-frequency?id={id}&lane={lane}&frequencyInMHz={frequencyInMHz}&reason={Uri.EscapeDataString(reason)}");
+        if (bandId.HasValue) sb.Append($"&bandId={bandId.Value}");
+        return PostNoContentAsync(sb.ToString());
+    }
+
+    public Task FailLaneThresholdConfiguration(Guid id, byte lane, float threshold, string reason)
+    {
+        var url = $"/api/immersionrc/fail-threshold?id={id}&lane={lane}&threshold={threshold.ToString(CultureInfo.InvariantCulture)}&reason={Uri.EscapeDataString(reason)}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task FailLaneGainConfiguration(Guid id, byte lane, ushort gain, string reason)
+    {
+        var url = $"/api/immersionrc/fail-gain?id={id}&lane={lane}&gain={gain}&reason={Uri.EscapeDataString(reason)}";
+        return PostNoContentAsync(url);
+    }
+
     public Task MarkAsConnected(Guid id)
     {
         var url = $"/api/immersionrc/mark-connected?id={id}";

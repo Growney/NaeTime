@@ -6,7 +6,7 @@ namespace NaeTime.Events.Integration.Abstractions;
 
 public interface IEventChannel
 {
-    ValueTask PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default);
-    bool TryPublish<TEvent>(TEvent @event);
-    IAsyncEnumerable<TEvent> SubscribeAsync<TEvent>(CancellationToken cancellationToken = default);
+    ValueTask PublishAsync(Type eventType, object @event, CancellationToken cancellationToken = default);
+    bool TryPublish(Type eventType, object @event);
+    IAsyncEnumerable<object> SubscribeAsync(Type eventType, CancellationToken cancellationToken = default);
 }

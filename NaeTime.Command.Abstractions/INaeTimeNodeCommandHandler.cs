@@ -25,6 +25,11 @@ public interface INaeTimeNodeCommandHandler
     public Task RequestLaneExitThreshold(Guid id, byte lane, ushort threshold);
     public Task ConfirmLaneExitThreshold(Guid id, byte lane, ushort threshold);
 
+    public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason);
+    public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason);
+    public Task FailLaneEntryThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason);
+    public Task FailLaneExitThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason);
+
     public Task MarkAsConnected(Guid id);
     public Task MarkAsDisconnected(Guid id);
     public Task ConfirmLaneSetup(Guid timerId, byte laneId, bool isEnabled, byte? bandId, int frequencyInMHz, ushort entryThreshold, ushort exitThreshold);

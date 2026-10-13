@@ -101,6 +101,31 @@ public static class NaeTimeNodeCommandEndpoints
             return Results.NoContent();
         });
 
+        app.MapPost("/api/node/fail-lane-status", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] bool desiredStatus, [FromQuery] string reason) =>
+        {
+            await handler.FailLaneStatusConfiguration(id, (byte)lane, desiredStatus, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/fail-frequency", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int? bandId, [FromQuery] int frequencyInMHz, [FromQuery] string reason) =>
+        {
+            byte? band = bandId.HasValue ? (byte?)bandId.Value : null;
+            await handler.FailLaneFrequencyTuning(id, (byte)lane, band, frequencyInMHz, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/fail-entry-threshold", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int threshold, [FromQuery] string reason) =>
+        {
+            await handler.FailLaneEntryThresholdConfiguration(id, (byte)lane, (ushort)threshold, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/fail-exit-threshold", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int threshold, [FromQuery] string reason) =>
+        {
+            await handler.FailLaneExitThresholdConfiguration(id, (byte)lane, (ushort)threshold, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
         app.MapPost("/api/node/mark-connected", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id) =>
         {
             await handler.MarkAsConnected(id).ConfigureAwait(false);

@@ -12,7 +12,11 @@ public static class IServiceCollectionExtensions
         services.AddSingleton<ILapRFConnectionProvider, LapRFConnectionProvider>();
         services.AddImmersionRCLapRF();
 
-        services.AddConstantReactionClass<ImmersionRCLapRFReactions>();
+        services.AddHostedService<ImmersionRCLapRFLaneStatusBackgroundService>();
+        services.AddHostedService<ImmersionRCLapRFLaneFrequencyBackgroundService>();
+        services.AddHostedService<ImmersionRCLapRFLaneThresholdBackgroundService>();
+        services.AddHostedService<ImmersionRCLapRFLaneGainBackgroundService>();
+        services.AddHostedService<ImmersionRCLapRFLaneConfigurationResyncBackgroundService>();
 
         return services;
     }

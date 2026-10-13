@@ -103,6 +103,32 @@ public class NaeTimeNodeCommandClient : INaeTimeNodeCommandHandler
         return PostNoContentAsync(url);
     }
 
+    public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason)
+    {
+        var url = $"/api/node/fail-lane-status?id={id}&lane={lane}&desiredStatus={desiredStatus.ToString().ToLowerInvariant()}&reason={Uri.EscapeDataString(reason)}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"/api/node/fail-frequency?id={id}&lane={lane}&frequencyInMHz={frequencyInMHz}&reason={Uri.EscapeDataString(reason)}");
+        if (bandId.HasValue) sb.Append($"&bandId={bandId.Value}");
+        return PostNoContentAsync(sb.ToString());
+    }
+
+    public Task FailLaneEntryThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason)
+    {
+        var url = $"/api/node/fail-entry-threshold?id={id}&lane={lane}&threshold={threshold}&reason={Uri.EscapeDataString(reason)}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task FailLaneExitThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason)
+    {
+        var url = $"/api/node/fail-exit-threshold?id={id}&lane={lane}&threshold={threshold}&reason={Uri.EscapeDataString(reason)}";
+        return PostNoContentAsync(url);
+    }
+
     public Task MarkAsConnected(Guid id)
     {
         var url = $"/api/node/mark-connected?id={id}";

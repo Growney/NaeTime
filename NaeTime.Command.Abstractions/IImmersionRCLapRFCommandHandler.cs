@@ -18,6 +18,12 @@ public interface IImmersionRCLapRFCommandHandler
     public Task ConfirmLaneThresholdConfigured(Guid id, byte lane, float threshold);
     public Task RequestLaneGain(Guid id, byte lane, ushort gain);
     public Task ConfirmLaneGainConfigured(Guid id, byte lane, ushort gain);
+
+    public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason);
+    public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason);
+    public Task FailLaneThresholdConfiguration(Guid id, byte lane, float threshold, string reason);
+    public Task FailLaneGainConfiguration(Guid id, byte lane, ushort gain, string reason);
+
     public Task MarkAsConnected(Guid id);
     public Task MarkAsDisconnected(Guid id);
 }

@@ -1,26 +1,19 @@
-﻿using NaeTime.Events.Integration.Abstractions;
-using NaeTime.Reactions;
-using System.Threading.Channels;
+﻿using NaeTime.Reactions;
 
 namespace Microsoft.Extensions.DependencyInjection;
 public static class IServiceCollectionExtensions
 {
     public static IServiceCollection AddNaeTimeEventReactions(this IServiceCollection services)
     {
-        services.AddSingleton(_ => Channel.CreateUnbounded<EventEnvelope>(new UnboundedChannelOptions
-        {
-            SingleReader = false,
-            SingleWriter = false
-        }));
-        services.AddSingleton<IEventChannel, EventChannel>();
-        services.AddSingleton(sp => sp.GetRequiredService<Channel<EventEnvelope>>().Reader);
-        services.AddSingleton(sp => sp.GetRequiredService<Channel<EventEnvelope>>().Writer);
+        services.AddEventChannel();
 
         services.AddConstantReactionClass<OpenPracticeReactions>();
         services.AddConstantReactionClass<TimingReactions>();
         services.AddConstantReactionClass<ElrsBackpackConnectorReactions>();
         services.AddConstantReactionClass<ImmersionRCLapRFConnectorReactions>();
+        services.AddConstantReactionClass<ImmersionRCLapRFLaneConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeConnectorReactions>();
+        services.AddConstantReactionClass<NaeTimeNodeLaneConnectorReactions>();
 
         return services;
     }

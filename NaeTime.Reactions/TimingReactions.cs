@@ -46,6 +46,8 @@ public class TimingReactions
 
         await _eventChannel.PublishAsync(new LiveDetectionAssignedToSession(sessionId, eventSessionType, detectionId));
 
+        await _eventChannel.PublishAsync(new SessionTimingChanged(sessionId, eventSessionType, trackId));
+
         _laneConfigurationProjection = await _projectionProvider.CloneOrPull(_laneConfigurationProjection);
 
         var lanePilot = _laneConfigurationProjection.Object.GetLanePilot(lane);
@@ -114,6 +116,8 @@ public class TimingReactions
             }
 
             await _eventChannel.PublishAsync(new PilotsTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, previousPilotId.Value));
+
+            await _eventChannel.PublishAsync(new SessionTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId));
         }
 
         var newPilotLastDetection = _timingProjection.Object.GetLastPilotDetection(currentContext.Value.sessionId, currentContext.Value.trackId, newPilotId.Value);
@@ -123,6 +127,8 @@ public class TimingReactions
         }
 
         await _eventChannel.PublishAsync(new PilotsTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, newPilotId.Value));
+
+        await _eventChannel.PublishAsync(new SessionTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId));
     }
 
     private async Task When(DetectionSessionOverridden detection)
@@ -173,6 +179,8 @@ public class TimingReactions
             }
 
             await _eventChannel.PublishAsync(new PilotsTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, pilotId));
+
+            await _eventChannel.PublishAsync(new SessionTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId));
         }
 
         var newSessionLastDetection = _timingProjection.Object.GetLastPilotDetection(currentContext.Value.sessionId, currentContext.Value.trackId, pilotId);
@@ -182,6 +190,8 @@ public class TimingReactions
         }
 
         await _eventChannel.PublishAsync(new PilotsTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, pilotId));
+
+        await _eventChannel.PublishAsync(new SessionTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId));
     }
 
     private async Task When(DetectionStatusSet detection)
@@ -205,6 +215,7 @@ public class TimingReactions
 
         var sessionType = GetEventSessionType(context.Value.sessionType);
         await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value));
+        await _eventChannel.PublishAsync(new SessionTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId));
     }
 
     private async Task When(DetectionMoved detection)
@@ -249,6 +260,8 @@ public class TimingReactions
         }
 
         await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value));
+
+        await _eventChannel.PublishAsync(new SessionTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId));
     }
 
     private async Task<(Guid sessionId, Query.Abstractions.Models.SessionType sessionType, Guid trackId)?> ResolveSessionAndTrack(Guid? sessionId, Guid? trackId)

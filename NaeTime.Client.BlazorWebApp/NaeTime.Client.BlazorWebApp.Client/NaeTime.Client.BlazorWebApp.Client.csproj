@@ -10,17 +10,17 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.0" />
+	<PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.8" />
 	<PackageReference Include="MudBlazor" Version="8.15.0" />
 	<PackageReference Include="Toolbelt.Blazor.SpeechSynthesis" Version="10.3.1" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\EventDbLite\EventDbLite.Reactions.Abstractions\EventDbLite.Reactions.Abstractions.csproj" />
-    <ProjectReference Include="..\..\EventDbLite\EventDbLite.Reactions.SignalR.Client\EventDbLite.Reactions.SignalR.Client.csproj" />
-    <ProjectReference Include="..\..\EventDbLite\EventDbLite\EventDbLite.csproj" />
     <ProjectReference Include="..\..\NaeTime.Announcer\NaeTime.Announcer.csproj" />
     <ProjectReference Include="..\..\NaeTime.Client\NaeTime.Client.csproj" />
     <ProjectReference Include="..\..\NaeTime.Command.Abstractions\NaeTime.Command.Abstractions.csproj" />
+    <ProjectReference Include="..\..\NaeTime.Events.Integration.Channel\NaeTime.Events.Integration.Channel.csproj" />
+    <ProjectReference Include="..\..\NaeTime.Hardware\NaeTime.Hardware.csproj" />
     <ProjectReference Include="..\..\NaeTime.Query.Abstractions\NaeTime.Query.Abstractions.csproj" />
   </ItemGroup>
 

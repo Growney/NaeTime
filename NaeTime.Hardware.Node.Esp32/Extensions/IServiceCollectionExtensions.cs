@@ -10,7 +10,11 @@ public static class IServiceCollectionExtensions
         services.AddTransient<INodeConnectionFactory, NodeConnectionFactory>();
         services.AddSingleton<INodeConnectionProvider, NodeConnectionProvider>();
 
-        services.AddConstantReactionClass<NaeTimeNodeReactions>();
+        services.AddHostedService<NaeTimeNodeLaneStatusBackgroundService>();
+        services.AddHostedService<NaeTimeNodeLaneFrequencyBackgroundService>();
+        services.AddHostedService<NaeTimeNodeLaneEntryThresholdBackgroundService>();
+        services.AddHostedService<NaeTimeNodeLaneExitThresholdBackgroundService>();
+        services.AddHostedService<NaeTimeNodeLaneConfigurationResyncBackgroundService>();
         return services;
     }
 }

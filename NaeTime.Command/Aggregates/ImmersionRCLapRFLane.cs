@@ -251,4 +251,36 @@ public class ImmersionRCLapRFLane : AggregateRoot<ImmersionRCLapRFLane.Immersion
             CheckAndRaiseConfirmed();
         }
     }
+
+    public void FailLaneStatusConfiguration(bool desiredStatus, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new ImmersionRCLapRFLaneStatusConfigurationFailed(Id.SessionId, Id.LaneId, desiredStatus, reason));
+        CheckAndRaiseMismatch();
+    }
+
+    public void FailLaneVideoFrequencyTuning(byte? bandId, int frequencyInMHz, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new ImmersionRCLapRFLaneFrequencyTuningFailed(Id.SessionId, Id.LaneId, bandId, frequencyInMHz, reason));
+        CheckAndRaiseMismatch();
+    }
+
+    public void FailThresholdConfiguration(float threshold, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new ImmersionRCLapRFLaneThresholdConfigurationFailed(Id.SessionId, Id.LaneId, threshold, reason));
+        CheckAndRaiseMismatch();
+    }
+
+    public void FailLaneGainConfiguration(ushort gain, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new ImmersionRCLapRFLaneGainConfigurationFailed(Id.SessionId, Id.LaneId, gain, reason));
+        CheckAndRaiseMismatch();
+    }
 }

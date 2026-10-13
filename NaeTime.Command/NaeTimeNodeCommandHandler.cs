@@ -100,6 +100,34 @@ public class NaeTimeNodeCommandHandler(IAggregateRepository repository) : INaeTi
         await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
     });
 
+    public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        laneAggregate.FailLaneStatusConfiguration(desiredStatus, reason);
+        await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
+    });
+
+    public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        laneAggregate.FailLaneFrequencyTuning(bandId, frequencyInMHz, reason);
+        await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
+    });
+
+    public Task FailLaneEntryThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        laneAggregate.FailLaneEntryThresholdConfiguration(threshold, reason);
+        await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
+    });
+
+    public Task FailLaneExitThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        laneAggregate.FailLaneExitThresholdConfiguration(threshold, reason);
+        await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
+    });
+
     public Task MarkAsConnected(Guid id) => ConcurrencyException.Retry(async () =>
     {
         NaeTimeNode aggregate = await _repository.Get<NaeTimeNode, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));

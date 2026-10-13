@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using MudBlazor;
 using MudBlazor.Services;
 using NaeTime.Client.BlazorWebApp.Client.Services;
+using NaeTime.Events.Integration.Channel;
 using Toolbelt.Blazor.Extensions.DependencyInjection;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
@@ -36,5 +37,18 @@ builder.Services.AddSingleton<RssiService>(x=>
     string baseAddress = navigationManager.BaseUri.TrimEnd('/');
     return new RssiService(baseAddress);
 });
+builder.Services.AddEventChannel();
+builder.Services.AddSingleton<IntegrationEventClient>(x =>
+{
+    NavigationManager navigationManager = x.GetRequiredService<NavigationManager>();
+    string baseAddress = navigationManager.BaseUri.TrimEnd('/');
+    return new IntegrationEventClient(baseAddress, x.GetRequiredService<EventChannel>());
+});
+builder.Services.AddSingleton<TimingService>();
 
-await builder.Build().RunAsync();
+WebAssemblyHost host = builder.Build();
+
+IntegrationEventClient integrationEventClient = host.Services.GetRequiredService<IntegrationEventClient>();
+_ = integrationEventClient.StartAsync();
+
+await host.RunAsync();

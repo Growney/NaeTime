@@ -11,7 +11,7 @@ public static class IServiceCollectionExtensions
         services.AddHostedService<BackpackManager>();
         services.AddELRSBackpack();
 
-        services.AddConstantReactionClass<TimeRenderService>();
+        services.AddHostedService<TimeRenderService>();
 
         return services;
     }
