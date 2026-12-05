@@ -25,6 +25,11 @@ public interface INaeTimeNodeCommandHandler
     public Task RequestLaneExitThreshold(Guid id, byte lane, ushort threshold);
     public Task ConfirmLaneExitThreshold(Guid id, byte lane, ushort threshold);
 
+    /// <param name="colour">0xRRGGBB colour flashed on a pass, 0 for no flash.</param>
+    public Task RequestLanePassColour(Guid id, byte lane, uint colour);
+    public Task ConfirmLanePassColour(Guid id, byte lane, uint colour);
+    public Task FailLanePassColourConfiguration(Guid id, byte lane, uint colour, string reason);
+
     public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason);
     public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason);
     public Task FailLaneEntryThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason);

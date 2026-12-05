@@ -126,6 +126,24 @@ public static class NaeTimeNodeCommandEndpoints
             return Results.NoContent();
         });
 
+        app.MapPost("/api/node/request-pass-colour", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] uint colour) =>
+        {
+            await handler.RequestLanePassColour(id, (byte)lane, colour).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/confirm-pass-colour", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] uint colour) =>
+        {
+            await handler.ConfirmLanePassColour(id, (byte)lane, colour).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/fail-pass-colour", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] uint colour, [FromQuery] string reason) =>
+        {
+            await handler.FailLanePassColourConfiguration(id, (byte)lane, colour, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
         app.MapPost("/api/node/mark-connected", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id) =>
         {
             await handler.MarkAsConnected(id).ConfigureAwait(false);

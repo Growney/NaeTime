@@ -10,6 +10,7 @@ public interface INodeConnection
     ValueTask<bool> SetLaneEntryThreshold(byte Lane, ushort threshold);
     ValueTask<bool> SetLaneExitThreshold(byte Lane, ushort threshold);
     ValueTask<bool> SetLaneRadioFrequency(byte Lane,byte? bandId, int frequencyInMhz);
+    ValueTask<bool> SetLanePassColour(byte Lane, byte red, byte green, byte blue, ushort flashDurationMs);
     Task Start();
     Task Stop();
 

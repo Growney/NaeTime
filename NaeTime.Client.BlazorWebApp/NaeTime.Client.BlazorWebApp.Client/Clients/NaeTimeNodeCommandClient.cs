@@ -67,6 +67,24 @@ public class NaeTimeNodeCommandClient : INaeTimeNodeCommandHandler
         return PostNoContentAsync(sb.ToString());
     }
 
+    public Task RequestLanePassColour(Guid id, byte lane, uint colour)
+    {
+        var url = $"/api/node/request-pass-colour?id={id}&lane={lane}&colour={colour}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task ConfirmLanePassColour(Guid id, byte lane, uint colour)
+    {
+        var url = $"/api/node/confirm-pass-colour?id={id}&lane={lane}&colour={colour}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task FailLanePassColourConfiguration(Guid id, byte lane, uint colour, string reason)
+    {
+        var url = $"/api/node/fail-pass-colour?id={id}&lane={lane}&colour={colour}&reason={Uri.EscapeDataString(reason)}";
+        return PostNoContentAsync(url);
+    }
+
     public Task RequestLaneEntryThreshold(Guid id, byte lane, ushort threshold)
     {
         var url = $"/api/node/request-entry-threshold?id={id}&lane={lane}&threshold={threshold}";

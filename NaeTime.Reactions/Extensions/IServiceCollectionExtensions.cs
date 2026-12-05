@@ -16,6 +16,7 @@ public static class IServiceCollectionExtensions
         services.AddConstantReactionClass<ImmersionRCLapRFLaneConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeLaneConnectorReactions>();
+        services.AddConstantReactionClass<NaeTimeNodeLanePilotColourReactions>();
 
         return services;
     }

@@ -8,9 +8,30 @@ class ADCReader:
         self.adc.atten(machine.ADC.ATTN_2_5DB)
         self.adc.width(machine.ADC.WIDTH_12BIT)
         self.filter = filters.LowPassFilter(cutoff_frequency, sample_rate)
-    
+        self._injected = []
+        self._last_raw = 0
+
+    @property
+    def last_raw_value(self):
+        """The most recent raw (pre-filter) reading."""
+        return self._last_raw
+
+    @property
+    def is_simulating(self):
+        return len(self._injected) > 0
+
+    def inject_raw_values(self, values):
+        """Replace the next len(values) ADC samples with the given raw values.
+        They go through the same filter as real samples, so the rest of the
+        pipeline can't tell them apart from hardware readings."""
+        self._injected = list(values)
+
     def read_value(self):
-        raw_value = self.adc.read_u16()
+        if self._injected:
+            raw_value = self._injected.pop(0)
+        else:
+            raw_value = self.adc.read_u16()
+        self._last_raw = raw_value
         filtered = self.filter.get_value(raw_value)
         return filtered
 

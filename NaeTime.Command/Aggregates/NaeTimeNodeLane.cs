@@ -28,6 +28,7 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
     private Field<int?> _frequencyInMHz = new();
     private Field<ushort?> _entryThreshold = new();
     private Field<ushort?> _exitThreshold = new();
+    private Field<uint?> _passColour = new();
 
     private LaneStatus _status = LaneStatus.Pending;
 
@@ -81,8 +82,19 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
         _exitThreshold.ConfirmedValue = changed.Threshold;
     }
 
+    private void When(NaeTimeNodeLanePassColourRequested changed)
+    {
+        _passColour.RequestedValue = changed.Colour;
+    }
+
+    private void When(NaeTimeNodeLanePassColourConfigured changed)
+    {
+        _passColour.ConfirmedValue = changed.Colour;
+    }
+
     private void When(NaeTimeNodeConfigurationUnconfirmed _)
     {
+        _passColour.ConfirmedValue = null;
         _isEnabled.ConfirmedValue = null;
         _bandId.ConfirmedValue = null;
         _frequencyInMHz.ConfirmedValue = null;
@@ -243,6 +255,41 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
         {
             CheckAndRaiseConfirmed();
         }
+    }
+
+    public void RequestLanePassColour(uint colour)
+    {
+        ThrowIfIdNotSet();
+        Raise(new NaeTimeNodeLanePassColourRequested(Id.SessionId, Id.LaneId, colour));
+        CheckAndRaisePending();
+    }
+
+    public void ConfirmLanePassColour(uint colour)
+    {
+        ThrowIfIdNotSet();
+
+        if (_passColour.ConfirmedValue != colour)
+        {
+            Raise(new NaeTimeNodeLanePassColourConfigured(Id.SessionId, Id.LaneId, colour));
+        }
+
+        if (_passColour.RequestedValue.HasValue && _passColour.RequestedValue != colour)
+        {
+            Raise(new NaeTimeNodeLanePassColourMismatch(Id.SessionId, Id.LaneId, _passColour.RequestedValue.Value, colour));
+            CheckAndRaiseMismatch();
+        }
+        else
+        {
+            CheckAndRaiseConfirmed();
+        }
+    }
+
+    public void FailLanePassColourConfiguration(uint colour, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new NaeTimeNodeLanePassColourConfigurationFailed(Id.SessionId, Id.LaneId, colour, reason));
+        CheckAndRaiseMismatch();
     }
 
     public void FailLaneStatusConfiguration(bool desiredStatus, string reason)

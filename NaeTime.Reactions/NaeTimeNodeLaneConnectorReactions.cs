@@ -45,6 +45,16 @@ public class NaeTimeNodeLaneConnectorReactions
     private Task When(NaeTimeNodeLaneExitThresholdMismatch mismatch)
         => PublishExitThresholdChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredThreshold);
 
+    private Task When(NaeTimeNodeLanePassColourRequested requested)
+        => PublishPassColourChangeRequested(requested.TimerId, requested.Lane, requested.Colour);
+    private Task When(NaeTimeNodeLanePassColourMismatch mismatch)
+        => PublishPassColourChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredColour);
+
+    private async Task PublishPassColourChangeRequested(Guid timerId, byte lane, uint colour)
+    {
+        await _eventChannel.PublishAsync(new NaeTimeNodeLanePassColourChangeRequested(timerId, lane, colour));
+    }
+
     private async Task When(NaeTimeNodeConfigurationUnconfirmed unconfirmed)
     {
         await _eventChannel.PublishAsync(new NaeTimeNodeLaneConfigurationResyncRequested(unconfirmed.TimerId));

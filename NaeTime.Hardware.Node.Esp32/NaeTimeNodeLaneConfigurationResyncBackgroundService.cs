@@ -36,6 +36,7 @@ internal class NaeTimeNodeLaneConfigurationResyncBackgroundService(ILogger<NaeTi
         foreach (NaeTimeNodeLaneConfiguration laneConfiguration in timerConfigurations)
         {
             await commandHandler.ConfirmLaneSetup(timerId, laneConfiguration.Lane, laneConfiguration.IsEnabled, laneConfiguration.BandId, laneConfiguration.FrequencyInMhz, laneConfiguration.EntryThreshold, laneConfiguration.ExitThreshold);
+            await commandHandler.ConfirmLanePassColour(timerId, laneConfiguration.Lane, laneConfiguration.PassColour);
         }
     }
 }

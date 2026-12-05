@@ -34,15 +34,33 @@ internal partial class LapRFProtocol(ILapRFCommunication communication,
     public IPassingRecordProtocol PassingRecordProtocol { get; } = passingRecordProtocol;
     public IRadioFrequencySetupProtocol RadioFrequencySetupProtocol { get; } = radioFrequencySetupProtocol;
 
+    //The LapRF streams status records continuously, so silence for this long means the connection is dead
+    private static readonly TimeSpan _receiveTimeout = TimeSpan.FromSeconds(10);
+
     public async Task RunAsync(CancellationToken token)
     {
-        PeriodicTimer timer = new(TimeSpan.FromMilliseconds(10));
+        //Discard any partial record left over from a previous connection
+        _receivedStack.Clear();
+
+        using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(10));
 
         while (!token.IsCancellationRequested)
         {
             await timer.WaitForNextTickAsync(token).ConfigureAwait(false);
 
-            ReadOnlyMemory<byte> data = await _communication.ReceiveAsync(token).ConfigureAwait(false);
+            ReadOnlyMemory<byte> data;
+            using (CancellationTokenSource receiveTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                receiveTimeout.CancelAfter(_receiveTimeout);
+                try
+                {
+                    data = await _communication.ReceiveAsync(receiveTimeout.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"No data received from LapRF for {_receiveTimeout.TotalSeconds} seconds");
+                }
+            }
 
             if (!token.IsCancellationRequested)
             {

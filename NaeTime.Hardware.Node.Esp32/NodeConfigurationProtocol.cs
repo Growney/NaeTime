@@ -70,6 +70,26 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
         return SendWait<bool>(RecordType.CONFIGURE_LANE_ENABLED, lane, finalisedData, token, _commandLaneAckWaiting);
     }
 
+    public ValueTask<bool> SetLanePassColour(byte lane, byte red, byte green, byte blue, ushort flashDurationMs, CancellationToken token = default)
+    {
+        using MemoryStream memoryStream = new();
+        using BinaryWriter writer = new(memoryStream);
+
+        writer.Write(NodeProtocol.START_OF_RECORD);
+
+        writer.WriteRecordType(RecordType.CONFIGURE_LANE_PASS_COLOUR);
+        writer.Write(lane);
+        writer.Write(red);
+        writer.Write(green);
+        writer.Write(blue);
+        writer.Write(flashDurationMs);
+
+        writer.Write(NodeProtocol.END_OF_RECORD);
+        byte[] finalisedData = memoryStream.FinalisePacketData();
+
+        return SendWait<bool>(RecordType.CONFIGURE_LANE_PASS_COLOUR, lane, finalisedData, token, _commandLaneAckWaiting);
+    }
+
     public async ValueTask<IEnumerable<NaeTimeNodeLaneConfiguration>> GetLaneConfiguration(IEnumerable<byte> laneIds)
     {
         using MemoryStream memoryStream = new();
@@ -111,8 +131,13 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
             ushort frequencyInMHz = responseReader.ReadUInt16();
             ushort entryThreshold = responseReader.ReadUInt16();
             ushort exitThreshold = responseReader.ReadUInt16();
+            byte red = responseReader.ReadByte();
+            byte green = responseReader.ReadByte();
+            byte blue = responseReader.ReadByte();
+            ushort passFlashDurationMs = responseReader.ReadUInt16();
+            uint passColour = PassColour.FromNode(red, green, blue, passFlashDurationMs);
             bool isEnabled = (enabledLanes & (1 << laneId)) != 0;
-            configurations.Add(new NaeTimeNodeLaneConfiguration(laneId, bandId, frequencyInMHz,isEnabled, entryThreshold, exitThreshold));
+            configurations.Add(new NaeTimeNodeLaneConfiguration(laneId, bandId, frequencyInMHz,isEnabled, entryThreshold, exitThreshold, passColour));
             laneId++;
         }
 
@@ -174,7 +199,8 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
             RecordType.TUNE_LANE
             or RecordType.CONFIGURE_LANE_ENTRY_THRESHOLD
             or RecordType.CONFIGURE_LANE_EXIT_THRESHOLD
-            or RecordType.CONFIGURE_LANE_ENABLED => true,
+            or RecordType.CONFIGURE_LANE_ENABLED
+            or RecordType.CONFIGURE_LANE_PASS_COLOUR => true,
             _ => false
         };
     }

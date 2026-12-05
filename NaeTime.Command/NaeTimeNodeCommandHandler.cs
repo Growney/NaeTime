@@ -100,6 +100,27 @@ public class NaeTimeNodeCommandHandler(IAggregateRepository repository) : INaeTi
         await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
     });
 
+    public Task RequestLanePassColour(Guid id, byte lane, uint colour) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        laneAggregate.RequestLanePassColour(colour);
+        await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
+    });
+
+    public Task ConfirmLanePassColour(Guid id, byte lane, uint colour) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        laneAggregate.ConfirmLanePassColour(colour);
+        await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
+    });
+
+    public Task FailLanePassColourConfiguration(Guid id, byte lane, uint colour, string reason) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        laneAggregate.FailLanePassColourConfiguration(colour, reason);
+        await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
+    });
+
     public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason) => ConcurrencyException.Retry(async () =>
     {
         NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));

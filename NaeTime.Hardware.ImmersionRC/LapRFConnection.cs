@@ -62,22 +62,38 @@ internal class LapRFConnection : ILapRFConnection
 
                 await runTask;
             }
-            catch (OperationCanceledException)
-            {
-
-            }
             catch
             {
-                await Task.Delay(500).ConfigureAwait(false);
+                //Connection failed or was lost - fall through to clean up and retry
             }
 
             if (IsConnected)
             {
-                await _commandHandler.MarkAsDisconnected(_timerId);
                 IsConnected = false;
+                try
+                {
+                    await _commandHandler.MarkAsDisconnected(_timerId).ConfigureAwait(false);
+                }
+                catch
+                {
+                }
             }
 
-            await _communication.DisconnectAsync(token).ConfigureAwait(false);
+            try
+            {
+                await _communication.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                await Task.Delay(500, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
         }
     }
     private async Task WaitForDetectionsAsync(CancellationToken token)

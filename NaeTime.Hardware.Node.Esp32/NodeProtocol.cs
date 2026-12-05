@@ -20,15 +20,40 @@ public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol 
 
     private readonly byte[] _packet = new byte[2096];
 
+    //The node streams a status record continuously, so silence for this long means the connection is dead
+    private static readonly TimeSpan _receiveTimeout = TimeSpan.FromSeconds(5);
+
     public async Task RunAsync(CancellationToken token)
     {
-        PeriodicTimer timer = new(TimeSpan.FromMilliseconds(10));
+        //Discard any partial record left over from a previous connection
+        _receivedStack.Clear();
+
+        using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(10));
+        long lastReceivedTicks = Environment.TickCount64;
         while (!token.IsCancellationRequested)
         {
-            ReadOnlyMemory<byte> data = await _communication.ReceiveAsync(token).ConfigureAwait(false);
+            ReadOnlyMemory<byte> data;
+            using (CancellationTokenSource receiveTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                receiveTimeout.CancelAfter(_receiveTimeout);
+                try
+                {
+                    data = await _communication.ReceiveAsync(receiveTimeout.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"No data received from node for {_receiveTimeout.TotalSeconds} seconds");
+                }
+            }
+
+            if (data.Length == 0 && Environment.TickCount64 - lastReceivedTicks > _receiveTimeout.TotalMilliseconds)
+            {
+                throw new TimeoutException($"No data received from node for {_receiveTimeout.TotalSeconds} seconds");
+            }
 
             if (data.Length > 0)
             {
+                lastReceivedTicks = Environment.TickCount64;
                 if (!token.IsCancellationRequested)
                 {
                     for (int i = 0; i < data.Length; i++)
@@ -143,6 +168,7 @@ public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol 
                     case RecordType.CONFIGURE_LANE_ENTRY_THRESHOLD:
                     case RecordType.CONFIGURE_LANE_EXIT_THRESHOLD:
                     case RecordType.CONFIGURE_LANE_ENABLED:
+                    case RecordType.CONFIGURE_LANE_PASS_COLOUR:
                     case RecordType.REQUEST_LANE_CONFIGURATIONS:
                         ConfigurationProtocol.HandleResponseData(recordHeader.RecordType,responseCommand, recordReader);
                         break;

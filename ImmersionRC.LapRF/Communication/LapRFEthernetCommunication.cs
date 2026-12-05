@@ -21,7 +21,11 @@ internal class LapRFEthernetCommunication : ILapRFCommunication
     {
         _client?.Dispose();
 
-        _client = new TcpClient();
+        _client = new TcpClient
+        {
+            NoDelay = true
+        };
+        _client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
         await _client.ConnectAsync(_address, _port, token).ConfigureAwait(false);
     }
     public Task DisconnectAsync(CancellationToken token)
@@ -44,7 +48,13 @@ internal class LapRFEthernetCommunication : ILapRFCommunication
 
         NetworkStream stream = _client.GetStream();
 
-        int readBytes = await stream.ReadAsync(_rxBuffer, 0, _rxBuffer.Length).ConfigureAwait(false);
+        int readBytes = await stream.ReadAsync(_rxBuffer.AsMemory(), token).ConfigureAwait(false);
+
+        if (readBytes == 0)
+        {
+            //A zero length read means the timer has closed the connection
+            throw new IOException("Connection closed by LapRF");
+        }
 
         return _rxBuffer.AsMemory(0, readBytes);
     }

@@ -115,12 +115,22 @@ class LaneRssi:
         return self._rssi
 
 class LaneConfiguration:
-    def __init__(self,bandId,frequency_in_mhz,entry_threshold,exit_threshold):
-        self._bandId = bandId   
+    def __init__(self,bandId,frequency_in_mhz,entry_threshold,exit_threshold,pass_colour=(0, 0, 0),pass_flash_ms=0):
+        self._bandId = bandId
         self._frequency_in_mhz = frequency_in_mhz
         self._entry_threshold = entry_threshold
         self._exit_threshold = exit_threshold
-    
+        self._pass_colour = pass_colour
+        self._pass_flash_ms = pass_flash_ms
+
+    @property
+    def pass_colour(self):
+        return self._pass_colour
+
+    @property
+    def pass_flash_ms(self):
+        return self._pass_flash_ms
+
     @property
     def bandId(self):
         return self._bandId
@@ -180,4 +190,136 @@ class LanePassEvent:
     @property
     def end_time(self):
         return self._end_time
-    
+
+# ---------------------------------------------------------------------------
+# UI-board ↔ comms-board UART protocol commands
+# ---------------------------------------------------------------------------
+
+class QueryNetworkStatus:
+    """Sent by the UI board to request full network status from the comms board.
+    Payload is empty."""
+    pass
+
+class NetworkStatusResponse:
+    """Sent by the comms board in reply to QueryNetworkStatus.
+    Carries connection status, DHCP flag, IP, subnet, and gateway (IPv4 only)."""
+    def __init__(self, connected, dhcp, ip, subnet, gateway):
+        self._connected = connected
+        self._dhcp = dhcp
+        self._ip = ip
+        self._subnet = subnet
+        self._gateway = gateway
+
+    @property
+    def connected(self):
+        return self._connected
+
+    @property
+    def dhcp(self):
+        return self._dhcp
+
+    @property
+    def ip(self):
+        return self._ip
+
+    @property
+    def subnet(self):
+        return self._subnet
+
+    @property
+    def gateway(self):
+        return self._gateway
+
+class ConfigureNetwork:
+    """Sent by the UI board to apply a new IPv4 network configuration.
+    dhcp=True: enable DHCP (ip/subnet/gateway are ignored by the comms board).
+    dhcp=False: static config with the provided ip, subnet and gateway strings."""
+    def __init__(self, dhcp, ip, subnet, gateway):
+        self._dhcp = dhcp
+        self._ip = ip
+        self._subnet = subnet
+        self._gateway = gateway
+
+    @property
+    def dhcp(self):
+        return self._dhcp
+
+    @property
+    def ip(self):
+        return self._ip
+
+    @property
+    def subnet(self):
+        return self._subnet
+
+    @property
+    def gateway(self):
+        return self._gateway
+
+
+class SetLedColour:
+    """Sent by the comms board to the UI board to set the RGB LED colour.
+    duration_ms == 0: hold the colour until the next SetLedColour.
+    duration_ms > 0:  show the colour for duration_ms, then the UI board turns
+                      the LEDs off by itself (no follow-up command needed)."""
+    def __init__(self, red, green, blue, duration_ms=0):
+        self._red = red
+        self._green = green
+        self._blue = blue
+        self._duration_ms = duration_ms
+
+    @property
+    def red(self):
+        return self._red
+
+    @property
+    def green(self):
+        return self._green
+
+    @property
+    def blue(self):
+        return self._blue
+
+    @property
+    def duration_ms(self):
+        return self._duration_ms
+
+class ConfigureLanePassColour:
+    """Sent over Ethernet to set the colour the UI board LEDs flash when a pass
+    is detected on a lane. flash_duration_ms == 0 or colour (0, 0, 0) disables the flash."""
+    def __init__(self, lane, red, green, blue, flash_duration_ms):
+        self._lane = lane
+        self._red = red
+        self._green = green
+        self._blue = blue
+        self._flash_duration_ms = flash_duration_ms
+
+    @property
+    def lane(self):
+        return self._lane
+
+    @property
+    def red(self):
+        return self._red
+
+    @property
+    def green(self):
+        return self._green
+
+    @property
+    def blue(self):
+        return self._blue
+
+    @property
+    def flash_duration_ms(self):
+        return self._flash_duration_ms
+
+class TriggerTestDetection:
+    """Sent by the UI board to simulate a pass on a lane by injecting a spike
+    into that lane's ADC readings."""
+    def __init__(self, lane):
+        self._lane = lane
+
+    @property
+    def lane(self):
+        return self._lane

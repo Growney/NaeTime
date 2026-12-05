@@ -37,3 +37,8 @@ public record NaeTimeNodeTimerConnected(Guid TimerId);
 public record NaeTimeNodeTimerDisconnected(Guid TimerId);
 public record NaeTimeNodeConfigurationUnconfirmed(Guid TimerId, byte Lanes);
 public record NaeTimeNodeLaneConfigurationUnconfirmed(Guid TimerId, byte Lane);
+// Pass colours are 0xRRGGBB; 0 means the lane does not flash on a pass
+public record NaeTimeNodeLanePassColourRequested(Guid TimerId, byte Lane, uint Colour);
+public record NaeTimeNodeLanePassColourConfigured(Guid TimerId, byte Lane, uint Colour);
+public record NaeTimeNodeLanePassColourMismatch(Guid TimerId, byte Lane, uint DesiredColour, uint ActualColour);
+public record NaeTimeNodeLanePassColourConfigurationFailed(Guid TimerId, byte Lane, uint Colour, string Reason);

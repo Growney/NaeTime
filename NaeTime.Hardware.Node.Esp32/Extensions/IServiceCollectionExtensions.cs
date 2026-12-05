@@ -14,6 +14,7 @@ public static class IServiceCollectionExtensions
         services.AddHostedService<NaeTimeNodeLaneFrequencyBackgroundService>();
         services.AddHostedService<NaeTimeNodeLaneEntryThresholdBackgroundService>();
         services.AddHostedService<NaeTimeNodeLaneExitThresholdBackgroundService>();
+        services.AddHostedService<NaeTimeNodeLanePassColourBackgroundService>();
         services.AddHostedService<NaeTimeNodeLaneConfigurationResyncBackgroundService>();
         return services;
     }

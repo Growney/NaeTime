@@ -11,6 +11,7 @@ internal class NodeSerialCommunication(string commPort) : INodeCommunication
 
     public Task ConnectAsync(CancellationToken token)
     {
+        _serialPort?.Dispose();
         _serialPort = new SerialPort(_commPort, 115200);
         _serialPort.Open();
 
@@ -18,7 +19,8 @@ internal class NodeSerialCommunication(string commPort) : INodeCommunication
     }
     public Task DisconnectAsync(CancellationToken token)
     {
-        _serialPort?.Close();
+        _serialPort?.Dispose();
+        _serialPort = null;
         return Task.CompletedTask;
     }
     async Task<ReadOnlyMemory<byte>> INodeCommunication.ReceiveAsync(CancellationToken token)
@@ -28,7 +30,7 @@ internal class NodeSerialCommunication(string commPort) : INodeCommunication
             throw new InvalidOperationException("Serial port is not open");
         }
 
-        int readBytes = await _serialPort.BaseStream.ReadAsync(_rxBuffer, 0, _rxBuffer.Length);
+        int readBytes = await _serialPort.BaseStream.ReadAsync(_rxBuffer.AsMemory(), token).ConfigureAwait(false);
 
         return _rxBuffer.AsMemory(0, readBytes);
     }

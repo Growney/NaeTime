@@ -61,16 +61,36 @@ internal class NodeConnection : INodeConnection
             }
             catch
             {
-                await Task.Delay(1000).ConfigureAwait(false);
+                //Connection failed or was lost - fall through to clean up and retry
             }
 
             if (IsConnected)
             {
-                await _commandHandler.MarkAsDisconnected(_timerId).ConfigureAwait(false);
                 IsConnected = false;
+                try
+                {
+                    await _commandHandler.MarkAsDisconnected(_timerId).ConfigureAwait(false);
+                }
+                catch
+                {
+                }
             }
 
-            await _communication.DisconnectAsync(token).ConfigureAwait(false);
+            try
+            {
+                await _communication.DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                await Task.Delay(1000, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
         }
     }
 
@@ -154,6 +174,15 @@ internal class NodeConnection : INodeConnection
             return ValueTask.FromResult(false);
         }
         return _protocol.ConfigurationProtocol.SetLaneEnabled(Lane, isEnabled);
+    }
+
+    public ValueTask<bool> SetLanePassColour(byte Lane, byte red, byte green, byte blue, ushort flashDurationMs)
+    {
+        if (!IsConnected)
+        {
+            return ValueTask.FromResult(false);
+        }
+        return _protocol.ConfigurationProtocol.SetLanePassColour(Lane, red, green, blue, flashDurationMs);
     }
 
     public Task Stop()

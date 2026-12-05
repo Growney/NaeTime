@@ -6,13 +6,36 @@ from devices.rssi import PeakDetector
 from devices.rx5808 import Rx5808RegisterCommunication
 
 class LaneConfiguration:
-    def __init__(self,is_enabled,bandId,frequency_in_mhz,entry_threshold,exit_threshold):
+    def __init__(self,is_enabled,bandId,frequency_in_mhz,entry_threshold,exit_threshold,
+                 pass_colour=(0, 0, 0), pass_flash_ms=0):
         self._is_enabled = is_enabled
         self._bandId = bandId
         self._frequency_in_mhz = frequency_in_mhz
         self._entry_threshold = entry_threshold
         self._exit_threshold = exit_threshold
-    
+        self._pass_colour = pass_colour      # (r, g, b) flashed on the UI board LEDs on a pass
+        self._pass_flash_ms = pass_flash_ms  # 0 = no flash
+
+    @property
+    def pass_colour(self):
+        return self._pass_colour
+
+    @pass_colour.setter
+    def pass_colour(self, value):
+        self._pass_colour = tuple(value)
+
+    @property
+    def pass_flash_ms(self):
+        return self._pass_flash_ms
+
+    @pass_flash_ms.setter
+    def pass_flash_ms(self, value):
+        self._pass_flash_ms = value
+
+    @property
+    def flashes_on_pass(self):
+        return self._pass_flash_ms > 0 and any(self._pass_colour)
+
     @property
     def is_enabled(self):
         return self._is_enabled
