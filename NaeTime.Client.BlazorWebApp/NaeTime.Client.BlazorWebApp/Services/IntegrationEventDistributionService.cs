@@ -1,26 +1,34 @@
 using Microsoft.AspNetCore.SignalR;
 using NaeTime.Client.BlazorWebApp.Hubs;
 using NaeTime.Events.Integration.Channel;
-using System.Threading.Channels;
 
 namespace NaeTime.Client.BlazorWebApp.Services;
 
 public class IntegrationEventDistributionService : BackgroundService
 {
-    private readonly ChannelReader<EventEnvelope> _reader;
+    private readonly EventChannel _eventChannel;
     private readonly IHubContext<IntegrationEventHub> _hubContext;
+    private readonly ILogger<IntegrationEventDistributionService> _logger;
 
-    public IntegrationEventDistributionService(ChannelReader<EventEnvelope> reader, IHubContext<IntegrationEventHub> hubContext)
+    public IntegrationEventDistributionService(EventChannel eventChannel, IHubContext<IntegrationEventHub> hubContext, ILogger<IntegrationEventDistributionService> logger)
     {
-        _reader = reader;
+        _eventChannel = eventChannel;
         _hubContext = hubContext;
+        _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (EventEnvelope envelope in _reader.ReadAllAsync(stoppingToken))
+        await foreach (EventEnvelope envelope in _eventChannel.SubscribeEnvelopesAsync(stoppingToken))
         {
-            await _hubContext.Clients.All.SendAsync("ReceiveIntegrationEvent", envelope.EventType.AssemblyQualifiedName, envelope.Event, stoppingToken);
+            try
+            {
+                await _hubContext.Clients.All.SendAsync("ReceiveIntegrationEvent", envelope.EventType.AssemblyQualifiedName, envelope.Event, stoppingToken);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Failed to distribute integration event {EventType}", envelope.EventType.Name);
+            }
         }
     }
 }

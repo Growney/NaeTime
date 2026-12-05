@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Hardware.Node.Esp32.Abstractions;
@@ -14,15 +15,17 @@ internal class NodeManager : BackgroundService
     private readonly IHardwareQueryHandler _queryHandler;
     private readonly INodeConnectionProvider _connectionProvider;
     private readonly IEventChannel _eventChannel;
+    private readonly ILogger<NodeManager> _logger;
 
     private readonly ConcurrentDictionary<Guid, INodeConnection> _nodeConnections = new();
 
-    public NodeManager(INodeConnectionFactory connectionFactory, IHardwareQueryHandler queryHandler, INodeConnectionProvider connectionProvider, IEventChannel eventChannel)
+    public NodeManager(INodeConnectionFactory connectionFactory, IHardwareQueryHandler queryHandler, INodeConnectionProvider connectionProvider, IEventChannel eventChannel, ILogger<NodeManager> logger)
     {
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
         _queryHandler = queryHandler ?? throw new ArgumentNullException(nameof(queryHandler));
         _connectionProvider = connectionProvider ?? throw new ArgumentNullException(nameof(connectionProvider));
         _eventChannel = eventChannel ?? throw new ArgumentNullException(nameof(eventChannel));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -31,19 +34,36 @@ internal class NodeManager : BackgroundService
 
         foreach (Query.Abstractions.Models.NaeTimeNode device in devices)
         {
-            INodeConnection connection = device switch
+            try
             {
-                Query.Abstractions.Models.NetworkNaeTimeNode ethernetDevice => _connectionFactory.CreateTcpConnection(device.Id, IPAddress.Parse(ethernetDevice.IPAddress), ethernetDevice.Port),
-                _ => throw new NotSupportedException($"NaeTime node device type {device.GetType().FullName} is not supported.")
-            };
+                INodeConnection connection = device switch
+                {
+                    Query.Abstractions.Models.NetworkNaeTimeNode ethernetDevice => _connectionFactory.CreateTcpConnection(device.Id, IPAddress.Parse(ethernetDevice.IPAddress), ethernetDevice.Port),
+                    _ => throw new NotSupportedException($"NaeTime node device type {device.GetType().FullName} is not supported.")
+                };
 
-            _connectionProvider.SetNodeConnection(device.Id, connection);
-            _nodeConnections[device.Id] = connection;
+                _connectionProvider.SetNodeConnection(device.Id, connection);
+                _nodeConnections[device.Id] = connection;
 
-            await connection.Start();
+                await connection.Start();
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Failed to start connection for {Id}", device.Id);
+            }
         }
 
-        await _eventChannel.On<NaeTimeNodeInterfaceConfigured>(HandleNodeConfigured, stoppingToken);
+        await _eventChannel.On<NaeTimeNodeInterfaceConfigured>(async e =>
+        {
+            try
+            {
+                await HandleNodeConfigured(e);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Failed to reconfigure connection for {Id}", e.Id);
+            }
+        }, stoppingToken);
     }
 
     private async Task HandleNodeConfigured(NaeTimeNodeInterfaceConfigured e)

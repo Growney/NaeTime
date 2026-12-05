@@ -1,4 +1,6 @@
-﻿@using NaeTime.Events
+﻿@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
+@using NaeTime.Events.Integration.Models
 
 @implements IDisposable
 
@@ -25,7 +27,7 @@
     public Action<Guid>? OnClicked { get; set; }
 
     [Inject]
-    private IReactionProviderFactory ReactionProviderFactory { get; set; } = null!;
+    private IEventChannel EventChannel { get; set; } = null!;
     [Inject]
     private IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
 
@@ -59,74 +61,24 @@
     {
         if (LaneId.HasValue)
         {
-            _ = ReactionProviderFactory.On<TimerLaneMismatch>(x =>
+            _ = EventChannel.On<TimerLaneStatusChanged>(async x =>
             {
-                if(x.TimerId != TimerId)
+                _timeStatus = x.Status switch
                 {
-                    return Task.CompletedTask;
-                }
-
-                if(x.LaneId != LaneId.Value)
-                {
-                    return Task.CompletedTask;
-                }
-
-                _timeStatus = TimeStatus.Mismatched;
-
-                StateHasChanged();
-
-                return Task.CompletedTask;
-            }, _cancellationTokenSource.Token);
-            _ = ReactionProviderFactory.On<TimerLaneConfirmed>(x =>
-            {
-                if (x.TimerId != TimerId)
-                {
-                    return Task.CompletedTask;
-                }
-                if (x.LaneId != LaneId.Value)
-                {
-                    return Task.CompletedTask;
-                }
-                _timeStatus = TimeStatus.Confirmed;
-                StateHasChanged();
-                return Task.CompletedTask;
-            }, _cancellationTokenSource.Token);
-            _ = ReactionProviderFactory.On<TimerLanePending>(x =>
-            {
-                if (x.TimerId != TimerId)
-                {
-                    return Task.CompletedTask;
-                }
-                if (x.LaneId != LaneId.Value)
-                {
-                    return Task.CompletedTask;
-                }
-                _timeStatus = TimeStatus.Pending;
-                StateHasChanged();
-                return Task.CompletedTask;
-            }, _cancellationTokenSource.Token);
+                    TimerLaneStatus.Pending => TimeStatus.Pending,
+                    TimerLaneStatus.Mismatched => TimeStatus.Mismatched,
+                    TimerLaneStatus.Confirmed => TimeStatus.Confirmed,
+                    _ => TimeStatus.Unknown,
+                };
+                await InvokeAsync(StateHasChanged);
+            }, x => x.TimerId == TimerId && x.Lane == LaneId.Value, _cancellationTokenSource.Token);
         }
 
-        _ = ReactionProviderFactory.On<TimerDisconnected>(x =>
+        _ = EventChannel.On<TimerConnectionStatusChanged>(async x =>
         {
-            if (x.TimerId != TimerId)
-            {
-                return Task.CompletedTask;
-            }
-            _isConnected = false;
-            StateHasChanged();
-            return Task.CompletedTask;
-        }, _cancellationTokenSource.Token);
-        _ = ReactionProviderFactory.On<TimerConnected>(x =>
-        {
-            if (x.TimerId != TimerId)
-            {
-                return Task.CompletedTask;
-            }
-            _isConnected = true;
-            StateHasChanged();
-            return Task.CompletedTask;
-        }, _cancellationTokenSource.Token);
+            _isConnected = x.IsConnected;
+            await InvokeAsync(StateHasChanged);
+        }, x => x.TimerId == TimerId, _cancellationTokenSource.Token);
 
         NaeTime.Query.Abstractions.Models.TimerDetails details = await HardwareQueryHandler.GetDetails(TimerId);
 

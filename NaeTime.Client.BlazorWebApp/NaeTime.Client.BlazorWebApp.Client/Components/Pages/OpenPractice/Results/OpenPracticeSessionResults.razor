@@ -1,5 +1,7 @@
 ﻿@page "/open-practice/{id:guid}/results"
 @implements IDisposable
+@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
 @using NaeTime.Hardware.Abstractions
 @using NaeTime.Hardware.Frequency
 
@@ -82,7 +84,7 @@
     [Inject]
     private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
     [Inject]
-    private IReactionProviderFactory ReactionProviderFactory { get; set; } = null!;
+    private IEventChannel EventChannel { get; set; } = null!;
 
     private Query.Abstractions.Models.OpenPracticeSession? _session;
     private IEnumerable<NaeTime.Query.Abstractions.Models.Pilot> _pilots = Enumerable.Empty<NaeTime.Query.Abstractions.Models.Pilot>();
@@ -118,27 +120,14 @@
     {
         if (firstRender)
         {
-            ReactionProviderFactory.On<Events.OpenPracticePilotTimingChangeOccured>(async x =>
+            _ = EventChannel.On<PilotsTimingChanged>(async x =>
             {
-                if (x.SessionId == Id)
-                {
-                    await RefreshTimingData();
-                }
-            }, _cancellationTokenSource.Token);
-            ReactionProviderFactory.On<Events.OpenPracticeSessionLanePilotReset>(async x =>
+                await InvokeAsync(RefreshTimingData);
+            }, x => x.SessionId == Id, _cancellationTokenSource.Token);
+            _ = EventChannel.On<SessionLanePilotChanged>(async x =>
             {
-                if (x.SessionId == Id)
-                {
-                    await RefreshTimingData();
-                }
-            }, _cancellationTokenSource.Token);
-            ReactionProviderFactory.On<Events.OpenPracticeSessionLanePilotSet>(async x =>
-            {
-                if (x.SessionId == Id)
-                {
-                    await RefreshTimingData();
-                }
-            }, _cancellationTokenSource.Token);
+                await InvokeAsync(RefreshTimingData);
+            }, x => x.SessionId == Id, _cancellationTokenSource.Token);
         }
 
         return base.OnAfterRenderAsync(firstRender);

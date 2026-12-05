@@ -80,61 +80,27 @@ public class OpenPracticeCommandClient : IOpenPracticeCommandHandler
         return PostNoContentAsync(url);
     }
 
-    public Task AssignHardwareDetectionToSession(Guid detectionId, Guid sessionId, Guid timerId, byte lane, ulong? hardwareTime, long softwareTime, DateTime utcTime)
+    public Task SwapLanePilot(Guid sessionId, byte fromLane, byte toLane)
     {
-        var sb = new System.Text.StringBuilder();
-        sb.Append($"/api/openpractice/assign-detection?detectionId={detectionId}&sessionId={sessionId}&timerId={timerId}&lane={lane}");
-        if (hardwareTime.HasValue) sb.Append($"&hardwareTime={hardwareTime.Value}");
-        sb.Append($"&softwareTime={softwareTime}&utcTime={Uri.EscapeDataString(utcTime.ToString("o"))}");
-        return PostNoContentAsync(sb.ToString());
-    }
-
-    public Task TriggerDetection(Guid detectionId, Guid sessionId, byte lane, byte ordinalPosition)
-    {
-        var sb = new System.Text.StringBuilder();
-        sb.Append($"/api/openpractice/trigger-detection?detectionId={detectionId}&sessionId={sessionId}&lane={lane}&ordinalPosition={ordinalPosition}");
-        return PostNoContentAsync(sb.ToString());
-    }
-
-    public Task InvalidateDetection(Guid sessionId, Guid detectionId)
-    {
-        var url = $"/api/openpractice/invalidate-detection?sessionId={sessionId}&detectionId={detectionId}";
+        var url = $"/api/openpractice/swap-lane-pilot?sessionId={sessionId}&fromLane={fromLane}&toLane={toLane}";
         return PostNoContentAsync(url);
     }
 
-    public Task InvalidateAllPilotDetections(Guid sessionId, Guid pilotId)
+    public Task MarkEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId, long softwareTime, DateTime utcTime)
     {
-        var url = $"/api/openpractice/invalidate-all-pilot-detections?sessionId={sessionId}&pilotId={pilotId}";
+        var url = $"/api/openpractice/mark-end-of-pilot-pack?sessionId={sessionId}&pilotId={pilotId}&packEndId={packEndId}&softwareTime={softwareTime}&utcTime={Uri.EscapeDataString(utcTime.ToUniversalTime().ToString("o"))}";
         return PostNoContentAsync(url);
     }
 
-    public Task InvalidatePilotDetectionsBeforeDetection(Guid sessionId, Guid detectionId)
+    public Task MarkEndOfPilotPackNow(Guid sessionId, Guid pilotId, Guid packEndId)
     {
-        var url = $"/api/openpractice/invalidate-pilot-detections-before?sessionId={sessionId}&detectionId={detectionId}";
+        var url = $"/api/openpractice/mark-end-of-pilot-pack-now?sessionId={sessionId}&pilotId={pilotId}&packEndId={packEndId}";
         return PostNoContentAsync(url);
     }
 
-    public Task ValidateDetection(Guid detectionId, Guid sessionId)
+    public Task RemoveEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId)
     {
-        var url = $"/api/openpractice/validate-detection?detectionId={detectionId}&sessionId={sessionId}";
-        return PostNoContentAsync(url);
-    }
-
-    public Task InsertPilotPackEndBeforeDetection(Guid sessionId, Guid detectionId)
-    {
-        var url = $"/api/openpractice/insert-pack-end-before?sessionId={sessionId}&detectionId={detectionId}";
-        return PostNoContentAsync(url);
-    }
-
-    public Task InsertPilotPackEndAfterDetection(Guid sessionId, Guid detectionId)
-    {
-        var url = $"/api/openpractice/insert-pack-end-after?sessionId={sessionId}&detectionId={detectionId}";
-        return PostNoContentAsync(url);
-    }
-
-    public Task RemovePilotPackEnd(Guid sessionId, Guid packEndId)
-    {
-        var url = $"/api/openpractice/remove-pack-end?sessionId={sessionId}&packEndId={packEndId}";
+        var url = $"/api/openpractice/remove-end-of-pilot-pack?sessionId={sessionId}&pilotId={pilotId}&packEndId={packEndId}";
         return PostNoContentAsync(url);
     }
 

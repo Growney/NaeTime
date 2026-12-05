@@ -1,6 +1,8 @@
 ﻿@page "/overlay/openpractice/leaderboard"
 @layout BlankLayout
 @implements IDisposable
+@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
 
 @if (!string.IsNullOrEmpty(_errorMessage))
 {
@@ -109,7 +111,7 @@ else
     [Inject]
     private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
     [Inject]
-    private IReactionProviderFactory ReactionProviderFactory { get; set; } = null!;
+    private IEventChannel EventChannel { get; set; } = null!;
     [Inject]
     private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
 
@@ -157,10 +159,13 @@ else
     {
         await Setup();
 
-        _ = ReactionProviderFactory.On<NaeTime.Events.OpenPracticePilotTimingChangeOccured>(async x =>
+        _ = EventChannel.On<PilotsTimingChanged>(async x =>
         {
-            await Setup();
-            StateHasChanged();
+            await InvokeAsync(async () =>
+            {
+                await Setup();
+                StateHasChanged();
+            });
         }, _cancellationTokenSource.Token);
     }
 

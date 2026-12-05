@@ -22,7 +22,7 @@ public static class IEventChannelExtensions
     }
 
     public static Task On<T>(this IEventChannel channel, Func<T, Task> handler, CancellationToken token)
-        => On(channel, handler, token);
+        => On(channel, handler, null, token);
 
     public static async Task On<T>(this IEventChannel channel, Func<T,Task> handler, Func<T, bool>? predicate, CancellationToken token)
     {

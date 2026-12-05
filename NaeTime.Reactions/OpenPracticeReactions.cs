@@ -103,21 +103,49 @@ internal class OpenPracticeReactions
             return;
         }
 
+        foreach (NaeTime.Query.Abstractions.Models.OpenPracticeLane lane in session.Lanes)
+        {
+            await SetupDetectorLanes(track, lane.Lane, lane.IsEnabled, lane.BandId, lane.FrequencyInMHz);
+        }
+    }
+
+    /// <summary>
+    /// Lanes are created asynchronously after a session is scheduled, so a session can be activated before all of its lanes exist.
+    /// Set up any lane configured while its session is already active so the detectors don't miss it.
+    /// </summary>
+    private async Task When(OpenPracticeSessionLaneConfigured configured)
+    {
+        NaeTime.Query.Abstractions.Models.Session? activeSession = await _sessionQueryHandler.GetActiveSession();
+        if (activeSession is null || activeSession.Id != configured.SessionId)
+        {
+            return;
+        }
+
+        NaeTime.Query.Abstractions.Models.Track? track = await _trackQueryHandler.GetTrack(activeSession.TrackId);
+
+        if (track is null)
+        {
+            return;
+        }
+
+        await SetupDetectorLanes(track, configured.Lane, true, configured.BandId, configured.FrequencyInMHz);
+    }
+
+    private async Task SetupDetectorLanes(NaeTime.Query.Abstractions.Models.Track track, byte lane, bool isEnabled, byte? bandId, int frequencyInMHz)
+    {
         foreach (NaeTime.Query.Abstractions.Models.Detector detector in track.Detectors)
         {
+            if (lane >= detector.SupportedLanes)
+            {
+                continue;
+            }
             if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.ImmersionRC))
             {
-                foreach (NaeTime.Query.Abstractions.Models.OpenPracticeLane lane in session.Lanes)
-                {
-                    await _immersionRCLapRFCommandHandler.SetupLaneForSession(detector.Id, lane.Lane, lane.IsEnabled, lane.BandId, lane.FrequencyInMHz);
-                }
+                await _immersionRCLapRFCommandHandler.SetupLaneForSession(detector.Id, lane, isEnabled, bandId, frequencyInMHz);
             }
             if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.NaeTime))
             {
-                foreach (NaeTime.Query.Abstractions.Models.OpenPracticeLane lane in session.Lanes)
-                {
-                    await _naeTimeNodeCommandHandler.SetupLaneForSession(detector.Id, lane.Lane, lane.IsEnabled, lane.BandId, lane.FrequencyInMHz);
-                }
+                await _naeTimeNodeCommandHandler.SetupLaneForSession(detector.Id, lane, isEnabled, bandId, frequencyInMHz);
             }
         }
     }

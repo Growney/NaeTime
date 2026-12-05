@@ -1,4 +1,5 @@
-﻿@using NaeTime.Events
+﻿@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
 
 @implements IDisposable
 <TimerDisplay Start="_start" MaxTime="MaxTime" MinTime="MinTime"></TimerDisplay>
@@ -29,7 +30,7 @@
 
 
     [Inject]
-    private IReactionProviderFactory ReactionProviderFactory { get; set; } = null!;
+    private IEventChannel EventChannel { get; set; } = null!;
 
     private readonly CancellationTokenSource _cancellationTokenSource = new();
 
@@ -38,28 +39,16 @@
 
     protected override void OnInitialized()
     {
-        ReactionProviderFactory.On<OpenPracticePilotLastDetectionRevised>(async revision =>
+        _ = EventChannel.On<PilotsMostRecentDetectionChanged>(async changed =>
         {
-            Console.WriteLine("Revised event received");
-            if(revision.SessionId == SessionId &&
-               revision.TrackId == TrackId &&
-               revision.PilotId == PilotId)
-            {
-                _start = revision.UtcTime;
-            }
-            await InvokeAsync(()=>StateHasChanged());
-        },_cancellationTokenSource.Token);
-        ReactionProviderFactory.On<OpenPracticePilotDowned>(async downed =>
+            _start = changed.UtcTime;
+            await InvokeAsync(StateHasChanged);
+        }, x => x.SessionId == SessionId && x.TrackId == TrackId && x.PilotId == PilotId, _cancellationTokenSource.Token);
+        _ = EventChannel.On<PilotsMostRecentDetectionCleared>(async cleared =>
         {
-            Console.WriteLine("Downed event received");
-            if (downed.SessionId == SessionId &&
-                downed.TrackId == TrackId &&
-                downed.PilotId == PilotId)
-            {
-                _start = null;
-            }
-            await InvokeAsync(() => StateHasChanged());
-        }, _cancellationTokenSource.Token);
+            _start = null;
+            await InvokeAsync(StateHasChanged);
+        }, x => x.SessionId == SessionId && x.TrackId == TrackId && x.PilotId == PilotId, _cancellationTokenSource.Token);
     }
 
     protected override async Task OnParametersSetAsync()

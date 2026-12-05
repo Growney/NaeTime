@@ -18,19 +18,26 @@ public class RssiService : IAsyncDisposable
 
         Connection.On<RssiValue>("ReceiveRssi", (rssiValue) =>
         {
-            Console.WriteLine($"Rssi received: TimerId={rssiValue.TimerId}, Lane={rssiValue.Lane}, Rssi={rssiValue.Rssi}, SoftwareTime={rssiValue.SoftwareTime}, HardwareTime={rssiValue.HardwareTime}");
             OnRssiReceived?.Invoke(rssiValue);
         });
     }
 
+    private Task? _startTask;
+    private readonly object _startLock = new();
+
     public Task StartAsync()
     {
-        if(Connection.State == HubConnectionState.Connected)
+        lock (_startLock)
         {
-            return Task.CompletedTask;
-        }
+            // Several tuners can be opened at once; share a single in-flight start instead of
+            // calling StartAsync while the connection is already Connecting (which throws).
+            if (_startTask == null || (_startTask.IsCompleted && Connection.State == HubConnectionState.Disconnected))
+            {
+                _startTask = Connection.StartAsync();
+            }
 
-        return Connection.StartAsync();
+            return _startTask;
+        }
     }
 
     public async ValueTask DisposeAsync()

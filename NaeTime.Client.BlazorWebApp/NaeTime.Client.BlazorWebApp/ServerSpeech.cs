@@ -1,38 +1,23 @@
-﻿
-using EventDbLite.Abstractions;
-using EventDbLite.Reactions.Abstractions;
-using NaeTime.Announcer;
+﻿using NaeTime.Announcer.Abstractions;
 using System.Speech.Synthesis;
 
 namespace NaeTime.Client.BlazorWebApp;
 
-public class ServerSpeech : BackgroundService
+/// <summary>
+/// Speaks announcements through the server's default audio device.
+/// </summary>
+public sealed class ServerSpeech : ISpeechProvider, IDisposable
 {
-    private IServiceProvider _serviceProvider;
+    private readonly SpeechSynthesizer _synth;
 
-    public ServerSpeech(IServiceProvider serviceProvider)
+    public ServerSpeech()
     {
-        _serviceProvider = serviceProvider;
+        _synth = new SpeechSynthesizer();
+        _synth.SetOutputToDefaultAudioDevice();
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var scope = _serviceProvider.CreateScope();
+    // The announcer awaits each announcement before the next, so speech never overlaps.
+    public Task SpeakAsync(string text) => Task.Run(() => _synth.Speak(text));
 
-        IReactionClassFactory factory = scope.ServiceProvider.GetRequiredService<IReactionClassFactory>();
-
-        using IReactionClassContainer<AnnouncerReactions> container = factory.Create<AnnouncerReactions>();
-
-        // Initialize a new instance of the SpeechSynthesizer.
-        SpeechSynthesizer synth = new ();
-
-        // Configure the audio output.
-        synth.SetOutputToDefaultAudioDevice();
-
-        await foreach(var message in container.Instance.WithCancellation(stoppingToken))
-        {
-            synth.Speak(message);
-        }
-
-    }
+    public void Dispose() => _synth.Dispose();
 }

@@ -1,5 +1,6 @@
 ﻿using ELRS.Backpack;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Hardware.ELRS.Abstractions;
@@ -14,15 +15,17 @@ internal class BackpackManager : BackgroundService
     private readonly IHardwareQueryHandler _queryHandler;
     private readonly IBackpackConnectorProvider _connectorProvider;
     private readonly IEventChannel _eventChannel;
+    private readonly ILogger<BackpackManager> _logger;
 
     private readonly ConcurrentDictionary<Guid, IBackpackConnector> _backpackConnectors = new();
 
-    public BackpackManager(IBackpackConnectionFactory connectionFactory, IHardwareQueryHandler queryHandler, IBackpackConnectorProvider connectorProvider, IEventChannel eventChannel)
+    public BackpackManager(IBackpackConnectionFactory connectionFactory, IHardwareQueryHandler queryHandler, IBackpackConnectorProvider connectorProvider, IEventChannel eventChannel, ILogger<BackpackManager> logger)
     {
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
         _queryHandler = queryHandler ?? throw new ArgumentNullException(nameof(queryHandler));
         _connectorProvider = connectorProvider ?? throw new ArgumentNullException(nameof(connectorProvider));
         _eventChannel = eventChannel ?? throw new ArgumentNullException(nameof(eventChannel));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -31,16 +34,33 @@ internal class BackpackManager : BackgroundService
 
         foreach (Query.Abstractions.Models.SerialELRSBackpackInterface backpack in backpacks)
         {
-            IBackpackConnection connection = _connectionFactory.Create(backpack.ComPort);
-            BackpackConnector connector = new(backpack.Id, connection);
+            try
+            {
+                IBackpackConnection connection = _connectionFactory.Create(backpack.ComPort);
+                BackpackConnector connector = new(backpack.Id, connection);
 
-            _connectorProvider.SetBackpackConnector(backpack.Id, connector);
-            _backpackConnectors[backpack.Id] = connector;
+                _connectorProvider.SetBackpackConnector(backpack.Id, connector);
+                _backpackConnectors[backpack.Id] = connector;
 
-            await connector.Start();
+                await connector.Start();
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Failed to start connection for {Id}", backpack.Id);
+            }
         }
 
-        await _eventChannel.On<ELRSBackpackInterfaceConfigured>(HandleBackpackConfigured, stoppingToken);
+        await _eventChannel.On<ELRSBackpackInterfaceConfigured>(async e =>
+        {
+            try
+            {
+                await HandleBackpackConfigured(e);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Failed to reconfigure connection for {Id}", e.Id);
+            }
+        }, stoppingToken);
     }
 
     private async Task HandleBackpackConfigured(ELRSBackpackInterfaceConfigured e)

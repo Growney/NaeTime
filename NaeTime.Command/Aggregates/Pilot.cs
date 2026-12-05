@@ -54,6 +54,10 @@ public class Pilot : AggregateRoot<Guid>
     {
         Raise(new PilotBindingPhraseRemoved(Id));
     }
+    public void ChangeColour(string? colour)
+    {
+        Raise(new PilotColourChanged(Id, string.IsNullOrWhiteSpace(colour) ? null : colour));
+    }
     public void RenamePilot(string? firstName, string? lastName)
     {
         Raise(new PilotRenamed(Id, firstName, lastName));

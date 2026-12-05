@@ -64,6 +64,12 @@ public static class OpenPracticeCommandEndpoints
             return Results.NoContent();
         });
 
+        app.MapPost("/api/openpractice/swap-lane-pilot", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] int fromLane, [FromQuery] int toLane) =>
+        {
+            await handler.SwapLanePilot(sessionId, (byte)fromLane, (byte)toLane).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
         app.MapPost("/api/openpractice/set-minimum-lap-time", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] double minimumLapTimeInMs) =>
         {
             await handler.SetMinimumLapTime(sessionId, TimeSpan.FromMilliseconds(minimumLapTimeInMs)).ConfigureAwait(false);
@@ -115,6 +121,12 @@ public static class OpenPracticeCommandEndpoints
         app.MapPost("/api/openpractice/mark-end-of-pilot-pack", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid pilotId, [FromQuery] Guid packEndId, [FromQuery] long softwareTime, [FromQuery] DateTime utcTime) =>
         {
             await handler.MarkEndOfPilotPack(sessionId, pilotId, packEndId, softwareTime, utcTime).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/openpractice/mark-end-of-pilot-pack-now", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid pilotId, [FromQuery] Guid packEndId) =>
+        {
+            await handler.MarkEndOfPilotPackNow(sessionId, pilotId, packEndId).ConfigureAwait(false);
             return Results.NoContent();
         });
 

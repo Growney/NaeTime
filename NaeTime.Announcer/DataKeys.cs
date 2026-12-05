@@ -10,4 +10,6 @@ public static class DataKeys
     public const string SessionId = "session-id";
     public const string TrackId = "track-id";
     public const string IsLive = "is-live";
+    public const string TimerId = "timer-id";
+    public const string IsConnected = "is-connected";
 }

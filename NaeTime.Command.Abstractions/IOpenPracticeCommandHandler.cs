@@ -10,6 +10,10 @@ public interface IOpenPracticeCommandHandler
     public Task TuneLane(Guid sessionId, byte lane, byte? bandId, int frequencyInMhz);
     public Task SetLanePilot(Guid sessionId, byte lane, Guid pilotId);
     public Task ResetLanePilot(Guid sessionId, byte lane);
+    /// <summary>
+    /// Swaps the pilots in <paramref name="fromLane"/> and <paramref name="toLane"/>. If <paramref name="toLane"/> is empty the pilot is moved across.
+    /// </summary>
+    public Task SwapLanePilot(Guid sessionId, byte fromLane, byte toLane);
 
    
     public Task SetMinimumLapTime(Guid sessionId, TimeSpan minimumLapTime);
@@ -21,6 +25,7 @@ public interface IOpenPracticeCommandHandler
     public Task SetPilotMaximumLapTime(Guid sessionId, Guid pilotId, TimeSpan maximumLapTime);
     public Task ResetPilotMaximumLapTime(Guid sessionId, Guid pilotId);
     public Task MarkEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId, long softwareTime, DateTime utcTime);
+    public Task MarkEndOfPilotPackNow(Guid sessionId, Guid pilotId, Guid packEndId);
     public Task RemoveEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId);
 
 }

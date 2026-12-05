@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Hardware.ELRS.Abstractions;
@@ -15,25 +16,34 @@ internal class TimeRenderService : BackgroundService
     private readonly IPilotQueryHandler _pilotQueryHandler;
     private readonly ITimingQueryHandler _openPracticeQueryHandler;
     private readonly IEventChannel _eventChannel;
+    private readonly ILogger<TimeRenderService> _logger;
 
-    public TimeRenderService(IBackpackConnectorProvider backpackConnectorProvider, IHardwareQueryHandler hardwareQueryHandler, IPilotQueryHandler pilotQueryHandler, ITimingQueryHandler openPracticeQueryHandler, IEventChannel eventChannel)
+    public TimeRenderService(IBackpackConnectorProvider backpackConnectorProvider, IHardwareQueryHandler hardwareQueryHandler, IPilotQueryHandler pilotQueryHandler, ITimingQueryHandler openPracticeQueryHandler, IEventChannel eventChannel, ILogger<TimeRenderService> logger)
     {
         _backpackConnectorProvider = backpackConnectorProvider ?? throw new ArgumentNullException(nameof(backpackConnectorProvider));
         _hardwareQueryHandler = hardwareQueryHandler ?? throw new ArgumentNullException(nameof(hardwareQueryHandler));
         _pilotQueryHandler = pilotQueryHandler ?? throw new ArgumentNullException(nameof(pilotQueryHandler));
         _openPracticeQueryHandler = openPracticeQueryHandler ?? throw new ArgumentNullException(nameof(openPracticeQueryHandler));
         _eventChannel = eventChannel ?? throw new ArgumentNullException(nameof(eventChannel));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (var assignedDetection in _eventChannel.SubscribeAsync<LiveDetectionAssignedToPilot>(stoppingToken))
         {
-            await(assignedDetection.SessionType switch
+            try
             {
-                Events.Integration.Models.SessionType.OpenPractice => TriggerLap(assignedDetection.SessionId, assignedDetection.TrackId, assignedDetection.PilotId, assignedDetection.DetectionId),
-                _ => Task.CompletedTask
-            });
+                await (assignedDetection.SessionType switch
+                {
+                    Events.Integration.Models.SessionType.OpenPractice => TriggerLap(assignedDetection.SessionId, assignedDetection.TrackId, assignedDetection.PilotId, assignedDetection.DetectionId),
+                    _ => Task.CompletedTask
+                });
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Failed to render lap time on backpack OSD for {Detection}", assignedDetection);
+            }
         }
     }
 

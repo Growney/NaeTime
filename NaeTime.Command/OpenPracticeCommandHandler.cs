@@ -78,6 +78,19 @@ public class OpenPracticeCommandHandler : IOpenPracticeCommandHandler
         await _repository.Save<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(session).ConfigureAwait(false);
     });
 
+    public Task SwapLanePilot(Guid sessionId, byte fromLane, byte toLane) => ConcurrencyException.Retry(async () =>
+    {
+        if (fromLane == toLane)
+        {
+            return;
+        }
+        OpenPracticeSessionLane source = await _repository.Get<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(new OpenPracticeSessionLane.LaneKey(sessionId, fromLane)).ConfigureAwait(false) ?? throw new ArgumentException($"Lane {fromLane} in session {sessionId} does not exist.", nameof(fromLane));
+        OpenPracticeSessionLane target = await _repository.Get<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(new OpenPracticeSessionLane.LaneKey(sessionId, toLane)).ConfigureAwait(false) ?? throw new ArgumentException($"Lane {toLane} in session {sessionId} does not exist.", nameof(toLane));
+        source.SwapPilotWith(target);
+        await _repository.Save<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(source).ConfigureAwait(false);
+        await _repository.Save<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(target).ConfigureAwait(false);
+    });
+
     public Task TuneLane(Guid sessionId, byte lane, byte? bandId, int frequencyInMhz) => ConcurrencyException.Retry(async () =>
     {
         OpenPracticeSessionLane? session = await _repository.Get<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(new OpenPracticeSessionLane.LaneKey(sessionId, lane)).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));
@@ -147,6 +160,9 @@ public class OpenPracticeCommandHandler : IOpenPracticeCommandHandler
         session.MarkEndOfPilotPack(packEndId, softwareTime, utcTime);
         await _repository.Save<OpenPracticePilotTiming, OpenPracticePilotTiming.PilotKey>(session).ConfigureAwait(false);
     });
+
+    public Task MarkEndOfPilotPackNow(Guid sessionId, Guid pilotId, Guid packEndId)
+        => MarkEndOfPilotPack(sessionId, pilotId, packEndId, _softwareTimer.ElapsedMilliseconds, DateTime.UtcNow);
 
     public Task RemoveEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId) => ConcurrencyException.Retry(async () =>
     {

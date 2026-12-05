@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NaeTime.Command.Abstractions;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
@@ -7,13 +8,20 @@ using NaeTime.Hardware.ImmersionRC.Models;
 
 namespace NaeTime.Hardware.ImmersionRC;
 
-internal class ImmersionRCLapRFLaneThresholdBackgroundService(IEventChannel eventChannel, ILapRFConnectionProvider lapRFConnectionProvider, IImmersionRCLapRFCommandHandler immersionRCLapRFCommandHandler) : BackgroundService
+internal class ImmersionRCLapRFLaneThresholdBackgroundService(ILogger<ImmersionRCLapRFLaneThresholdBackgroundService> logger, IEventChannel eventChannel, ILapRFConnectionProvider lapRFConnectionProvider, IImmersionRCLapRFCommandHandler immersionRCLapRFCommandHandler) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (ImmersionRCLapRFLaneThresholdChangeRequested request in eventChannel.SubscribeAsync<ImmersionRCLapRFLaneThresholdChangeRequested>(stoppingToken))
         {
-            await HandleThresholdRequest(request.TimerId, request.Lane, request.Threshold);
+            try
+            {
+                await HandleThresholdRequest(request.TimerId, request.Lane, request.Threshold);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Failed to handle {Request}", request);
+            }
         }
     }
 

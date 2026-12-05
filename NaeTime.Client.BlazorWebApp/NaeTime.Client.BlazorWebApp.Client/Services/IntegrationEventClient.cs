@@ -6,6 +6,10 @@ namespace NaeTime.Client.BlazorWebApp.Client.Services;
 
 public class IntegrationEventClient : IAsyncDisposable
 {
+    // SignalR's JSON hub protocol camel-cases payloads, so events must be read back with matching
+    // (case-insensitive, camelCase) options or every property silently deserializes to its default.
+    private static readonly JsonSerializerOptions PayloadSerializerOptions = new(JsonSerializerDefaults.Web);
+
     public HubConnection Connection { get; }
 
     public IntegrationEventClient(string baseAddress, EventChannel eventChannel)
@@ -24,7 +28,7 @@ public class IntegrationEventClient : IAsyncDisposable
                 return;
             }
 
-            object? @event = json.Deserialize(eventType);
+            object? @event = json.Deserialize(eventType, PayloadSerializerOptions);
             if (@event is not null)
             {
                 eventChannel.TryPublish(eventType, @event);

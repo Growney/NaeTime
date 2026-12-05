@@ -29,7 +29,7 @@ public class PilotCommandHandler(IAggregateRepository repository) : IPilotComman
         await _repository.Save<Pilot, Guid>(pilot).ConfigureAwait(false);
     });
 
-    public Task CreatePilot(Guid id, string? firstName, string? lastName, string? callSign, string? bindingPhrase) => ConcurrencyException.Retry(async () =>
+    public Task CreatePilot(Guid id, string? firstName, string? lastName, string? callSign, string? bindingPhrase, string? colour = null) => ConcurrencyException.Retry(async () =>
     {
         Pilot pilot = _repository.CreateNew<Pilot>(() => new Pilot(id));
 
@@ -45,7 +45,18 @@ public class PilotCommandHandler(IAggregateRepository repository) : IPilotComman
         {
             pilot.ChangeBindingPhrase(bindingPhrase);
         }
+        if (!string.IsNullOrWhiteSpace(colour))
+        {
+            pilot.ChangeColour(colour);
+        }
 
+        await _repository.Save<Pilot, Guid>(pilot).ConfigureAwait(false);
+    });
+
+    public Task ChangePilotColour(Guid id, string? colour) => ConcurrencyException.Retry(async () =>
+    {
+        Pilot? pilot = await _repository.Get<Pilot, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException($"Pilot with ID {id} does not exist.", nameof(id));
+        pilot.ChangeColour(colour);
         await _repository.Save<Pilot, Guid>(pilot).ConfigureAwait(false);
     });
 

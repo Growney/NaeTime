@@ -25,7 +25,8 @@ builder.Services.AddMudServices(config =>
 builder.Services.AddSpeechSynthesis();
 // Add services to the container.
 builder.Services.AddSQLiteEventDbLite();
-builder.Services.AddEventDbLiteSignalRServer();
+builder.Services.AddSignalR();
+builder.Services.AddHttpClient();
 builder.Services.AddNaeTimeQueries();
 builder.Services.AddNaeTimeCommand();
 builder.Services.AddHardwareCore();
@@ -36,7 +37,7 @@ builder.Services.AddEsp32NodeTimers();
 
 builder.Services.AddSingleton<IRssiConsumer, RssiDistributionService>();
 
-builder.Services.AddHostedService<ServerSpeech>();
+builder.Services.AddAnnouncer<ServerSpeech>();
 builder.Services.AddHostedService<IntegrationEventDistributionService>();
 
 builder.Services.AddRazorComponents()
@@ -67,7 +68,6 @@ app.MapStaticAssets();
 app.MapHub<RssiHub>("/rssiHub");
 app.MapHub<IntegrationEventHub>("/integrationEventHub");
 
-app.MapEventDbLiteService();
 app.MapRazorComponents<App>()
     .AddInteractiveWebAssemblyRenderMode()
     .AddAdditionalAssemblies(typeof(NaeTime.Client.BlazorWebApp.Client._Imports).Assembly);

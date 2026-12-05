@@ -18,7 +18,7 @@ public class PilotCommandClient : IPilotCommandHandler
         res.EnsureSuccessStatusCode();
     }
 
-    public Task CreatePilot(Guid id, string? firstName, string? lastName, string? callSign, string? bindingPhrase)
+    public Task CreatePilot(Guid id, string? firstName, string? lastName, string? callSign, string? bindingPhrase, string? colour = null)
     {
         var sb = new System.Text.StringBuilder();
         sb.Append($"/api/pilot/create?id={id}");
@@ -26,6 +26,7 @@ public class PilotCommandClient : IPilotCommandHandler
         if (!string.IsNullOrEmpty(lastName)) sb.Append($"&lastName={Uri.EscapeDataString(lastName)}");
         if (!string.IsNullOrEmpty(callSign)) sb.Append($"&callSign={Uri.EscapeDataString(callSign)}");
         if (!string.IsNullOrEmpty(bindingPhrase)) sb.Append($"&bindingPhrase={Uri.EscapeDataString(bindingPhrase)}");
+        if (!string.IsNullOrEmpty(colour)) sb.Append($"&colour={Uri.EscapeDataString(colour)}");
         return PostNoContentAsync(sb.ToString());
     }
 
@@ -42,6 +43,13 @@ public class PilotCommandClient : IPilotCommandHandler
     {
         var url = $"/api/pilot/change-callsign?id={id}";
         if (!string.IsNullOrEmpty(callSign)) url += $"&callSign={Uri.EscapeDataString(callSign)}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task ChangePilotColour(Guid id, string? colour)
+    {
+        var url = $"/api/pilot/change-colour?id={id}";
+        if (!string.IsNullOrEmpty(colour)) url += $"&colour={Uri.EscapeDataString(colour)}";
         return PostNoContentAsync(url);
     }
 

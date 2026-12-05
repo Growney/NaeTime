@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NaeTime.Announcer.Models;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
@@ -12,7 +13,7 @@ using System.Threading.Channels;
 
 namespace NaeTime.Announcer;
 
-public class LiveDetectionAssignedToPilotAnnouncer(IEventChannel eventChannel, Channel<Announcement> announcerChannel, IPilotQueryHandler pilotQueryHandler, ITimingQueryHandler timingQueryHandler) : BackgroundService
+public class LiveDetectionAssignedToPilotAnnouncer(ILogger<LiveDetectionAssignedToPilotAnnouncer> logger, IEventChannel eventChannel, Channel<Announcement> announcerChannel, IPilotQueryHandler pilotQueryHandler, ITimingQueryHandler timingQueryHandler) : BackgroundService
 {
     private static readonly uint[] _announcedLapRecords = { 1 };
 
@@ -20,11 +21,18 @@ public class LiveDetectionAssignedToPilotAnnouncer(IEventChannel eventChannel, C
     {
         await foreach (var assignedDetection in eventChannel.SubscribeAsync<LiveDetectionAssignedToPilot>(stoppingToken))
         {
-            await (assignedDetection.SessionType switch
+            try
             {
-                Events.Integration.Models.SessionType.OpenPractice => HandleOpenPracticeDetection(assignedDetection.SessionId, assignedDetection.TrackId, assignedDetection.DetectionId, assignedDetection.PilotId),
-                _ => Task.CompletedTask
-            });
+                await (assignedDetection.SessionType switch
+                {
+                    Events.Integration.Models.SessionType.OpenPractice => HandleOpenPracticeDetection(assignedDetection.SessionId, assignedDetection.TrackId, assignedDetection.DetectionId, assignedDetection.PilotId),
+                    _ => Task.CompletedTask
+                });
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Failed to announce {Detection}", assignedDetection);
+            }
         }
     }
     private async Task<string?> GetPilotCallout(Guid pilotId)

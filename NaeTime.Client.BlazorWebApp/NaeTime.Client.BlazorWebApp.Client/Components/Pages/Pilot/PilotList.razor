@@ -4,6 +4,7 @@
     <thead>
 
         <tr>
+            <th></th>
             <th>Firstname</th>
             <th>Lastname</th>
             <th>Callsign</th>
@@ -13,6 +14,12 @@
         @foreach (NaeTime.Query.Abstractions.Models.Pilot pilot in _pilots)
         {
             <tr @onclick="() => EditPilot(pilot.Id)">
+                <td style="width: 1%">
+                    @if (!string.IsNullOrEmpty(pilot.Colour))
+                    {
+                        <div style="width: 16px; height: 16px; border-radius: 50%; background-color: @pilot.Colour;"></div>
+                    }
+                </td>
                 <td>@pilot.Firstname</td>
                 <td>@pilot.Lastname</td>
                 <td>@pilot.Callsign</td>

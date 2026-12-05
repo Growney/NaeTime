@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.Extensions.DependencyInjection;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Query.Abstractions;
@@ -10,7 +11,7 @@ namespace NaeTime.Client.BlazorWebApp.Client.Services;
 public class TimingService : IAsyncDisposable
 {
     private readonly IEventChannel _eventChannel;
-    private readonly ITimingQueryHandler _timingQueryHandler;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly CancellationTokenSource _cts = new();
 
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<Guid, ConcurrentDictionary<Guid, SessionPilotTimingInfo>>> _sessionTrackPilotTimingInfo = new();
@@ -18,10 +19,10 @@ public class TimingService : IAsyncDisposable
     public event Action<PilotsMostRecentDetectionChanged>? OnPilotsMostRecentDetectionChanged;
     public event Action<PilotsTimingChanged>? OnPilotsTimingChanged;
 
-    public TimingService(IEventChannel eventChannel, ITimingQueryHandler timingQueryHandler)
+    public TimingService(IEventChannel eventChannel, IServiceScopeFactory scopeFactory)
     {
         _eventChannel = eventChannel ?? throw new ArgumentNullException(nameof(eventChannel));
-        _timingQueryHandler = timingQueryHandler ?? throw new ArgumentNullException(nameof(timingQueryHandler));
+        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
 
         _ = ListenForIntegrationEventsAsync(_cts.Token);
     }
@@ -55,7 +56,12 @@ public class TimingService : IAsyncDisposable
 
     private async Task RefreshPilotsTrackSessionTimingInfo(Guid sessionId, Guid trackId, Guid pilotId)
     {
-        SessionPilotTimingInfo timingInformation = await _timingQueryHandler.GetTimingInformation(sessionId, trackId, pilotId).ConfigureAwait(false);
+        // ITimingQueryHandler is scoped, so resolve it from a short-lived scope rather than
+        // capturing it in this singleton.
+        await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+        ITimingQueryHandler timingQueryHandler = scope.ServiceProvider.GetRequiredService<ITimingQueryHandler>();
+
+        SessionPilotTimingInfo timingInformation = await timingQueryHandler.GetTimingInformation(sessionId, trackId, pilotId).ConfigureAwait(false);
 
         var trackInfo = _sessionTrackPilotTimingInfo.GetOrAdd(sessionId, (key) => new ConcurrentDictionary<Guid, ConcurrentDictionary<Guid, SessionPilotTimingInfo>>());
         var pilotInfo = trackInfo.GetOrAdd(trackId, (key) => new ConcurrentDictionary<Guid, SessionPilotTimingInfo>());

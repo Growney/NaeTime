@@ -216,19 +216,34 @@ public class TimingProjection : ITimingProjection
     }
     private void When(OpenPracticeSessionLanePilotSet set)
     {
-        _pilotLanes[set.SessionId][set.Lane] = set.PilotId;
+        _pilotLanes.GetOrAdd(set.SessionId, _ => new())[set.Lane] = set.PilotId;
     }
     private void When(OpenPracticeSessionLanePilotReset reset)
     {
-        _pilotLanes[reset.SessionId].Remove(reset.Lane, out var _);
+        if (_pilotLanes.TryGetValue(reset.SessionId, out var pilots))
+        {
+            pilots.TryRemove(reset.Lane, out _);
+        }
+    }
+    private void When(OpenPracticeSessionLanePilotSwapped swapped)
+    {
+        var pilots = _pilotLanes.GetOrAdd(swapped.SessionId, _ => new());
+        if (swapped.PilotId.HasValue)
+        {
+            pilots[swapped.Lane] = swapped.PilotId.Value;
+        }
+        else
+        {
+            pilots.TryRemove(swapped.Lane, out _);
+        }
     }
     private void When(OpenPracticeSessionLaneConfigured configured)
     {
-        _laneStatus[configured.SessionId][configured.Lane] = true;
+        _laneStatus.GetOrAdd(configured.SessionId, _ => new())[configured.Lane] = true;
     }
-    private void When(OpenPracticeSessionLaneStatusSet configured)
+    private void When(OpenPracticeSessionLaneStatusSet statusSet)
     {
-        _laneStatus[configured.SessionId][configured.Lane] = configured.IsEnabled;
+        _laneStatus.GetOrAdd(statusSet.SessionId, _ => new())[statusSet.Lane] = statusSet.IsEnabled;
     }
     private Dictionary<Guid, Dictionary<Guid, Detection>> GetSessionDetections(Guid sessionId, Guid trackId)
     {
@@ -611,6 +626,7 @@ public class TimingProjection : ITimingProjection
 
         return new SessionTimingInformation(allMoments, allDetections, pilotLaps, allRecords, sessionRecords);
     }
+    public IEnumerable<Guid> GetSessionPilots(Guid sessionId, Guid trackId) => GetSessionDetections(sessionId, trackId).Keys.ToList();
     public SessionPilotTimingInfo GetSessionPilotTimingInfo(Guid sessionId, Guid trackId, Guid pilotId)
     {
         IEnumerable<Detection> detections = GetPilotDetections(sessionId, trackId, pilotId);

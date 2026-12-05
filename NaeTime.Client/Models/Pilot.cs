@@ -7,4 +7,5 @@ public class Pilot
     public string? Callsign { get; set; }
     public bool HasBindingPhrase { get; set; }
     public string? BindingPhrase { get; set; }
+    public string? Colour { get; set; }
 }

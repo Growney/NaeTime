@@ -7,33 +7,116 @@
     <div class="open-practice-container">
         <div class="open-practice-session-configuration">
             <MudPaper Class="px-3 py-2">
-                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
-                    <MudText Typo="Typo.body2" Class="text-nowrap">Lap Times</MudText>
-                    <MudTextField @bind-Value="_minimumLapTimeMs"
-                                  Label="Min (ms)"
-                                  Variant="Variant.Outlined"
-                                  Margin="Margin.Dense"
-                                  Style="max-width:130px"
-                                  @onblur="SaveMinimumLapTime"></MudTextField>
-                    <MudIconButton Icon="@Icons.Material.Filled.Clear" Size="Size.Small" Title="Reset minimum" OnClick="ResetMinimumLapTime"></MudIconButton>
-                    <MudTextField @bind-Value="_maximumLapTimeMs"
-                                  Label="Max (ms)"
-                                  Variant="Variant.Outlined"
-                                  Margin="Margin.Dense"
-                                  Style="max-width:130px"
-                                  @onblur="SaveMaximumLapTime"></MudTextField>
-                    <MudIconButton Icon="@Icons.Material.Filled.Clear" Size="Size.Small" Title="Reset maximum" OnClick="ResetMaximumLapTime"></MudIconButton>
-                </MudStack>
+                <div class="session-header d-flex flex-wrap align-center">
+                    @* Session identity *@
+                    <div class="session-header-title d-flex align-center gap-2">
+                        <MudTooltip Text="@(_session.IsActive ? "Session is active" : "Session is not active")">
+                            <span class="session-status-dot @(_session.IsActive ? "active" : string.Empty)"></span>
+                        </MudTooltip>
+                        <div class="session-header-text">
+                            <MudText Typo="Typo.h6" Class="text-truncate" title="@_session.Name">@(string.IsNullOrWhiteSpace(_session.Name) ? "Open Practice" : _session.Name)</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Open practice · Marshalling</MudText>
+                        </div>
+                    </div>
+
+                    @* Track and session facts *@
+                    <div class="d-flex flex-wrap align-center gap-1">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Route" Class="ma-0">@(_track?.Name ?? "Unknown track")</MudChip>
+                        <MudTooltip Text="@GetTimerNames()">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Memory" Class="ma-0">@(_track?.Detectors.Length ?? 0) @((_track?.Detectors.Length ?? 0) == 1 ? "timer" : "timers")</MudChip>
+                        </MudTooltip>
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.SettingsInputAntenna" Class="ma-0">@_session.Lanes.Count(x => x.IsEnabled)/@_session.Lanes.Count lanes</MudChip>
+                        @{
+                            int attendingCount = _session.AttendingPilots.Count();
+                            int visibleCount = GetVisiblePilots().Count();
+                        }
+                        <MudMenu AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft">
+                            <ActivatorContent>
+                                <MudTooltip Text="Choose which pilot timelines are shown">
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@(visibleCount < attendingCount ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.People)" Class="ma-0 pilot-visibility-chip">
+                                        @(visibleCount < attendingCount ? $"{visibleCount}/{attendingCount}" : attendingCount.ToString()) @(attendingCount == 1 ? "pilot" : "pilots")
+                                        <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Class="ml-1" />
+                                    </MudChip>
+                                </MudTooltip>
+                            </ActivatorContent>
+                            <ChildContent>
+                                @if (attendingCount == 0)
+                                {
+                                    <MudMenuItem Disabled="true">No pilots in this session yet</MudMenuItem>
+                                }
+                                else
+                                {
+                                    <MudMenuItem AutoClose="false" Icon="@Icons.Material.Filled.Visibility" Disabled="@(visibleCount == attendingCount)" OnClick="ShowAllPilots">Show all</MudMenuItem>
+                                    <MudMenuItem AutoClose="false" Icon="@Icons.Material.Filled.VisibilityOff" Disabled="@(visibleCount == 0)" OnClick="HideAllPilots">Hide all</MudMenuItem>
+                                    <MudDivider />
+                                    @foreach (Guid pilotId in _session.AttendingPilots.OrderBy(GetPilotName))
+                                    {
+                                        Guid menuPilotId = pilotId;
+                                        bool isVisible = !_hiddenPilots.Contains(menuPilotId);
+                                        <MudMenuItem AutoClose="false"
+                                                     Icon="@(isVisible ? Icons.Material.Filled.CheckBox : Icons.Material.Filled.CheckBoxOutlineBlank)"
+                                                     IconColor="@(isVisible ? Color.Primary : Color.Default)"
+                                                     OnClick="() => TogglePilotVisibility(menuPilotId)">
+                                            @GetPilotName(menuPilotId)
+                                        </MudMenuItem>
+                                    }
+                                }
+                            </ChildContent>
+                        </MudMenu>
+                    </div>
+
+                    @* Session-wide controls *@
+                    <div class="d-flex align-center gap-2 ml-auto">
+                        <MudTooltip Text="Default lap limits for all pilots. Each pilot can override these in their timeline.">
+                            <MudIcon Icon="@Icons.Material.Filled.Timer" Size="Size.Small" Class="mud-text-secondary" />
+                        </MudTooltip>
+                        <MudNumericField T="long?" @bind-Value="_minimumLapTimeMs"
+                                         Label="Min lap (ms)"
+                                         Placeholder="None"
+                                         Variant="Variant.Outlined"
+                                         Margin="Margin.Dense"
+                                         HideSpinButtons="true"
+                                         Adornment="Adornment.End"
+                                         AdornmentIcon="@Icons.Material.Filled.Clear"
+                                         AdornmentAriaLabel="Reset minimum"
+                                         OnAdornmentClick="ResetMinimumLapTime"
+                                         Class="session-config-field"
+                                         @onblur="SaveMinimumLapTime" />
+                        <MudNumericField T="long?" @bind-Value="_maximumLapTimeMs"
+                                         Label="Max lap (ms)"
+                                         Placeholder="None"
+                                         Variant="Variant.Outlined"
+                                         Margin="Margin.Dense"
+                                         HideSpinButtons="true"
+                                         Adornment="Adornment.End"
+                                         AdornmentIcon="@Icons.Material.Filled.Clear"
+                                         AdornmentAriaLabel="Reset maximum"
+                                         OnAdornmentClick="ResetMaximumLapTime"
+                                         Class="session-config-field"
+                                         @onblur="SaveMaximumLapTime" />
+                        @if (_session.IsActive)
+                        {
+                            <MudTooltip Text="@(_showLanes ? "Hide lanes to give the timelines more room" : "Show lanes")">
+                                <MudIconButton Icon="@(_showLanes ? Icons.Material.Filled.UnfoldLess : Icons.Material.Filled.UnfoldMore)"
+                                               Size="Size.Small"
+                                               OnClick="() => _showLanes = !_showLanes" />
+                            </MudTooltip>
+                        }
+                        <MudTooltip Text="Session results">
+                            <MudIconButton Icon="@Icons.Material.Filled.Leaderboard" Size="Size.Small" Href="@($"/open-practice/{_session.Id}/results")" />
+                        </MudTooltip>
+                    </div>
+                </div>
             </MudPaper>
         </div>
-        @if (_session.IsActive)
+        @if (_session.IsActive && _showLanes)
         {
             <div class="open-practice-lane-configuration">
                     @foreach (Models.OpenPracticeLane lane in _session.Lanes)
                     {
                         <div class="open-practice-lane-configuration-column">
                             <MudPaper Class=p-3>
-                                <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticeLaneConfiguration Session=_session LaneId=lane.Lane AllPilots=_pilots IsTuningEnabled=_isTuningEnabled></NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticeLaneConfiguration>
+                                <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticeLaneConfiguration Session=_session LaneId=lane.Lane AllPilots=_pilots IsTuningEnabled=_isTuningEnabled LanesChanged="StateHasChanged"></NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticeLaneConfiguration>
                             </MudPaper>
                         </div>
                     }
@@ -41,12 +124,11 @@
 
         }
         <div class="open-practice-timelines timeline-container">
-            @foreach (Guid pilotId in _session.AttendingPilots)
+            @foreach (Guid pilotId in GetVisiblePilots())
             {
                 <div class="timeline-column">
-                    <MudPaper Class=p-3>
-                        <MudText Align="Align.Center" Typo="Typo.h5">@GetPilotName(pilotId)</MudText>
-                        <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments SessionId=_session.Id TrackId=_session.TrackId PilotId=pilotId>
+                    <MudPaper Class="px-3 pb-3">
+                        <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments SessionId=_session.Id TrackId=_session.TrackId PilotId=pilotId PilotName="@GetPilotName(pilotId)" PilotColour="@GetPilotColour(pilotId)" PilotColourChanged="colour => ChangePilotColour(pilotId, colour)">
                         </NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments>
                     </MudPaper>
 
@@ -73,21 +155,99 @@
     private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
     [Inject]
     private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
+    [Inject]
+    private IPilotCommandHandler PilotCommandHandler { get; set; } = null!;
 
     private Models.OpenPracticeSession? _session;
     private IEnumerable<NaeTime.Query.Abstractions.Models.Pilot> _pilots = Enumerable.Empty<NaeTime.Query.Abstractions.Models.Pilot>();
 
+    private NaeTime.Query.Abstractions.Models.Track? _track;
+    private bool _showLanes = true;
     private bool _isTuningEnabled = false;
     private bool _isActive = false;
     private long? _minimumLapTimeMs;
     private long? _maximumLapTimeMs;
     private readonly CancellationTokenSource _cancellationTokenSource = new();
+    // Tracks hidden (rather than shown) pilots so pilots newly added to the session are visible by default.
+    private readonly HashSet<Guid> _hiddenPilots = new();
+
+    [Inject]
+    private IJSRuntime JSRuntime { get; set; } = null!;
+
+    private string HiddenPilotsStorageKey => $"naetime.open-practice.{Id}.hidden-pilots";
+
+    private IEnumerable<Guid> GetVisiblePilots() => _session?.AttendingPilots.Where(x => !_hiddenPilots.Contains(x)) ?? Enumerable.Empty<Guid>();
+
+    private async Task TogglePilotVisibility(Guid pilotId)
+    {
+        if (!_hiddenPilots.Remove(pilotId))
+        {
+            _hiddenPilots.Add(pilotId);
+        }
+        await SaveHiddenPilots();
+    }
+
+    private async Task ShowAllPilots()
+    {
+        _hiddenPilots.Clear();
+        await SaveHiddenPilots();
+    }
+
+    private async Task HideAllPilots()
+    {
+        if (_session != null)
+        {
+            _hiddenPilots.UnionWith(_session.AttendingPilots);
+        }
+        await SaveHiddenPilots();
+    }
+
+    private async Task LoadHiddenPilots()
+    {
+        try
+        {
+            string? json = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", HiddenPilotsStorageKey);
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                _hiddenPilots.UnionWith(System.Text.Json.JsonSerializer.Deserialize<Guid[]>(json) ?? []);
+            }
+        }
+        catch (Exception ex) when (ex is JSException or System.Text.Json.JsonException)
+        {
+            // Corrupt or unavailable storage: fall back to showing every pilot.
+            Console.WriteLine($"Unable to load hidden pilots for session {Id}: {ex.Message}");
+        }
+    }
+
+    private async Task SaveHiddenPilots()
+    {
+        try
+        {
+            if (_hiddenPilots.Count == 0)
+            {
+                await JSRuntime.InvokeVoidAsync("localStorage.removeItem", HiddenPilotsStorageKey);
+            }
+            else
+            {
+                await JSRuntime.InvokeVoidAsync("localStorage.setItem", HiddenPilotsStorageKey, System.Text.Json.JsonSerializer.Serialize(_hiddenPilots));
+            }
+        }
+        catch (JSException ex)
+        {
+            Console.WriteLine($"Unable to save hidden pilots for session {Id}: {ex.Message}");
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
+        await LoadHiddenPilots();
         _pilots = await PilotQueryHandler.GetAllPilots();
 
         _session = OpenPracticeSessionProjector.Project(await OpenPracticeQueryHandler.GetByIdAsync(Id));
+        if (_session != null)
+        {
+            _track = await TrackQueryHandler.GetTrack(_session.TrackId);
+        }
         _minimumLapTimeMs = _session?.MinimumLapTime.HasValue == true ? (long?)_session.MinimumLapTime.Value.TotalMilliseconds : null;
         _maximumLapTimeMs = _session?.MaximumLapTime.HasValue == true ? (long?)_session.MaximumLapTime.Value.TotalMilliseconds : null;
     }
@@ -139,6 +299,15 @@
             StateHasChanged();
         }
     }
+    private string GetTimerNames()
+    {
+        if (_track == null || _track.Detectors.Length == 0)
+        {
+            return "No timers on this track";
+        }
+        return string.Join(", ", _track.Detectors.Select(x => x.Name ?? "Unnamed timer"));
+    }
+
     private string GetPilotName(Guid pilotId)
     {
         NaeTime.Query.Abstractions.Models.Pilot? pilot = _pilots.FirstOrDefault(x => x.Id == pilotId);
@@ -147,5 +316,13 @@
             return pilot.Callsign ?? pilot.Firstname ?? pilot.Lastname ?? "[No Name]";
         }
         return "[Unknown Pilot]";
+    }
+
+    private string? GetPilotColour(Guid pilotId) => _pilots.FirstOrDefault(x => x.Id == pilotId)?.Colour;
+
+    private async Task ChangePilotColour(Guid pilotId, string? colour)
+    {
+        await PilotCommandHandler.ChangePilotColour(pilotId, colour);
+        _pilots = _pilots.Select(x => x.Id == pilotId ? x with { Colour = colour } : x).ToList();
     }
 }

@@ -5,3 +5,48 @@
 .hidden-hover-parent:hover .hidden-until-hover {
     opacity: 1;
 }
+
+.pilot-timeline-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background-color: var(--mud-palette-surface);
+    padding-top: 12px;
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.pilot-colour-anchor {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.pilot-colour-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: none;
+    padding: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+    .pilot-colour-dot.no-colour {
+        background-color: transparent;
+        border: 1px dashed var(--mud-palette-text-secondary);
+    }
+
+    .pilot-colour-dot:hover {
+        outline: 2px solid var(--mud-palette-lines-default);
+        outline-offset: 1px;
+    }
+
+.pilot-timeline-best {
+    min-height: 34px;
+}
+
+.pilot-timeline-time {
+    font-variant-numeric: tabular-nums;
+}

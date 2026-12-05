@@ -36,6 +36,7 @@ public class OpenPracticeSessionLane : AggregateRoot<OpenPracticeSessionLane.Lan
     private void When(OpenPracticeSessionLaneConfigured configured)
     {
         Id = new LaneKey(configured.SessionId, configured.Lane);
+        _isEnabled = true;
         _bandId = configured.BandId;
         _frequencyInMHz = configured.FrequencyInMHz;
     }
@@ -93,6 +94,34 @@ public class OpenPracticeSessionLane : AggregateRoot<OpenPracticeSessionLane.Lan
             return;
         }
         Raise(new OpenPracticeSessionLanePilotSet(Id.OpenPracticeSessionId, Id.Lane, pilotId));
+    }
+
+    /// <summary>
+    /// Swaps the pilot in this lane with the pilot in <paramref name="otherLane"/>. Either lane may be empty, which moves the pilot across.
+    /// </summary>
+    public void SwapPilotWith(OpenPracticeSessionLane otherLane)
+    {
+        ThrowIfIdNotSet();
+        otherLane.ThrowIfIdNotSet();
+        if (Id.OpenPracticeSessionId != otherLane.Id.OpenPracticeSessionId)
+        {
+            throw new InvalidOperationException("Cannot swap pilots between lanes in different sessions.");
+        }
+        if (Id.Lane == otherLane.Id.Lane || _pilotId == otherLane._pilotId)
+        {
+            return;
+        }
+
+        Guid? thisPilot = _pilotId;
+        Guid? otherPilot = otherLane._pilotId;
+
+        Raise(new OpenPracticeSessionLanePilotSwapped(Id.OpenPracticeSessionId, Id.Lane, otherPilot, otherLane.Id.Lane));
+        otherLane.Raise(new OpenPracticeSessionLanePilotSwapped(Id.OpenPracticeSessionId, otherLane.Id.Lane, thisPilot, Id.Lane));
+    }
+
+    private void When(OpenPracticeSessionLanePilotSwapped swapped)
+    {
+        _pilotId = swapped.PilotId;
     }
 
     private void When(OpenPracticeSessionLanePilotSet lanePilotSet)

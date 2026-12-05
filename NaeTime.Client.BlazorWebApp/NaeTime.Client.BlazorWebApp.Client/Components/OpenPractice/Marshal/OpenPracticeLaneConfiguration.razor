@@ -3,110 +3,183 @@
 @using NaeTime.Hardware.Frequency
 @implements IDisposable
 
-<table class="w-100 pb-2">
-    <tbody>
-        <tr>
-            <td class="align-start" style="width:10px">
-                <MudSwitch Color=Color.Primary T=bool Value="_lane.IsEnabled" ValueChanged="x => EnabledChanged(x)"></MudSwitch>
-            </td>
-            <td>
-                <div class="h4 text-start">
-                    @_lane.Lane
-                </div>
-            </td>
-            <td>
-                <div class="h5 text-end">
-                    @_lane.FrequencyInMHz<sup style="font-size:0.5em">MHz</sup>
-                </div>
-            </td>
-        </tr>
-    </tbody>
-</table>
-
-
-<div class="w-100 pb-2">
-    <MudMenu Class="w-100">
-        <ActivatorContent>
-            <MudButton Variant=Variant.Filled Size=Size.Small Color=Color.Info FullWidth=true EndIcon="@Icons.Material.Filled.KeyboardArrowDown">@(AllPilots.FirstOrDefault(x => x.Id == _lane.PilotId)?.Callsign ?? "[None]")</MudButton>
-        </ActivatorContent>
-        <ChildContent>
-            <MudMenuItem OnClick="x => OnPilotSelectionChanged(null)">[Clear]</MudMenuItem>
-            @foreach (NaeTime.Query.Abstractions.Models.Pilot pilot in GetUnassignedPilots())
-            {
-                <MudMenuItem OnClick="x => OnPilotSelectionChanged(pilot.Id)">@pilot.Callsign</MudMenuItem>
-            }
-        </ChildContent>
-    </MudMenu>                    
-</div>
-<MudGrid Spacing=1 xs=12 Justify=Justify.Center>
-    <MudItem xxl=6 xl=12 lg=12 md=12 sm=12 xs=12>
-        <MudMenu Class="w-100">
-            <ActivatorContent>
-                <MudButton Variant=Variant.Outlined Size=Size.Small Color=Color.Info FullWidth=true EndIcon="@Icons.Material.Filled.KeyboardArrowDown">@(GetBandString(_lane.BandId))</MudButton>
-            </ActivatorContent>
-            <ChildContent>
-                <MudMenuItem Label="Custom" OnClick="() => ChangeFrequency(null, _lane.FrequencyInMHz)"></MudMenuItem>
-                @foreach (NaeTime.Hardware.Frequency.Band band in NaeTime.Hardware.Frequency.Band.Bands)
-                {
-                    <MudMenuItem Label="@band.ShortName" OnClick="() => ChangeFrequency(band.Id, _lane.FrequencyInMHz)"></MudMenuItem>
-                }
-            </ChildContent>
-        </MudMenu>
-    </MudItem>
-    <MudItem xxl=6 xl=12 lg=12 md=12 sm=12 xs=12>
-        @if (Band.Bands.Any(b => b.Id == _lane.BandId))
+<div class="lane-card @(_lane.IsEnabled ? string.Empty : "lane-disabled")">
+    @* Header: lane identity, frequency summary, timer status and enable switch *@
+    <div class="lane-header d-flex align-center gap-2">
+        <div class="lane-number">@_lane.Lane</div>
+        @* Quick channel picker: click the channel to choose another channel in the current band *@
+        @if (Band.Bands.FirstOrDefault(b => b.Id == _lane.BandId) is Band quickBand)
         {
-            <MudMenu Class="w-100">
+            <MudMenu Class="flex-grow-1 lane-frequency-summary" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft">
                 <ActivatorContent>
-                    <MudButton Variant=Variant.Outlined Size=Size.Small Color=Color.Primary FullWidth=true EndIcon="@Icons.Material.Filled.KeyboardArrowDown">@(GetFrequencyString(_lane.BandId, _lane.FrequencyInMHz))</MudButton>
+                    <div class="lane-channel-picker d-flex align-center">
+                        <div class="lane-channel-text">
+                            <MudText Typo="Typo.subtitle2" Class="text-truncate">@GetChannelSummary()</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@_lane.FrequencyInMHz MHz</MudText>
+                        </div>
+                        <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Class="ml-1" />
+                    </div>
                 </ActivatorContent>
                 <ChildContent>
-                    @{
-                        Band band = Band.Bands.FirstOrDefault(b => b.Id == _lane.BandId);
-                        foreach (NaeTime.Hardware.Frequency.BandFrequency bandFrequency in band.Frequencies)
-                        {
-                            <MudMenuItem Label="@bandFrequency.Name" OnClick="() => ChangeFrequency(band.Id, bandFrequency.FrequencyInMhz)"></MudMenuItem>
-                        }
+                    @foreach (BandFrequency bandFrequency in quickBand.Frequencies)
+                    {
+                        bool isCurrent = bandFrequency.FrequencyInMhz == _lane.FrequencyInMHz;
+                        <MudMenuItem Icon="@(isCurrent ? Icons.Material.Filled.Check : null)"
+                                     OnClick="() => ChangeFrequency(quickBand.Id, bandFrequency.FrequencyInMhz)">
+                            <span class="@(isCurrent ? "mud-primary-text" : string.Empty)">@bandFrequency.Name</span>
+                            <span class="mud-text-secondary ml-2">@bandFrequency.FrequencyInMhz</span>
+                        </MudMenuItem>
                     }
                 </ChildContent>
             </MudMenu>
         }
         else
         {
-            <MudNumericField T=int Value=_lane.FrequencyInMHz Label="Custom" ValueChanged="x => ChangeFrequency(null, x)"></MudNumericField>
+            <div class="flex-grow-1 lane-frequency-summary lane-channel-picker" @onclick="() => _showFrequency = true">
+                <MudText Typo="Typo.subtitle2" Class="text-truncate">@GetChannelSummary()</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@_lane.FrequencyInMHz MHz</MudText>
+            </div>
         }
-    </MudItem>
-</MudGrid>
-<div class="w-100 pb-2 pt-2 d-flex justify-content-center">
-    @foreach (Guid detectorId in Session.TrackDetectorIds)
+        <MudTooltip Text="@(_showFrequency ? "Hide band settings" : "Change band / custom frequency")">
+            <MudIconButton Icon="@Icons.Material.Filled.SettingsInputAntenna"
+                           Size="Size.Small"
+                           Color="@(_showFrequency ? Color.Primary : Color.Default)"
+                           OnClick="() => _showFrequency = !_showFrequency" />
+        </MudTooltip>
+        <MudTooltip Text="@(_lane.IsEnabled ? "Lane enabled" : "Lane disabled")">
+            <MudSwitch Color="Color.Primary" T="bool" Value="_lane.IsEnabled" ValueChanged="x => EnabledChanged(x)" Class="lane-switch" />
+        </MudTooltip>
+    </div>
+
+    @* Frequency tuning, hidden until needed *@
+    <MudCollapse Expanded="_showFrequency">
+        <div class="d-flex gap-2 pt-2">
+            <MudMenu Class="flex-1" FullWidth="true">
+                <ActivatorContent>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" FullWidth="true" EndIcon="@Icons.Material.Filled.KeyboardArrowDown">@GetBandString(_lane.BandId)</MudButton>
+                </ActivatorContent>
+                <ChildContent>
+                    <MudMenuItem Label="Custom" OnClick="() => ChangeFrequency(null, _lane.FrequencyInMHz)"></MudMenuItem>
+                    @foreach (NaeTime.Hardware.Frequency.Band band in NaeTime.Hardware.Frequency.Band.Bands)
+                    {
+                        <MudMenuItem Label="@band.ShortName" OnClick="() => ChangeFrequency(band.Id, _lane.FrequencyInMHz)"></MudMenuItem>
+                    }
+                </ChildContent>
+            </MudMenu>
+            @if (Band.Bands.Any(b => b.Id == _lane.BandId))
+            {
+                Band currentBand = Band.Bands.First(b => b.Id == _lane.BandId);
+                <MudMenu Class="flex-1" FullWidth="true">
+                    <ActivatorContent>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" FullWidth="true" EndIcon="@Icons.Material.Filled.KeyboardArrowDown">@GetFrequencyString(_lane.BandId, _lane.FrequencyInMHz)</MudButton>
+                    </ActivatorContent>
+                    <ChildContent>
+                        @foreach (NaeTime.Hardware.Frequency.BandFrequency bandFrequency in currentBand.Frequencies)
+                        {
+                            <MudMenuItem Label="@bandFrequency.Name" OnClick="() => ChangeFrequency(currentBand.Id, bandFrequency.FrequencyInMhz)"></MudMenuItem>
+                        }
+                    </ChildContent>
+                </MudMenu>
+            }
+            else
+            {
+                <MudNumericField T="int" Value="_lane.FrequencyInMHz"
+                                 Label="MHz"
+                                 Variant="Variant.Outlined"
+                                 Margin="Margin.Dense"
+                                 HideSpinButtons="true"
+                                 Class="flex-1"
+                                 ValueChanged="x => ChangeFrequency(null, x)" />
+            }
+        </div>
+    </MudCollapse>
+
+    @* Pilot assignment *@
+    <div class="pt-2">
+        <MudMenu Class="w-100" FullWidth="true">
+            <ActivatorContent>
+                <MudButton Variant="@(_lane.PilotId.HasValue ? Variant.Filled : Variant.Outlined)"
+                           Color="Color.Info"
+                           FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.Person"
+                           EndIcon="@Icons.Material.Filled.KeyboardArrowDown">
+                    <span class="text-truncate">@(_lane.PilotId.HasValue ? GetPilotName(_lane.PilotId.Value) : "Assign pilot")</span>
+                </MudButton>
+            </ActivatorContent>
+            <ChildContent>
+                @if (_lane.PilotId.HasValue)
+                {
+                    <MudMenuItem Icon="@Icons.Material.Filled.Clear" OnClick="x => OnPilotSelectionChanged(null)">Clear pilot</MudMenuItem>
+                    <MudDivider />
+                }
+                @foreach (NaeTime.Query.Abstractions.Models.Pilot pilot in GetUnassignedPilots())
+                {
+                    <MudMenuItem OnClick="x => OnPilotSelectionChanged(pilot.Id)">@pilot.Callsign</MudMenuItem>
+                }
+                @{
+                    List<NaeTime.Client.Models.OpenPracticeLane> otherAssignedLanes = Session.Lanes.Where(x => x.Lane != _lane.Lane && x.PilotId.HasValue).ToList();
+                }
+                @if (otherAssignedLanes.Count > 0)
+                {
+                    <MudDivider />
+                    @foreach (NaeTime.Client.Models.OpenPracticeLane otherLane in otherAssignedLanes)
+                    {
+                        byte otherLaneId = otherLane.Lane;
+                        <MudMenuItem Icon="@Icons.Material.Filled.SwapHoriz" OnClick="x => SwapPilotFromLane(otherLaneId)">
+                            @GetPilotName(otherLane.PilotId!.Value) <span class="mud-text-secondary ml-2">(swap from lane @otherLaneId)</span>
+                        </MudMenuItem>
+                    }
+                }
+            </ChildContent>
+        </MudMenu>
+    </div>
+
+    @* Live timer *@
+    <div class="lane-timer text-center">
+        <OpenPracticePilotLastDetectionTimer SessionId="Session.Id" TrackId="Session.TrackId" PilotId="_lane.PilotId" MaxTime="@(_lane.PilotMaximumLapTime ?? Session.MaximumLapTime)" MinTime="@(_lane.PilotMinimumLapTime ?? Session.MinimumLapTime)"></OpenPracticePilotLastDetectionTimer>
+    </div>
+
+    @* Timer hardware: status (click to tune) and manual trigger *@
+    @if (_trackDetectorIds.Any())
     {
-        <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.TimerStatus TimerId=detectorId LaneId=LaneId OnClicked="ToggleTuningTimer"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.TimerStatus>
+        <div class="lane-timers d-flex flex-wrap align-center gap-1">
+            @foreach (Guid detectorId in _trackDetectorIds)
+            {
+                string detectorName = _detectors.TryGetValue(detectorId, out var d) ? d.Name : "Timer";
+                <div class="lane-timer-chip d-flex align-center">
+                    <MudTooltip Text="@($"{detectorName}: click to tune")">
+                        <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.TimerStatus TimerId=detectorId LaneId=LaneId OnClicked="ToggleTuningTimer"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.TimerStatus>
+                    </MudTooltip>
+                    <MudTooltip Text="@($"Trigger a manual detection on {detectorName}")">
+                        <MudIconButton Icon="@Icons.Material.Filled.TouchApp" Size="Size.Small" Color="Color.Success" OnClick="() => TriggerDetection(detectorId)" />
+                    </MudTooltip>
+                </div>
+            }
+        </div>
+    }
+
+    @foreach (Guid detectorId in _tuningTimers)
+    {
+        if (!_detectors.TryGetValue(detectorId, out NaeTime.Query.Abstractions.Models.Detector? detector))
+        {
+            continue;
+        }
+        <MudPaper Outlined="true" Class="pa-2 mt-2">
+            <div class="d-flex align-center">
+                <MudText Typo="Typo.subtitle2" Class="flex-grow-1">@detector.Name</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => ToggleTuningTimer(detectorId)" />
+            </div>
+            @if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.ImmersionRC))
+            {
+                <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.ImmersionRCLapRFTimerLaneTuner TimerId=detectorId LaneId=LaneId></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.ImmersionRCLapRFTimerLaneTuner>
+            }
+            else if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.NaeTime))
+            {
+                <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId=detectorId LaneId=LaneId></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner>
+            }
+        </MudPaper>
     }
 </div>
-<div class="text-center" style="font-size: 2.5em; min-height:1.5em;">
-    <OpenPracticePilotLastDetectionTimer SessionId="Session.Id" TrackId="Session.TrackId" PilotId="_lane.PilotId" MaxTime="@(_lane.PilotMaximumLapTime ?? Session.MaximumLapTime)" MinTime="@(_lane.PilotMinimumLapTime ?? Session.MinimumLapTime)"></OpenPracticePilotLastDetectionTimer>
-</div>
-@foreach (Guid detectorId in _tuningTimers)
-{
-    NaeTime.Query.Abstractions.Models.Detector detector = _detectors[detectorId];
-    <MudPaper class="p-2 mb-2">
-        <div>@detector.Name</div>
-        @if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.ImmersionRC))
-        {
-            <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.ImmersionRCLapRFTimerLaneTuner TimerId=detectorId LaneId=LaneId></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.ImmersionRCLapRFTimerLaneTuner>
-        }
-        else if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.NaeTime))
-        {
-            <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId=detectorId LaneId=LaneId></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner>
-        }
-    </MudPaper>
-}
-@foreach (var detectorKvp in _detectors)
-{
-    <div class="w-100 pb-2">
-        <MudIconButton Icon=@Icons.Material.Filled.Timer Variant=Variant.Filled Color=Color.Success Class="w-100" onclick="() => TriggerDetection(detectorKvp.Key)"></MudIconButton>
-    </div>
-}
 
 
 @code {
@@ -123,6 +196,13 @@
     [Parameter]
     public bool IsTuningEnabled { get; set; } = false;
 
+    /// <summary>
+    /// Raised when this lane changes session state outside itself (e.g. a swap changing another lane, or a new pilot
+    /// joining the session's attending pilots) so the parent can re-render.
+    /// </summary>
+    [Parameter]
+    public EventCallback LanesChanged { get; set; }
+
     private NaeTime.Client.Models.OpenPracticeLane _lane => Session.Lanes[LaneId];
 
     [Inject]
@@ -135,9 +215,43 @@
     [Inject]
     private IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
 
+    [Inject]
+    private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
+
     private Dictionary<Guid, NaeTime.Query.Abstractions.Models.Detector> _detectors = new();
 
+    private IEnumerable<Guid> _trackDetectorIds = Enumerable.Empty<Guid>();
+    private Guid? _loadedTrackId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedTrackId != Session.TrackId)
+        {
+            _loadedTrackId = Session.TrackId;
+            NaeTime.Query.Abstractions.Models.Track? track = await TrackQueryHandler.GetTrack(Session.TrackId);
+            _trackDetectorIds = track?.Detectors.Select(x => x.Id).ToList() ?? Enumerable.Empty<Guid>();
+        }
+
+        await base.OnParametersSetAsync();
+    }
+
     private HashSet<Guid> _tuningTimers = new();
+    private bool _showFrequency;
+
+    private string GetChannelSummary()
+    {
+        if (!Band.Bands.Any(x => x.Id == _lane.BandId))
+        {
+            return "Custom";
+        }
+        Band band = Band.Bands.First(x => x.Id == _lane.BandId);
+        if (!band.Frequencies.Any(x => x.FrequencyInMhz == _lane.FrequencyInMHz))
+        {
+            return band.ShortName;
+        }
+        BandFrequency frequency = band.Frequencies.First(x => x.FrequencyInMhz == _lane.FrequencyInMHz);
+        return frequency.Name;
+    }
 
 
     protected override async Task OnInitializedAsync()
@@ -200,17 +314,32 @@
     }
     private async Task OnPilotSelectionChanged(Guid? pilotId)
     {
-        Console.WriteLine($"New PilotId: {pilotId}");
-        Console.WriteLine($"Setting lane: {pilotId}");
         _lane.PilotId = pilotId;
         if (pilotId.HasValue)
         {
             await OpenPracticeCommandHandler.SetLanePilot(Session.Id, LaneId, pilotId.Value);
+
+            // The server marks a pilot as attending the first time they are put in a lane.
+            // Mirror that locally and notify the parent so their timeline appears without a refresh.
+            if (!Session.AttendingPilots.Contains(pilotId.Value))
+            {
+                Session.AttendingPilots = Session.AttendingPilots.Append(pilotId.Value).ToList();
+                await LanesChanged.InvokeAsync();
+            }
         }
         else
         {
             await OpenPracticeCommandHandler.ResetLanePilot(Session.Id, LaneId);
         }
+    }
+    private async Task SwapPilotFromLane(byte sourceLaneId)
+    {
+        NaeTime.Client.Models.OpenPracticeLane sourceLane = Session.Lanes[sourceLaneId];
+
+        await OpenPracticeCommandHandler.SwapLanePilot(Session.Id, sourceLaneId, LaneId);
+
+        (_lane.PilotId, sourceLane.PilotId) = (sourceLane.PilotId, _lane.PilotId);
+        await LanesChanged.InvokeAsync();
     }
     private string GetBandString(byte? bandId)
     {

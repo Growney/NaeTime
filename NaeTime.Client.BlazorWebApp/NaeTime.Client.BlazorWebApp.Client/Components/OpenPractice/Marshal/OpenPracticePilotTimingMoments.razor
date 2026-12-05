@@ -1,69 +1,120 @@
-﻿@implements IDisposable
-<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-2">
-    <MudNumericField T="long?" @bind-Value="_pilotMinimumLapTimeMs"
-                     Label="Min (ms)"
-                     Variant="Variant.Outlined"
-                     Margin="Margin.Dense"
-                     Style="max-width:110px"
-                     @onblur="SavePilotMinimumLapTime" />
-    <MudIconButton Icon="@Icons.Material.Filled.Clear" Size="Size.Small" Title="Reset pilot minimum" OnClick="ResetPilotMinimumLapTime" />
-    <MudNumericField T="long?" @bind-Value="_pilotMaximumLapTimeMs"
-                     Label="Max (ms)"
-                     Variant="Variant.Outlined"
-                     Margin="Margin.Dense"
-                     Style="max-width:110px"
-                     @onblur="SavePilotMaximumLapTime" />
-    <MudIconButton Icon="@Icons.Material.Filled.Clear" Size="Size.Small" Title="Reset pilot maximum" OnClick="ResetPilotMaximumLapTime" />
-</MudStack>
+﻿@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
+@implements IDisposable
+<div class="pilot-timeline-header">
+    <div class="d-flex align-center gap-1">
+        <div class="pilot-colour-anchor">
+            <MudTooltip Text="Change pilot colour">
+                <button type="button"
+                        class="pilot-colour-dot @(string.IsNullOrEmpty(PilotColour) ? "no-colour" : string.Empty)"
+                        style="@(string.IsNullOrEmpty(PilotColour) ? null : $"background-color: {PilotColour};")"
+                        aria-label="Change pilot colour"
+                        @onclick="() => _showColourPicker = !_showColourPicker"></button>
+            </MudTooltip>
+            <MudPopover Open="_showColourPicker" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Paper="true" Elevation="8">
+                <MudColorPicker
+                                PickerVariant="PickerVariant.Static"
+                                Value="GetPickerColour()"
+                                ValueChanged="OnColourPicked"
+                                ShowAlpha="false"
+                                DragEffect="false" />
+                <div class="d-flex justify-end gap-1 pa-2">
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Disabled="string.IsNullOrEmpty(PilotColour)" OnClick="() => OnColourPicked(null)">Clear</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" OnClick="() => _showColourPicker = false">Done</MudButton>
+                </div>
+            </MudPopover>
+        </div>
+        <MudOverlay Visible="_showColourPicker" OnClick="() => _showColourPicker = false" />
+        <MudText Typo="Typo.h6" Class="flex-grow-1 text-truncate" title="@PilotName">@PilotName</MudText>
+        <MudTooltip Text="@(_hasLapTimeOverrides ? "Pilot lap time limits (overridden)" : "Pilot lap time limits")">
+            <MudBadge Visible="_hasLapTimeOverrides" Dot="true" Color="Color.Primary" Overlap="true">
+                <MudIconButton Icon="@Icons.Material.Filled.Tune"
+                               Size="Size.Small"
+                               Color="@(_showLapTimeLimits ? Color.Primary : Color.Default)"
+                               OnClick="() => _showLapTimeLimits = !_showLapTimeLimits" />
+            </MudBadge>
+        </MudTooltip>
+        <MudTooltip Text="End this pilot's pack now">
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop" OnClick="MarkEndOfPackNow">End pack</MudButton>
+        </MudTooltip>
+    </div>
+
+    <MudCollapse Expanded="_showLapTimeLimits">
+        <div class="d-flex gap-2 pt-2">
+            <MudNumericField T="long?" @bind-Value="_pilotMinimumLapTimeMs"
+                             Label="Min lap (ms)"
+                             Placeholder="Session"
+                             Variant="Variant.Outlined"
+                             Margin="Margin.Dense"
+                             HideSpinButtons="true"
+                             Adornment="Adornment.End"
+                             AdornmentIcon="@Icons.Material.Filled.Clear"
+                             AdornmentAriaLabel="Reset pilot minimum"
+                             OnAdornmentClick="ResetPilotMinimumLapTime"
+                             @onblur="SavePilotMinimumLapTime" />
+            <MudNumericField T="long?" @bind-Value="_pilotMaximumLapTimeMs"
+                             Label="Max lap (ms)"
+                             Placeholder="Session"
+                             Variant="Variant.Outlined"
+                             Margin="Margin.Dense"
+                             HideSpinButtons="true"
+                             Adornment="Adornment.End"
+                             AdornmentIcon="@Icons.Material.Filled.Clear"
+                             AdornmentAriaLabel="Reset pilot maximum"
+                             OnAdornmentClick="ResetPilotMaximumLapTime"
+                             @onblur="SavePilotMaximumLapTime" />
+        </div>
+    </MudCollapse>
+
+    <div class="d-flex align-center gap-2 pt-1 pilot-timeline-best">
+        @if (_fastestLap != null)
+        {
+            <MudIcon Icon="@Icons.Material.Filled.EmojiEvents" Size="Size.Small" Color="Color.Warning" />
+            <MudText Typo="Typo.caption">Best</MudText>
+            <MudText Typo="Typo.subtitle1" Class="flex-grow-1 pilot-timeline-time">@_fastestLap.Record.ToString("m\\:ss\\:fff")</MudText>
+            <MudTooltip Text="Invalidate the detection that started the best lap">
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Error" Size="Size.Small" OnClick="() => InvalidateDetection(_fastestLap.IncludedLaps.First().StartDetection.Id)" />
+            </MudTooltip>
+        }
+        else
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">No completed laps yet</MudText>
+        }
+    </div>
+</div>
 @if (_timingInfo != null)
 {
-    @if (_fastestLap != null)
-    {
-        <div class="d-flex justify-content-center">
-            <MudButton Variant=Variant.Outlined EndIcon=@Icons.Material.Filled.Close Color="Color.Error" OnClick="() => InvalidateDetection(_fastestLap.IncludedLaps.First().StartDetection.Id)">@_fastestLap.Record.ToString("m\\:ss\\:fff")</MudButton>
-        </div>
-    }
     <MudTimeline TimelineOrientation=TimelineOrientation.Vertical TimelinePosition="TimelinePosition.Left">
         @foreach (Query.Abstractions.Models.TimingMoment moment in _timingInfo.Moments.Reverse())
         {
             <MudTimelineItem Color="GetMomentColor(moment)" Class="hidden-hover-parent">
                 <ItemContent>
-                    <MudText Typo="Typo.body2">
-                        <MudGrid Justify=Justify.SpaceBetween>
-                            <MudItem>
-                                <MudText Typo=Typo.body1>
-                                    @GetMomentSecondaryText(moment)
-                                </MudText>
-                            </MudItem>
-                            <MudItem>
-                                <div class="hidden-until-hover">
-                                    @if (moment.MomentId.HasValue
-                                                                && moment.Type != Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack
-                                                                && moment.Type != Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByEndOfPack)
-                                    {
+                    <div class="d-flex align-center justify-space-between gap-1">
+                        <MudText Typo="Typo.body1" Class="pilot-timeline-time">@GetMomentSecondaryText(moment)</MudText>
+                        <div class="d-flex align-center hidden-until-hover">
+                            @if (moment.MomentId.HasValue
+                                 && moment.Type != Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack
+                                 && moment.Type != Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByEndOfPack)
+                            {
+                                <MudIconButton title="End pack before this detection" Color="Color.Error" Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" OnClick="() => InsertPackEndBeforeDetection(moment.MomentId.Value)" />
+                                <MudIconButton title="End pack after this detection" Color="Color.Error" Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" OnClick="() => InsertPackEndAfterDetection(moment.MomentId.Value)" />
+                                <MudIconButton title="Invalidate all earlier detections" Color="Color.Error" Icon="@Icons.Material.Filled.Upload" Size="Size.Small" OnClick="() => InvalidateBeforeDetection(moment.MomentId.Value)" />
+                            }
+                            else if (moment.MomentId.HasValue)
+                            {
+                                <MudIconButton title="Remove pack end" Color="Color.Success" Icon="@Icons.Material.Filled.Remove" Size="Size.Small" OnClick="() => RemoveLapEnd(moment.MomentId.Value)" />
+                            }
 
-                                        <MudIconButton Color="Color.Error" Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" OnClick="() => InsertPackEndBeforeDetection(moment.MomentId.Value)"></MudIconButton>
-                                        <MudIconButton Color="Color.Error" Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" OnClick="() => InsertPackEndAfterDetection(moment.MomentId.Value)"></MudIconButton>
-                                        <MudIconButton Color="Color.Error" Icon="@Icons.Material.Filled.Upload" Size="Size.Small" OnClick="() => InvalidateBeforeDetection(moment.MomentId.Value)"></MudIconButton>
-                                    }
-                                    else if (moment.MomentId.HasValue)
-                                    {
-                                        <MudIconButton Color="Color.Success" Icon="@Icons.Material.Filled.Remove" Size="Size.Small" OnClick="() => RemoveLapEnd(moment.MomentId.Value)"></MudIconButton>
-                                    }
-
-                                    @if (moment.MomentId.HasValue && moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.LapCompleted)
-                                    {
-                                        <MudIconButton Color="Color.Warning" Icon="@Icons.Material.Filled.Remove" Size="Size.Small" OnClick="() => InvalidateDetection(moment.MomentId.Value)"></MudIconButton>
-                                    }
-                                    else if (moment.MomentId.HasValue && moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedAsItsInvalid)
-                                    {
-                                        <MudIconButton Color="Color.Success" Icon="@Icons.Material.Filled.Check" Size="Size.Small" OnClick="() => ValidateDetection(moment.MomentId.Value)"></MudIconButton>
-                                    }
-                                </div>
-                            </MudItem>
-                        </MudGrid>
-
-                    </MudText>
+                            @if (moment.MomentId.HasValue && moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.LapCompleted)
+                            {
+                                <MudIconButton title="Invalidate this detection" Color="Color.Warning" Icon="@Icons.Material.Filled.Remove" Size="Size.Small" OnClick="() => InvalidateDetection(moment.MomentId.Value)" />
+                            }
+                            else if (moment.MomentId.HasValue && moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedAsItsInvalid)
+                            {
+                                <MudIconButton title="Restore this detection" Color="Color.Success" Icon="@Icons.Material.Filled.Check" Size="Size.Small" OnClick="() => ValidateDetection(moment.MomentId.Value)" />
+                            }
+                        </div>
+                    </div>
                 </ItemContent>
                 <ItemOpposite>
 
@@ -83,6 +134,12 @@
     [Parameter]
     [EditorRequired]
     public Guid PilotId { get; set; }
+    [Parameter]
+    public string? PilotName { get; set; }
+    [Parameter]
+    public string? PilotColour { get; set; }
+    [Parameter]
+    public EventCallback<string?> PilotColourChanged { get; set; }
 
     [Inject]
     private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
@@ -94,7 +151,7 @@
     [Inject]
     private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
     [Inject]
-    private IReactionProviderFactory ReactionProviderFactory { get; set; } = null!;
+    private IEventChannel EventChannel { get; set; } = null!;
 
     private readonly CancellationTokenSource _cancellationTokenSource = new();
 
@@ -103,6 +160,10 @@
 
     private long? _pilotMinimumLapTimeMs;
     private long? _pilotMaximumLapTimeMs;
+    private bool _showLapTimeLimits;
+    private bool _showColourPicker;
+    private bool _hasLapTimeOverrides => _pilotMinimumLapTimeMs.HasValue || _pilotMaximumLapTimeMs.HasValue;
+
     protected override async Task OnParametersSetAsync()
     {
         await Refresh();
@@ -112,17 +173,12 @@
         await base.OnParametersSetAsync();
     }
 
-    protected override Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
-        ReactionProviderFactory.On<Events.OpenPracticePilotTimingChangeOccured>(async x =>
+        _ = EventChannel.On<PilotsTimingChanged>(async x =>
         {
-            if (x.SessionId == SessionId && x.PilotId == PilotId)
-            {
-                await Refresh();
-            }
-        }, _cancellationTokenSource.Token);
-
-        return base.OnInitializedAsync();
+            await InvokeAsync(Refresh);
+        }, x => x.SessionId == SessionId && x.TrackId == TrackId && x.PilotId == PilotId, _cancellationTokenSource.Token);
     }
     private TimeSpan GetLapTime(Guid? momentId)
     {
@@ -175,6 +231,19 @@
             _ => Color.Default
         };
     }
+    private MudBlazor.Utilities.MudColor GetPickerColour()
+        => string.IsNullOrEmpty(PilotColour) ? new MudBlazor.Utilities.MudColor("#ffffff") : new MudBlazor.Utilities.MudColor(PilotColour);
+
+    private async Task OnColourPicked(MudBlazor.Utilities.MudColor? colour)
+    {
+        string? hex = colour?.ToString(MudBlazor.Utilities.MudColorOutputFormats.Hex);
+        if (string.Equals(hex, PilotColour, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+        await PilotColourChanged.InvokeAsync(hex);
+    }
+
     private async Task Refresh()
     {
         Console.WriteLine("Refreshing timing moments {PilotId}");
@@ -189,7 +258,20 @@
     }
     private async Task InvalidateBeforeDetection(Guid detectionId)
     {
-        await OpenPracticeCommandHandler.InvalidatePilotDetectionsBeforeDetection(SessionId, detectionId);
+        if (_timingInfo == null || !_timingInfo.IndexedDetections.TryGetValue(detectionId, out var detection))
+        {
+            return;
+        }
+
+        var earlierValidDetections = _timingInfo.Detections
+            .Where(x => x.IsValid && x.UtcTime < detection.UtcTime)
+            .Select(x => x.Id)
+            .ToList();
+
+        foreach (Guid earlierDetectionId in earlierValidDetections)
+        {
+            await DetectionCommandHandler.SetStatus(earlierDetectionId, false);
+        }
     }
 
     private async Task SavePilotMinimumLapTime()
@@ -236,18 +318,34 @@
         await DetectionCommandHandler.SetStatus(detectionid, true);
     }
 
-    private async Task RemoveLapEnd(Guid lapStopId)
+    private async Task RemoveLapEnd(Guid packEndId)
     {
-        await OpenPracticeCommandHandler.RemovePilotPackEnd(SessionId, lapStopId);
+        await OpenPracticeCommandHandler.RemoveEndOfPilotPack(SessionId, PilotId, packEndId);
     }
 
-    private async Task InsertPackEndAfterDetection(Guid detection)
+    private async Task MarkEndOfPackNow()
     {
-        await OpenPracticeCommandHandler.InsertPilotPackEndAfterDetection(SessionId, detection);
+        await OpenPracticeCommandHandler.MarkEndOfPilotPackNow(SessionId, PilotId, Guid.NewGuid());
     }
 
-    private async Task InsertPackEndBeforeDetection(Guid detection)
+    // Pack ends are placed in time; offset slightly from the detection so the pack end orders
+    // immediately after/before it without overlapping the neighbouring detections.
+    private static readonly TimeSpan PackEndOffset = TimeSpan.FromMilliseconds(1);
+
+    private Task InsertPackEndAfterDetection(Guid detectionId) => InsertPackEndRelativeToDetection(detectionId, PackEndOffset);
+
+    private Task InsertPackEndBeforeDetection(Guid detectionId) => InsertPackEndRelativeToDetection(detectionId, -PackEndOffset);
+
+    private async Task InsertPackEndRelativeToDetection(Guid detectionId, TimeSpan offset)
     {
-        await OpenPracticeCommandHandler.InsertPilotPackEndBeforeDetection(SessionId, detection);
+        if (_timingInfo == null || !_timingInfo.IndexedDetections.TryGetValue(detectionId, out var detection))
+        {
+            return;
+        }
+
+        long softwareTime = detection.SoftwareTime + (long)offset.TotalMilliseconds;
+        DateTime utcTime = detection.UtcTime + offset;
+
+        await OpenPracticeCommandHandler.MarkEndOfPilotPack(SessionId, PilotId, Guid.NewGuid(), softwareTime, utcTime);
     }
 }

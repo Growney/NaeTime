@@ -16,7 +16,6 @@ public class TimingReactions
 
     private PulledAllStreamProjection<ISessionProjection>? _sessionProjection;
     private PulledAllStreamProjection<ITimingProjection>? _timingProjection;
-    private PulledAllStreamProjection<ILaneConfigurationProjection>? _laneConfigurationProjection;
 
     public TimingReactions(IProjectionProvider projectionProvider, IEventChannel eventChannel)
     {
@@ -46,9 +45,10 @@ public class TimingReactions
 
         await _eventChannel.PublishAsync(new LiveDetectionAssignedToSession(sessionId, eventSessionType, detectionId));
 
-        _laneConfigurationProjection = await _projectionProvider.CloneOrPull(_laneConfigurationProjection);
+        _timingProjection = await _projectionProvider.CloneOrPull(_timingProjection);
 
-        var lanePilot = _laneConfigurationProjection.Object.GetLanePilot(lane);
+        // The timing projection assigns the lane's pilot to the detection when it is recorded.
+        var lanePilot = _timingProjection.Object.GetDetection(detectionId)?.PilotId;
 
         if (!lanePilot.HasValue)
         {
@@ -56,8 +56,7 @@ public class TimingReactions
         }
 
         await _eventChannel.PublishAsync(new LiveDetectionAssignedToPilot(sessionId, eventSessionType, trackId, detectionId, lanePilot.Value));
-
-        _timingProjection = await _projectionProvider.CloneOrPull(_timingProjection);
+        await _eventChannel.PublishAsync(new PilotsTimingChanged(sessionId, eventSessionType, trackId, lanePilot.Value));
 
         var lastDetection = _timingProjection.Object.GetLastPilotDetection(sessionId, trackId, lanePilot.Value);
 
@@ -249,6 +248,48 @@ public class TimingReactions
         }
 
         await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value));
+    }
+
+    private Task When(OpenPracticePilotPackEndAdded added) => PublishPilotsTimingChanged(added.SessionId, added.PilotId);
+    private Task When(OpenPracticePilotPackEndRemoved removed) => PublishPilotsTimingChanged(removed.SessionId, removed.PilotId);
+    private Task When(OpenPracticeSessionPilotMinimumLapTimeSet set) => PublishPilotsTimingChanged(set.SessionId, set.PilotId);
+    private Task When(OpenPracticeSessionPilotMinimumLapTimeReset reset) => PublishPilotsTimingChanged(reset.SessionId, reset.PilotId);
+    private Task When(OpenPracticeSessionPilotMaximumLapTimeSet set) => PublishPilotsTimingChanged(set.SessionId, set.PilotId);
+    private Task When(OpenPracticeSessionPilotMaximumLapTimeReset reset) => PublishPilotsTimingChanged(reset.SessionId, reset.PilotId);
+
+    // Session-wide lap time limits change the timing of every pilot in the session.
+    private Task When(OpenPracticeSessionMinimumLapTimeSet set) => PublishAllPilotsTimingChanged(set.SessionId);
+    private Task When(OpenPracticeSessionMinimumLapTimeReset reset) => PublishAllPilotsTimingChanged(reset.SessionId);
+    private Task When(OpenPracticeSessionMaximumLapTimeSet set) => PublishAllPilotsTimingChanged(set.SessionId);
+    private Task When(OpenPracticeSessionMaximumLapTimeReset reset) => PublishAllPilotsTimingChanged(reset.SessionId);
+
+    private async Task PublishAllPilotsTimingChanged(Guid sessionId)
+    {
+        var context = await ResolveSessionAndTrack(sessionId, null);
+        if (!context.HasValue)
+        {
+            return;
+        }
+
+        _timingProjection = await _projectionProvider.CloneOrPull(_timingProjection);
+
+        var sessionType = GetEventSessionType(context.Value.sessionType);
+        foreach (Guid pilotId in _timingProjection.Object.GetSessionPilots(context.Value.sessionId, context.Value.trackId))
+        {
+            await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, pilotId));
+        }
+    }
+
+    private async Task PublishPilotsTimingChanged(Guid sessionId, Guid pilotId)
+    {
+        var context = await ResolveSessionAndTrack(sessionId, null);
+        if (!context.HasValue)
+        {
+            return;
+        }
+
+        var sessionType = GetEventSessionType(context.Value.sessionType);
+        await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, pilotId));
     }
 
     private async Task<(Guid sessionId, Query.Abstractions.Models.SessionType sessionType, Guid trackId)?> ResolveSessionAndTrack(Guid? sessionId, Guid? trackId)

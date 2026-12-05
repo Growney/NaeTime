@@ -17,7 +17,8 @@ public static class PilotProjector
             Firstname = source.Firstname,
             Lastname = source.Lastname,
             Callsign = source.Callsign,
-            HasBindingPhrase = source.HasBindingPhrase
+            HasBindingPhrase = source.HasBindingPhrase,
+            Colour = source.Colour
         };
     }
 }

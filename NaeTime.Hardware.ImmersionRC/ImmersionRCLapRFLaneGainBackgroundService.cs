@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NaeTime.Command.Abstractions;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
@@ -7,13 +8,20 @@ using NaeTime.Hardware.ImmersionRC.Models;
 
 namespace NaeTime.Hardware.ImmersionRC;
 
-internal class ImmersionRCLapRFLaneGainBackgroundService(IEventChannel eventChannel, ILapRFConnectionProvider lapRFConnectionProvider, IImmersionRCLapRFCommandHandler immersionRCLapRFCommandHandler) : BackgroundService
+internal class ImmersionRCLapRFLaneGainBackgroundService(ILogger<ImmersionRCLapRFLaneGainBackgroundService> logger, IEventChannel eventChannel, ILapRFConnectionProvider lapRFConnectionProvider, IImmersionRCLapRFCommandHandler immersionRCLapRFCommandHandler) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (ImmersionRCLapRFLaneGainChangeRequested request in eventChannel.SubscribeAsync<ImmersionRCLapRFLaneGainChangeRequested>(stoppingToken))
         {
-            await HandleGainRequest(request.TimerId, request.Lane, request.Gain);
+            try
+            {
+                await HandleGainRequest(request.TimerId, request.Lane, request.Gain);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Failed to handle {Request}", request);
+            }
         }
     }
 

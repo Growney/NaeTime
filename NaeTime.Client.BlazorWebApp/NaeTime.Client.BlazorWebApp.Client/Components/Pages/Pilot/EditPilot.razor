@@ -10,6 +10,14 @@
                     <MudTextField T=string Value="_pilot.Firstname" ValueChanged="FirstnameChanged" Label="Firstname" Required="true"></MudTextField>
                     <MudTextField T=string Value="_pilot.Lastname" ValueChanged="LastnameChanged" Label="Lastname" Required="true"></MudTextField>
                     <MudTextField T=string Value=_pilot.Callsign ValueChanged="CallsignChanged" Label="Callsign" Required="true"></MudTextField>
+                    <MudStack Row="true" AlignItems="AlignItems.Center">
+                        <div style="@GetColourDotStyle(_pilot.Colour)"></div>
+                        <MudColorPicker Label="Colour" Value="_colour" ValueChanged="ColourChanged" ShowAlpha="false" DragEffect="false" Placeholder="No colour"></MudColorPicker>
+                        @if (_colour != null)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Clear" Size="Size.Small" OnClick="() => ColourChanged(null)" title="Clear colour"></MudIconButton>
+                        }
+                    </MudStack>
                     @if(_pilot.HasBindingPhrase)
                     {
                         <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="ClearBindingPhrase">Clear Binding Phrase</MudButton>
@@ -39,6 +47,7 @@
     private NaeTime.Client.Models.Pilot? _pilot;
 
     private bool _isValid = false;
+    private MudBlazor.Utilities.MudColor? _colour;
 
     protected override async Task OnInitializedAsync()
     {
@@ -46,8 +55,32 @@
         if(_pilot == null)
         {
             NavigationManager.NavigateTo("/pilot/list");
+            return;
         }
-    } 
+        _colour = string.IsNullOrEmpty(_pilot.Colour) ? null : new MudBlazor.Utilities.MudColor(_pilot.Colour);
+    }
+
+    private static string GetColourDotStyle(string? colour)
+        => "width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; "
+           + (string.IsNullOrEmpty(colour) ? "border: 1px dashed var(--mud-palette-text-secondary);" : $"background-color: {colour};");
+
+    private async Task ColourChanged(MudBlazor.Utilities.MudColor? colour)
+    {
+        if (_pilot == null)
+        {
+            return;
+        }
+
+        string? hex = colour?.ToString(MudBlazor.Utilities.MudColorOutputFormats.Hex);
+        _colour = colour;
+        if (string.Equals(hex, _pilot.Colour, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await PilotCommandHandler.ChangePilotColour(_pilot.Id, hex);
+        _pilot.Colour = hex;
+    }
     private async Task FirstnameChanged(string? name)
     {
         if(_pilot == null)

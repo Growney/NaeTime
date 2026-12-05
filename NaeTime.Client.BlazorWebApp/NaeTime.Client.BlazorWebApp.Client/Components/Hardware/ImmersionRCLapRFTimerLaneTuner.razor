@@ -1,7 +1,8 @@
 ﻿@using NaeTime.Client.BlazorWebApp.Client.Services
 @using NaeTime.Query.Abstractions.Models
+@implements IDisposable
 
-<NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="lapRF-rssi" HorizontalLines=_horizontalLines></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
+<NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="lapRF-rssi" ChartSeries=_chartSeries HorizontalLines=_horizontalLines MaxValue="1000"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
 
 @if(_lane != null)
 {
@@ -43,7 +44,14 @@
 
         _lane = laneConfiguration;
 
+        await RssiService.StartAsync();
+
         await base.OnInitializedAsync();
+    }
+
+    public void Dispose()
+    {
+        RssiService.OnRssiReceived -= OnRssiReceived;
     }
 
     private async void OnRssiReceived(RssiValue rssi)

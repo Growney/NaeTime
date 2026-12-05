@@ -8,6 +8,7 @@ from devices.rx5808 import Rx5808RegisterCommunication
 from node import LaneConfiguration
 import machine
 import comms
+import config_store
 from collections import deque # type: ignore
 
 class LaneTiming:
@@ -93,7 +94,54 @@ class Pass:
 def frequency_to_delay_ms(frequency_hz):
     if frequency_hz <= 0:
         raise ValueError("Frequency must be greater than 0")
-    return 1000 / frequency_hz
+    # asyncio.sleep_ms requires an int
+    return max(1, int(1000 / frequency_hz))
+
+def build_config_snapshot():
+    return {
+        "node_id": node_id,
+        "transmit_delay_ms": transmit_delay_ms,
+        "polling_delay_ms": polling_delay_ms,
+        "lanes": [
+            {
+                "enabled": lane.is_enabled,
+                "band_id": lane.bandId,
+                "frequency_in_mhz": lane.frequency_in_mhz,
+                "entry_threshold": lane.entry_threshold,
+                "exit_threshold": lane.exit_threshold,
+            }
+            for lane in lane_configurations
+        ],
+    }
+
+def apply_stored_config(stored):
+    global node_id
+    global transmit_delay_ms
+    global polling_delay_ms
+
+    if stored is None:
+        print("No stored configuration, using defaults")
+        return
+
+    try:
+        node_id = int(stored.get("node_id", node_id))
+        transmit_delay_ms = max(1, int(stored.get("transmit_delay_ms", transmit_delay_ms)))
+        polling_delay_ms = max(1, int(stored.get("polling_delay_ms", polling_delay_ms)))
+    except (TypeError, ValueError) as e:
+        print("Invalid stored node configuration:", e)
+
+    stored_lanes = stored.get("lanes", [])
+    for lane_index in range(min(len(stored_lanes), len(lane_configurations))):
+        lane = lane_configurations[lane_index]
+        stored_lane = stored_lanes[lane_index]
+        try:
+            lane.is_enabled = bool(stored_lane.get("enabled", lane.is_enabled))
+            lane.bandId = int(stored_lane.get("band_id", lane.bandId))
+            lane.frequency_in_mhz = int(stored_lane.get("frequency_in_mhz", lane.frequency_in_mhz))
+            lane.entry_threshold = int(stored_lane.get("entry_threshold", lane.entry_threshold))
+            lane.exit_threshold = int(stored_lane.get("exit_threshold", lane.exit_threshold))
+        except (TypeError, ValueError, AttributeError) as e:
+            print("Invalid stored configuration for lane", lane_index, ":", e)
 
 async def command_loop():
     print("starting command loop")
@@ -115,6 +163,8 @@ async def command_loop():
                 print("Tune command received Lane: "+str(command.lane)+" Frequency: "+str(command.frequency_in_mhz))
                 if(command.lane < len(rx_modules) and command.lane >= 0 and rx_modules[command.lane].tune(command.frequency_in_mhz)):
                     lane_configurations[command.lane].frequency_in_mhz = command.frequency_in_mhz
+                    lane_configurations[command.lane].bandId = command.bandId
+                    config_saver.request_save()
                     print("Tune Successful")
                     node_comms.send_ack_for_command(command)
                 else:
@@ -125,6 +175,7 @@ async def command_loop():
                 if(command.lane < len(peak_detectors) and command.lane >= 0):
                     peak_detectors[command.lane].entry_threshold = command.entry_threshold
                     lane_configurations[command.lane].entry_threshold = command.entry_threshold
+                    config_saver.request_save()
                     print("Entry Threshold Set")
                     node_comms.send_ack_for_command(command)
                 else:
@@ -134,6 +185,7 @@ async def command_loop():
                 if(command.lane < len(peak_detectors) and command.lane >= 0):
                     peak_detectors[command.lane].exit_threshold = command.exit_threshold
                     lane_configurations[command.lane].exit_threshold = command.exit_threshold
+                    config_saver.request_save()
                     print("Exit Threshold Set")
                     node_comms.send_ack_for_command(command)
                 else:
@@ -142,6 +194,7 @@ async def command_loop():
                 print("Configure Lane Enabled Lane: "+str(command.lane)+" Enabled: "+str(command.enabled))
                 if(command.lane < len(lane_configurations) and command.lane >= 0):
                     lane_configurations[command.lane].is_enabled = command.enabled == 1
+                    config_saver.request_save()
                     print("Lane Enabled Set")
                     node_comms.send_ack_for_command(command)
                 else:
@@ -164,9 +217,11 @@ async def command_loop():
 
             elif isinstance(command, commands.ConfigureNode):
                 print("Configure command received")
-                node_id = command.node_id
+                # node_id is unpacked with struct format 'c' so arrives as a single byte
+                node_id = command.node_id[0] if isinstance(command.node_id, (bytes, bytearray)) else command.node_id
                 transmit_delay_ms = frequency_to_delay_ms(command.transmit_frequency_hz)
                 polling_delay_ms = frequency_to_delay_ms(command.polling_frequency_hz)
+                config_saver.request_save()
             else:
                 print("Unknown command received")
         except Exception as e:
@@ -282,6 +337,7 @@ async def init_device():
         success = rx_modules[i].tune(frequency)
         print("Lane "+str(i)+" tuned to "+str(frequency)+" MHz"+" Success: "+str(success))
 
+    asyncio.create_task(config_saver.run())
     asyncio.create_task(radio.start_tcp_server())
     asyncio.create_task(transmission_loop())
     asyncio.create_task(rssi_loop())
@@ -326,6 +382,11 @@ lane_configurations = [
     LaneConfiguration(False,4,5880,60000,60000),
     LaneConfiguration(False,4,5917,60000,60000),
 ]
+
+# Overlay any persisted configuration on top of the defaults before the
+# devices below are created from it
+apply_stored_config(config_store.load())
+config_saver = config_store.DebouncedSaver(build_config_snapshot)
 
 rssi_modules = [
     ADCReader(19, polling_delay_ms,filter_cutoff_frequency),

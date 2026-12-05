@@ -1,0 +1,78 @@
+.lane-card {
+    transition: opacity 0.2s ease-in-out;
+}
+
+/* Keep the header usable so the lane can be re-enabled, dim everything else */
+.lane-card.lane-disabled ::deep > :not(.lane-header) {
+    opacity: 0.45;
+}
+
+.lane-header {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.lane-number {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    font-size: 1.5rem;
+    font-weight: 600;
+    background-color: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+}
+
+.lane-disabled .lane-number {
+    background-color: var(--mud-palette-action-disabled-background);
+    color: var(--mud-palette-text-disabled);
+}
+
+.lane-frequency-summary {
+    min-width: 0;
+    line-height: 1.1;
+}
+
+.lane-channel-picker {
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 2px 6px;
+    margin-left: -6px;
+}
+
+.lane-channel-picker:hover {
+    background-color: var(--mud-palette-action-default-hover);
+}
+
+.lane-channel-text {
+    min-width: 0;
+}
+
+.lane-timer {
+    font-size: 2.5em;
+    min-height: 1.5em;
+    font-variant-numeric: tabular-nums;
+}
+
+.lane-timers {
+    justify-content: center;
+    padding-top: 4px;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.lane-timer-chip {
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 999px;
+    padding: 0 2px;
+}
+
+::deep .flex-1 {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+::deep .lane-switch {
+    margin: 0;
+}

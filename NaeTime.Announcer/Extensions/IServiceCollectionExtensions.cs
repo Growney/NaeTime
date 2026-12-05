@@ -20,6 +20,7 @@ public static class IServiceCollectionExtensions
         }));
 
         services.AddHostedService<LiveDetectionAssignedToPilotAnnouncer>();
+        services.AddHostedService<TimerConnectionStatusAnnouncer>();
 
         return services;
     }

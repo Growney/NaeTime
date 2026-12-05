@@ -104,6 +104,24 @@ public class OpenPracticeProjection : IOpenPracticeProjection
             session.Name = renamed.Name;
         }
     }
+    private void When(OpenPracticeSessionLaneConfigured configured)
+    {
+        if (_sessions.TryGetValue(configured.SessionId, out var session))
+        {
+            var lane = session.Lanes.FirstOrDefault(l => l.Lane == configured.Lane);
+            if (lane == null)
+            {
+                lane = new ListOpenPracticeSessionLane
+                {
+                    Lane = configured.Lane,
+                    IsEnabled = true
+                };
+                session.Lanes.Add(lane);
+            }
+            lane.BandId = configured.BandId;
+            lane.FrequencyInMHz = configured.FrequencyInMHz;
+        }
+    }
     private void When(OpenPracticeSessionLanePilotSet lanePilotSet)
     {
         if (_sessions.TryGetValue(lanePilotSet.SessionId, out var session))
@@ -132,6 +150,28 @@ public class OpenPracticeProjection : IOpenPracticeProjection
             {
                 lane.PilotId = null;
             }
+        }
+    }
+    private void When(OpenPracticeSessionLanePilotSwapped lanePilotSwapped)
+    {
+        if (_sessions.TryGetValue(lanePilotSwapped.SessionId, out var session))
+        {
+            if (lanePilotSwapped.PilotId.HasValue)
+            {
+                session.AttendingPilots.TryAdd(lanePilotSwapped.PilotId.Value, true);
+            }
+
+            var lane = session.Lanes.FirstOrDefault(l => l.Lane == lanePilotSwapped.Lane);
+            if (lane == null)
+            {
+                lane = new ListOpenPracticeSessionLane
+                {
+                    Lane = lanePilotSwapped.Lane,
+                    IsEnabled = true
+                };
+                session.Lanes.Add(lane);
+            }
+            lane.PilotId = lanePilotSwapped.PilotId;
         }
     }
     private void When(OpenPracticeSessionLaneVideoFrequencyTuned laneVideoFrequencyTuned)

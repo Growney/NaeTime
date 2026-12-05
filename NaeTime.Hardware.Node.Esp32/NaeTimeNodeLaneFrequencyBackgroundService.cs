@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NaeTime.Command.Abstractions;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
@@ -6,13 +7,20 @@ using NaeTime.Hardware.Node.Esp32.Abstractions;
 
 namespace NaeTime.Hardware.Node.Esp32;
 
-internal class NaeTimeNodeLaneFrequencyBackgroundService(IEventChannel eventChannel, INodeConnectionProvider connectionProvider, INaeTimeNodeCommandHandler commandHandler) : BackgroundService
+internal class NaeTimeNodeLaneFrequencyBackgroundService(ILogger<NaeTimeNodeLaneFrequencyBackgroundService> logger, IEventChannel eventChannel, INodeConnectionProvider connectionProvider, INaeTimeNodeCommandHandler commandHandler) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (NaeTimeNodeLaneFrequencyChangeRequested request in eventChannel.SubscribeAsync<NaeTimeNodeLaneFrequencyChangeRequested>(stoppingToken))
         {
-            await HandleTuneRequest(request.TimerId, request.Lane, request.BandId, request.FrequencyInMHz);
+            try
+            {
+                await HandleTuneRequest(request.TimerId, request.Lane, request.BandId, request.FrequencyInMHz);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Failed to handle {Request}", request);
+            }
         }
     }
 

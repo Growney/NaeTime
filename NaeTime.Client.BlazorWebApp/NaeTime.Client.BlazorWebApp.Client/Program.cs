@@ -26,11 +26,6 @@ builder.Services.AddMudServices(config =>
 });
 builder.Services.AddSpeechSynthesis();
 builder.Services.AddApiClients();
-builder.Services.AddEventDbSignalRReactions(sp =>
-{
-    NavigationManager navigationManager = sp.GetRequiredService<NavigationManager>();
-    return navigationManager.BaseUri.TrimEnd('/');
-});
 builder.Services.AddSingleton<RssiService>(x=>
 {
     NavigationManager navigationManager = x.GetRequiredService<NavigationManager>();

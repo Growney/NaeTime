@@ -11,6 +11,7 @@ public class SessionProjection : ISessionProjection
         public Guid Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public SessionType Type { get; set; }
+        public Guid TrackId { get; set; }
     }
 
     private Guid? _activeSessionId = null;
@@ -20,13 +21,13 @@ public class SessionProjection : ISessionProjection
     public IEnumerable<Session> GetAllSessions()
     {
         return _sessions.Values
-            .Select(s => new Session(s.Id, s.Name, s.Type, s.Id == _activeSessionId ? true : false));
+            .Select(s => new Session(s.Id, s.Name, s.Type, s.TrackId, s.Id == _activeSessionId));
     }
     public Session? GetSessionById(Guid sessionId)
     {
         if (_sessions.TryGetValue(sessionId, out var session))
         {
-            return new Session(session.Id, session.Name, session.Type, session.Id == _activeSessionId ? true : false);
+            return new Session(session.Id, session.Name, session.Type, session.TrackId, session.Id == _activeSessionId);
         }
         return null;
     }
@@ -34,7 +35,7 @@ public class SessionProjection : ISessionProjection
     {
         if (_activeSessionId.HasValue && _sessions.TryGetValue(_activeSessionId.Value, out var session))
         {
-            return new Session(session.Id, session.Name, session.Type, true);
+            return new Session(session.Id, session.Name, session.Type, session.TrackId, true);
         }
         return null;
     }
@@ -58,7 +59,8 @@ public class SessionProjection : ISessionProjection
         {
             Id = scheduled.SessionId,
             Name = scheduled.Name,
-            Type = SessionType.OpenPractice
+            Type = SessionType.OpenPractice,
+            TrackId = scheduled.TrackId
         });
     }
     private void When(OpenPracticeSessionRenamed renamed)
@@ -66,6 +68,13 @@ public class SessionProjection : ISessionProjection
         if (_sessions.TryGetValue(renamed.Sessionid, out var session))
         {
             session.Name = renamed.Name;
+        }
+    }
+    private void When(OpenPracticeSessionTrackChanged changed)
+    {
+        if (_sessions.TryGetValue(changed.SessionId, out var session))
+        {
+            session.TrackId = changed.NewTrackId;
         }
     }
 }

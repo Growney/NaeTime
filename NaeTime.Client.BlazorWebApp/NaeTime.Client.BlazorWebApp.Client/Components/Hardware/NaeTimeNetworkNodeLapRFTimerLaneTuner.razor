@@ -1,5 +1,6 @@
 ﻿@using NaeTime.Client.BlazorWebApp.Client.Services
 @using NaeTime.Query.Abstractions.Models
+@implements IDisposable
 
 <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="node-rssi" ChartSeries=_chartSeries HorizontalLines=_horizontalLines MaxValue=ushort.MaxValue></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
 
@@ -51,6 +52,11 @@
         await RssiService.StartAsync();
 
         await base.OnInitializedAsync();
+    }
+
+    public void Dispose()
+    {
+        RssiService.OnRssiReceived -= OnRssiReceived;
     }
     private async void OnRssiReceived(RssiValue rssi)
     {

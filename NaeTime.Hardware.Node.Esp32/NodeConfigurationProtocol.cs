@@ -94,6 +94,12 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
 
         List<NaeTimeNodeLaneConfiguration> configurations = new();
 
+        if (responseData.Length == 0)
+        {
+            // No response from the node
+            return configurations;
+        }
+
         ReadOnlySpanReader<byte> responseReader = new(responseData);
 
         byte enabledLanes = responseReader.ReadByte();
@@ -113,32 +119,49 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
         return configurations;
     }
 
-    private async ValueTask<T> SendWait<T>(RecordType command, byte lane, byte[] finalisedData, CancellationToken token,ConcurrentDictionary<byte, ConcurrentDictionary<byte, ConcurrentQueue<TaskCompletionSource<T>>>> sources)
+    private ValueTask<T> SendWait<T>(RecordType command, byte lane, byte[] finalisedData, CancellationToken token, ConcurrentDictionary<byte, ConcurrentDictionary<byte, ConcurrentQueue<TaskCompletionSource<T>>>> sources)
     {
         ConcurrentDictionary<byte, ConcurrentQueue<TaskCompletionSource<T>>> commandWaiting = sources.GetOrAdd((byte)command, x => new ConcurrentDictionary<byte, ConcurrentQueue<TaskCompletionSource<T>>>());
 
         ConcurrentQueue<TaskCompletionSource<T>> laneQueue = commandWaiting.GetOrAdd(lane, x => new ConcurrentQueue<TaskCompletionSource<T>>());
 
-        TaskCompletionSource<T> tuneAck = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        laneQueue.Enqueue(tuneAck);
-        TimeOutToken(TimeSpan.FromSeconds(_timeoutInSeconds), tuneAck);
-        await _nodeCommunication.SendAsync(finalisedData, token);
-        T result = await tuneAck.Task;
-        return result;
+        // A timed out lane command is treated as a failure (false for ack commands)
+        return SendWait(laneQueue, finalisedData, token, default(T)!);
     }
-    private async ValueTask<T> SendWait<T>(RecordType command, byte[] finalisedData, CancellationToken token, T timeOut, ConcurrentDictionary<byte,ConcurrentQueue<TaskCompletionSource<T>>> sources)
+    private ValueTask<T> SendWait<T>(RecordType command, byte[] finalisedData, CancellationToken token, T timeOut, ConcurrentDictionary<byte, ConcurrentQueue<TaskCompletionSource<T>>> sources)
     {
         ConcurrentQueue<TaskCompletionSource<T>> commandQueue = sources.GetOrAdd((byte)command, x => new ConcurrentQueue<TaskCompletionSource<T>>());
 
-        TaskCompletionSource<T> tuneAck = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        commandQueue.Enqueue(tuneAck);
-        TimeOutToken(TimeSpan.FromSeconds(_timeoutInSeconds), tuneAck);
-        await _nodeCommunication.SendAsync(finalisedData, token);
-        T result = await tuneAck.Task;
-        return result;
+        return SendWait(commandQueue, finalisedData, token, timeOut);
     }
 
-    private static void TimeOutToken<T>(TimeSpan timeOut, TaskCompletionSource<T> taskCompletionSource) => Task.Delay(timeOut).ContinueWith(t => taskCompletionSource.TrySetCanceled());
+    /// <summary>
+    /// Sends the data and waits for the matching response. Returns <paramref name="timeOut"/> if the node does not respond in time or the send fails,
+    /// rather than throwing, so an unresponsive node can't take down the caller.
+    /// </summary>
+    private async ValueTask<T> SendWait<T>(ConcurrentQueue<TaskCompletionSource<T>> queue, byte[] finalisedData, CancellationToken token, T timeOut)
+    {
+        TaskCompletionSource<T> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.Enqueue(response);
+        try
+        {
+            await _nodeCommunication.SendAsync(finalisedData, token).ConfigureAwait(false);
+            return await response.Task.WaitAsync(TimeSpan.FromSeconds(_timeoutInSeconds), token).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return timeOut;
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            return timeOut;
+        }
+        finally
+        {
+            // Mark the source as finished so HandleResponse skips it instead of handing a later response to an abandoned waiter
+            response.TrySetCanceled();
+        }
+    }
     public void HandleRecordData(RecordType commandId, ReadOnlySpanReader<byte> recordReader)
     {
 
@@ -170,22 +193,26 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
 
             if (laneAcks.TryGetValue(laneId, out ConcurrentQueue<TaskCompletionSource<T>>? taskCompletionQueue))
             {
-                while (taskCompletionQueue.TryDequeue(out TaskCompletionSource<T>? dequeuedAck))
-                {
-                    dequeuedAck.TrySetResult(setResult);
-                    return;
-                }
+                CompleteNextWaiter(taskCompletionQueue, setResult);
             }
             return;
         }
-        else if (commandWaiting.TryRemove((byte)commandId, out ConcurrentQueue<TaskCompletionSource<T>>? taskCompletionQueue))
+        else if (commandWaiting.TryGetValue((byte)commandId, out ConcurrentQueue<TaskCompletionSource<T>>? taskCompletionQueue))
         {
-            while (taskCompletionQueue.TryDequeue(out TaskCompletionSource<T>? dequeuedAck))
+            CompleteNextWaiter(taskCompletionQueue, setResult);
+        }
+    }
+    /// <summary>
+    /// Completes the oldest waiter that is still waiting, discarding any that have already timed out.
+    /// </summary>
+    private static void CompleteNextWaiter<T>(ConcurrentQueue<TaskCompletionSource<T>> queue, T setResult)
+    {
+        while (queue.TryDequeue(out TaskCompletionSource<T>? dequeuedAck))
+        {
+            if (dequeuedAck.TrySetResult(setResult))
             {
-                dequeuedAck.TrySetResult(setResult);
                 return;
             }
-            return;
         }
     }
     public void HandleResponseData(RecordType response, RecordType commandId, ReadOnlySpanReader<byte> recordReader)
