@@ -1,6 +1,4 @@
 ﻿@page "/overlay/openpractice/frequency/{channel}"
-@using EventDbLite.Abstractions
-@using EventDbLite.Reactions.Abstractions
 @layout BlankLayout
 @implements IDisposable
 
@@ -36,9 +34,6 @@ else
     private ITimingQueryHandler OpenPracticeQueryHandler { get; set; } = null!;
     [Inject]
     private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
-
-    [Inject]
-    private IReactionProviderFactory ReactionProviderFactory { get; set; } = null!;
 
     private string? _errorMessage;
     private NaeTime.Query.Abstractions.Models.OpenPracticeLane? _laneDetails;
@@ -104,42 +99,6 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-
-        _ = ReactionProviderFactory.On<NaeTime.Events.OpenPracticePilotTimingChangeOccured>(async evt =>
-        {
-            await SetupFromSession();
-            StateHasChanged();
-        }, _cancellationTokenSource.Token);
-
-        _ = ReactionProviderFactory.On<NaeTime.Events.OpenPracticeSessionDeactivated>(async evt =>
-        {
-            await SetupFromSession();
-            StateHasChanged();
-        }, _cancellationTokenSource.Token);
-
-        _ = ReactionProviderFactory.On<NaeTime.Events.OpenPracticeSessionActivated>(async evt =>
-        {
-            await SetupFromSession();
-            StateHasChanged();
-        }, _cancellationTokenSource.Token);
-
-        _ = ReactionProviderFactory.On<NaeTime.Events.OpenPracticeSessionLanePilotReset>(async evt =>
-        {
-            await SetupFromSession();
-            StateHasChanged();
-        }, _cancellationTokenSource.Token);
-
-        _ = ReactionProviderFactory.On<NaeTime.Events.OpenPracticeSessionLanePilotSet>(async evt =>
-        {
-            await SetupFromSession();
-            StateHasChanged();
-        }, _cancellationTokenSource.Token);
-
-        _ = ReactionProviderFactory.On<NaeTime.Events.OpenPracticeSessionLaneVideoFrequencyTuned>(async evt =>
-        {
-            await SetupFromSession();
-            StateHasChanged();
-        }, _cancellationTokenSource.Token);
 
         await SetupFromSession();
     }

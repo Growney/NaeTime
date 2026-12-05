@@ -64,71 +64,6 @@ public static class OpenPracticeCommandEndpoints
             return Results.NoContent();
         });
 
-        app.MapPost("/api/openpractice/assign-detection", async (IOpenPracticeCommandHandler handler,
-        [FromQuery] Guid detectionId,
-        [FromQuery] Guid sessionId,
-        [FromQuery] Guid timerId,
-        [FromQuery] int lane,
-        [FromQuery] long? hardwareTime,
-        [FromQuery] long softwareTime,
-        [FromQuery] DateTime utcTime) =>
-        {
-            await handler.AssignHardwareDetectionToSession(detectionId, sessionId, timerId, (byte)lane, hardwareTime == null ? null : (ulong?)hardwareTime.Value, softwareTime, utcTime).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/openpractice/trigger-detection", async (IOpenPracticeCommandHandler handler,
-        [FromQuery] Guid detectionId,
-        [FromQuery] Guid sessionId,
-        [FromQuery] int lane,
-        [FromQuery] int ordinalPosition) =>
-        {
-            await handler.TriggerDetection(detectionId, sessionId, (byte)lane, (byte)ordinalPosition).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/openpractice/invalidate-detection", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid detectionId) =>
-        {
-            await handler.InvalidateDetection(sessionId, detectionId).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/openpractice/invalidate-all-pilot-detections", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid pilotId) =>
-        {
-            await handler.InvalidateAllPilotDetections(sessionId, pilotId).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/openpractice/invalidate-pilot-detections-before", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid detectionId) =>
-        {
-            await handler.InvalidatePilotDetectionsBeforeDetection(sessionId, detectionId).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/openpractice/validate-detection", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid detectionId, [FromQuery] Guid sessionId) =>
-        {
-            await handler.ValidateDetection(detectionId, sessionId).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/openpractice/insert-pack-end-before", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid detectionId) =>
-        {
-            await handler.InsertPilotPackEndBeforeDetection(sessionId, detectionId).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/openpractice/insert-pack-end-after", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid detectionId) =>
-        {
-            await handler.InsertPilotPackEndAfterDetection(sessionId, detectionId).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/openpractice/remove-pack-end", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid packEndId) =>
-        {
-            await handler.RemovePilotPackEnd(sessionId, packEndId).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
         app.MapPost("/api/openpractice/set-minimum-lap-time", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] double minimumLapTimeInMs) =>
         {
             await handler.SetMinimumLapTime(sessionId, TimeSpan.FromMilliseconds(minimumLapTimeInMs)).ConfigureAwait(false);
@@ -174,6 +109,18 @@ public static class OpenPracticeCommandEndpoints
         app.MapPost("/api/openpractice/reset-pilot-maximum-lap-time", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid pilotId) =>
         {
             await handler.ResetPilotMaximumLapTime(sessionId, pilotId).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/openpractice/mark-end-of-pilot-pack", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid pilotId, [FromQuery] Guid packEndId, [FromQuery] long softwareTime, [FromQuery] DateTime utcTime) =>
+        {
+            await handler.MarkEndOfPilotPack(sessionId, pilotId, packEndId, softwareTime, utcTime).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/openpractice/remove-end-of-pilot-pack", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid pilotId, [FromQuery] Guid packEndId) =>
+        {
+            await handler.RemoveEndOfPilotPack(sessionId, pilotId, packEndId).ConfigureAwait(false);
             return Results.NoContent();
         });
     }

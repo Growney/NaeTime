@@ -2,6 +2,7 @@
 using EventDbLite.Exceptions;
 using NaeTime.Command.Abstractions;
 using NaeTime.Command.Aggregates;
+using NaeTime.Hardware;
 using NaeTime.Hardware.Abstractions;
 using NaeTime.Query.Abstractions;
 using System.Numerics;
@@ -137,6 +138,20 @@ public class OpenPracticeCommandHandler : IOpenPracticeCommandHandler
     {
         OpenPracticePilotTiming? session = await _repository.Get<OpenPracticePilotTiming, OpenPracticePilotTiming.PilotKey>(new OpenPracticePilotTiming.PilotKey(sessionId, pilotId)).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));
         session.ResetMaximumLapTime();
+        await _repository.Save<OpenPracticePilotTiming, OpenPracticePilotTiming.PilotKey>(session).ConfigureAwait(false);
+    });
+
+    public Task MarkEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId, long softwareTime, DateTime utcTime) => ConcurrencyException.Retry(async () =>
+    {
+        OpenPracticePilotTiming? session = await _repository.Get<OpenPracticePilotTiming, OpenPracticePilotTiming.PilotKey>(new OpenPracticePilotTiming.PilotKey(sessionId, pilotId)).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));
+        session.MarkEndOfPilotPack(packEndId, softwareTime, utcTime);
+        await _repository.Save<OpenPracticePilotTiming, OpenPracticePilotTiming.PilotKey>(session).ConfigureAwait(false);
+    });
+
+    public Task RemoveEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId) => ConcurrencyException.Retry(async () =>
+    {
+        OpenPracticePilotTiming? session = await _repository.Get<OpenPracticePilotTiming, OpenPracticePilotTiming.PilotKey>(new OpenPracticePilotTiming.PilotKey(sessionId, pilotId)).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));
+        session.RemoveEndOfPilotPack(packEndId);
         await _repository.Save<OpenPracticePilotTiming, OpenPracticePilotTiming.PilotKey>(session).ConfigureAwait(false);
     });
 }

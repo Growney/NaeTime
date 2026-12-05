@@ -20,5 +20,7 @@ public interface IOpenPracticeCommandHandler
     public Task ResetPilotMinimumLapTime(Guid sessionId, Guid pilotId);
     public Task SetPilotMaximumLapTime(Guid sessionId, Guid pilotId, TimeSpan maximumLapTime);
     public Task ResetPilotMaximumLapTime(Guid sessionId, Guid pilotId);
+    public Task MarkEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId, long softwareTime, DateTime utcTime);
+    public Task RemoveEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId);
 
 }
