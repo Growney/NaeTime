@@ -187,6 +187,30 @@ public class NaeTimeNodeProjection : INaeTimeNodeProjection
         node.Lanes[e.Lane] = lane with { ExitThreshold = lane.ExitThreshold with { ConfirmedMismatch = true } };
     }
 
+    private void When(NaeTimeNodeAdcAttenuationRequested e)
+    {
+        if (_nodes.TryGetValue(e.TimerId, out var node))
+        {
+            _nodes[e.TimerId] = node with { AdcAttenuation = node.AdcAttenuation with { Requested = e.Attenuation, ConfirmedMismatch = false } };
+        }
+    }
+
+    private void When(NaeTimeNodeAdcAttenuationConfigured e)
+    {
+        if (_nodes.TryGetValue(e.TimerId, out var node))
+        {
+            _nodes[e.TimerId] = node with { AdcAttenuation = node.AdcAttenuation with { Confirmed = e.Attenuation } };
+        }
+    }
+
+    private void When(NaeTimeNodeAdcAttenuationMismatch e)
+    {
+        if (_nodes.TryGetValue(e.TimerId, out var node))
+        {
+            _nodes[e.TimerId] = node with { AdcAttenuation = node.AdcAttenuation with { ConfirmedMismatch = true } };
+        }
+    }
+
     private void When(NaeTimeNodeTimerConnected e)
     {
         if (_nodes.TryGetValue(e.TimerId, out var node) && node is NetworkNaeTimeNode net)

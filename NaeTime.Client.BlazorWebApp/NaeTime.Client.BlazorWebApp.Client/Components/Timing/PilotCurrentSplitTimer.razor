@@ -1,0 +1,136 @@
+@using NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice
+@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
+@using NaeTime.Query.Abstractions.Models
+@implements IDisposable
+
+@* Shows how long the pilot has been in the split they are currently flying. Only rendered on tracks with multiple splits. *@
+@if (_detectorCount > 1 && _splitStart.HasValue)
+{
+    <div class="current-split-timer d-flex justify-center align-center gap-1 @Class" style="font-size: max(0.4em, 0.75rem); line-height: 1.2; opacity: 0.75;">
+        <span title="Current split">S@(_splitNumber)</span>
+        <div><TimerDisplay Start="_splitStart"></TimerDisplay></div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public Guid SessionId { get; set; }
+    [Parameter]
+    [EditorRequired]
+    public Guid TrackId { get; set; }
+    [Parameter]
+    [EditorRequired]
+    public Guid? PilotId { get; set; }
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Inject]
+    private ITimingQueryHandler TimingQueryHandler { get; set; } = null!;
+    [Inject]
+    private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
+    [Inject]
+    private IEventChannel EventChannel { get; set; } = null!;
+
+    private readonly CancellationTokenSource _cancellationTokenSource = new();
+
+    private int _detectorCount;
+    private DateTime? _splitStart;
+    private int _splitNumber;
+
+    private Guid? _loadedTrackId;
+    private (Guid SessionId, Guid TrackId, Guid? PilotId)? _loadedFor;
+
+    protected override void OnInitialized()
+    {
+        _ = EventChannel.On<PilotsTimingChanged>(async changed =>
+        {
+            await Refresh();
+            await InvokeAsync(StateHasChanged);
+        }, x => x.SessionId == SessionId && x.TrackId == TrackId && x.PilotId == PilotId, _cancellationTokenSource.Token);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedTrackId != TrackId)
+        {
+            _loadedTrackId = TrackId;
+            Track? track = await TrackQueryHandler.GetTrack(TrackId);
+            _detectorCount = track?.Detectors.Length ?? 0;
+            _loadedFor = null;
+        }
+
+        if (_loadedFor == (SessionId, TrackId, PilotId))
+        {
+            return;
+        }
+        _loadedFor = (SessionId, TrackId, PilotId);
+
+        await Refresh();
+    }
+
+    private async Task Refresh()
+    {
+        if (_detectorCount <= 1 || !PilotId.HasValue)
+        {
+            _splitStart = null;
+            return;
+        }
+
+        SessionPilotTimingInfo timingInfo = await TimingQueryHandler.GetTimingInformation(SessionId, TrackId, PilotId.Value);
+        (_splitStart, _splitNumber) = GetCurrentSplit(timingInfo);
+    }
+
+    /// <summary>
+    /// Walks the pilot's timing moments to find the detection the split they're currently flying was started by.
+    /// Mirrors the split tracking in the timing projection: the lap gate starts split 1, each split detector
+    /// passed in order starts the next split and pack ends stop timing.
+    /// </summary>
+    private static (DateTime? Start, int SplitNumber) GetCurrentSplit(SessionPilotTimingInfo timingInfo)
+    {
+        Detection? splitStart = null;
+        int splitStartOrdinal = 0;
+
+        foreach (TimingMoment moment in timingInfo.Moments)
+        {
+            Detection? detection = moment.MomentId.HasValue && timingInfo.IndexedDetections.TryGetValue(moment.MomentId.Value, out Detection? found) ? found : null;
+
+            switch (moment.Type)
+            {
+                case TimingMoment.TimingMomentType.LapStarted:
+                case TimingMoment.TimingMomentType.LapCompleted:
+                case TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime:
+                    // A lap gate detection starts a new lap, and with it split 1. A lap that's over time
+                    // without a detection (the lap still being flown) keeps its current split running.
+                    if (detection != null)
+                    {
+                        splitStart = detection;
+                        splitStartOrdinal = 0;
+                    }
+                    break;
+                case TimingMoment.TimingMomentType.SplitCompleted:
+                case TimingMoment.TimingMomentType.SplitSkipped:
+                    // Only detections further round the lap move the split on; repeats and out of order ones are ignored.
+                    if (splitStart != null && detection != null && moment.SplitNumber.HasValue && moment.SplitNumber.Value > splitStartOrdinal)
+                    {
+                        splitStart = detection;
+                        splitStartOrdinal = moment.SplitNumber.Value;
+                    }
+                    break;
+                case TimingMoment.TimingMomentType.LapStoppedByEndOfPack:
+                case TimingMoment.TimingMomentType.EndOfPack:
+                    splitStart = null;
+                    splitStartOrdinal = 0;
+                    break;
+            }
+        }
+
+        return (splitStart?.UtcTime, splitStartOrdinal + 1);
+    }
+
+    public void Dispose()
+    {
+        _cancellationTokenSource.Cancel();
+    }
+}

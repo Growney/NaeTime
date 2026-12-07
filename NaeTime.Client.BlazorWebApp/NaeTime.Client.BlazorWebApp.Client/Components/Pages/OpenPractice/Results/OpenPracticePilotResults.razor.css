@@ -1,0 +1,168 @@
+.pilot-page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px 20px 32px;
+    height: 100%;
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.pilot-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.pilot-avatar {
+    flex: none;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: var(--mud-palette-text-primary);
+    background: color-mix(in srgb, var(--pilot) 35%, transparent);
+    box-shadow: inset 0 0 0 3px var(--pilot);
+}
+
+.pilot-title {
+    flex: 1;
+    min-width: 200px;
+}
+
+.pilot-chips {
+    margin-top: 4px;
+}
+
+.pilot-switch {
+    width: 220px;
+}
+
+.tile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 12px;
+}
+
+::deep .section {
+    padding: 16px;
+    border-radius: 8px;
+    min-width: 0;
+}
+
+::deep .section-title {
+    margin-bottom: 2px;
+}
+
+::deep .section-caption {
+    display: block;
+    color: var(--mud-palette-text-secondary);
+    margin-bottom: 12px;
+}
+
+.chart-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+    gap: 16px;
+}
+
+.table-scroll {
+    overflow-x: auto;
+}
+
+.laps-scroll {
+    max-height: 520px;
+    overflow-y: auto;
+}
+
+::deep .stat-table td {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+::deep .stat-table th {
+    white-space: nowrap;
+}
+
+::deep .lap-time {
+    font-weight: 600;
+}
+
+::deep .is-quicker {
+    color: var(--mud-palette-success);
+}
+
+::deep .is-slower {
+    color: var(--mud-palette-text-secondary);
+}
+
+::deep .delta-col {
+    width: 30%;
+    min-width: 120px;
+}
+
+.delta-track {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--mud-palette-lines-default);
+    overflow: hidden;
+}
+
+.delta-bar {
+    height: 100%;
+    border-radius: 0 4px 4px 0;
+}
+
+/* Split timing (purple = fastest of anyone, green = pilot's best, orange = slower than pilot's best) */
+.timing-key {
+    font-weight: 600;
+}
+
+.timing-key-session { color: #b54bff; }
+.timing-key-personal { color: #00c853; }
+.timing-key-slower { color: #ff9100; }
+
+::deep .split-col {
+    min-width: 220px;
+    width: 30%;
+}
+
+::deep .split-table .lap-time {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.split-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.split-summary-row {
+    display: grid;
+    grid-template-columns: 9em 1fr;
+    align-items: start;
+    gap: 12px;
+}
+
+.split-summary-label {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mud-palette-text-secondary);
+}
+
+    .split-summary-label .lap-time {
+        font-size: 1.1rem;
+        text-transform: none;
+        letter-spacing: 0;
+        color: var(--mud-palette-text-primary);
+    }

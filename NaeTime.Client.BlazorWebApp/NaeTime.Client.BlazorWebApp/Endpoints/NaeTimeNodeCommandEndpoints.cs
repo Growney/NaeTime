@@ -144,6 +144,28 @@ public static class NaeTimeNodeCommandEndpoints
             return Results.NoContent();
         });
 
+        app.MapPost("/api/node/request-adc-attenuation", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int attenuation) =>
+        {
+            if (attenuation < 0 || attenuation > 3)
+            {
+                return Results.BadRequest("Attenuation must be between 0 and 3");
+            }
+            await handler.RequestAdcAttenuation(id, (byte)attenuation).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/confirm-adc-attenuation", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int attenuation) =>
+        {
+            await handler.ConfirmAdcAttenuation(id, (byte)attenuation).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/fail-adc-attenuation", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int attenuation, [FromQuery] string reason) =>
+        {
+            await handler.FailAdcAttenuationConfiguration(id, (byte)attenuation, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
         app.MapPost("/api/node/mark-connected", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id) =>
         {
             await handler.MarkAsConnected(id).ConfigureAwait(false);

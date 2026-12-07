@@ -64,6 +64,12 @@ internal class TimeRenderService : BackgroundService
             return;
         }
 
+        // Split detections don't start or finish a lap so there's nothing to render.
+        if (timingInfo.IsSplitOnlyDetection(pilotId, detectionId))
+        {
+            return;
+        }
+
         if (!timingInfo.PilotLapGroups.TryGetValue(pilotId, out IEnumerable<IEnumerable<OpenPracticeLap>>? lapGroups))
         {
             return;

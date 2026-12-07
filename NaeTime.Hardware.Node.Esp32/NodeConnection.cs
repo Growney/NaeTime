@@ -185,6 +185,25 @@ internal class NodeConnection : INodeConnection
         return _protocol.ConfigurationProtocol.SetLanePassColour(Lane, red, green, blue, flashDurationMs);
     }
 
+    public ValueTask<bool> SetAdcAttenuation(byte attenuation)
+    {
+        if (!IsConnected)
+        {
+            return ValueTask.FromResult(false);
+        }
+        return _protocol.ConfigurationProtocol.SetAdcAttenuation(attenuation);
+    }
+
+    public async Task<NaeTimeNodeConfiguration?> GetNodeConfiguration()
+    {
+        if (!IsConnected)
+        {
+            return null;
+        }
+
+        return await _protocol.ConfigurationProtocol.GetNodeConfiguration().ConfigureAwait(false);
+    }
+
     public Task Stop()
     {
         _cancellationTokenSource.Cancel();

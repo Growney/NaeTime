@@ -6,6 +6,7 @@ import asyncio
 
 LANE_CONFIG_FILE = '/lane_config.json'
 NETWORK_CONFIG_FILE = '/network_config.json'
+NODE_CONFIG_FILE = '/node_config.json'
 
 # Lane settings can change rapidly (e.g. dragging a threshold slider), so they
 # are written once no further changes have arrived for this long.
@@ -116,5 +117,22 @@ def save_network_config(dhcp, ip, subnet, gateway, dns='8.8.8.8'):
         return True
     except Exception as e:
         print("Failed to save network config:", repr(e))
+        sys.print_exception(e)
+        return False
+
+
+def load_node_config():
+    """Load the persisted node-wide configuration from flash.
+    Returns a dict with key adc_attenuation, or None if no saved config exists."""
+    return _read_json(NODE_CONFIG_FILE)
+
+
+def save_node_config(adc_attenuation):
+    """Persist the node-wide configuration to flash as JSON."""
+    try:
+        _write_json(NODE_CONFIG_FILE, {'adc_attenuation': adc_attenuation})
+        return True
+    except Exception as e:
+        print("Failed to save node config:", repr(e))
         sys.print_exception(e)
         return False

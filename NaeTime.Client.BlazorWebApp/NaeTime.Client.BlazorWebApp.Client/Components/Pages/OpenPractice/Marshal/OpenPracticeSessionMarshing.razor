@@ -1,6 +1,9 @@
 ﻿@page "/open-practice/{id:guid}/marshal"
 @using NaeTime.Hardware.Abstractions
 @using NaeTime.Hardware.Frequency
+@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
+@implements IDisposable
 
 @if (_session != null)
 {
@@ -128,7 +131,7 @@
             {
                 <div class="timeline-column">
                     <MudPaper Class="px-3 pb-3">
-                        <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments SessionId=_session.Id TrackId=_session.TrackId PilotId=pilotId PilotName="@GetPilotName(pilotId)" PilotColour="@GetPilotColour(pilotId)" PilotColourChanged="colour => ChangePilotColour(pilotId, colour)">
+                        <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments SessionId=_session.Id TrackId=_session.TrackId PilotId=pilotId PilotName="@GetPilotName(pilotId)" PilotColour="@GetPilotColour(pilotId)" PilotColourChanged="colour => ChangePilotColour(pilotId, colour)" SessionBests="_sessionBests" SplitCount="SplitCount">
                         </NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments>
                     </MudPaper>
 
@@ -168,6 +171,29 @@
     private long? _minimumLapTimeMs;
     private long? _maximumLapTimeMs;
     private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private SessionTimingBests _sessionBests = SessionTimingBests.Empty;
+
+    [Inject]
+    private NaeTime.Events.Integration.Abstractions.IEventChannel EventChannel { get; set; } = null!;
+
+    // A track with more than one detector is split into one section per detector (the last returns to the lap gate).
+    private int SplitCount => _track == null || _track.Detectors.Length <= 1 ? 0 : _track.Detectors.Length;
+
+    private async Task RefreshSessionBests()
+    {
+        if (_session == null)
+        {
+            return;
+        }
+        _sessionBests = SessionTimingBests.Calculate(await OpenPracticeQueryHandler.GetTimingInformation(_session.Id, _session.TrackId));
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        _cancellationTokenSource.Cancel();
+        _cancellationTokenSource.Dispose();
+    }
     // Tracks hidden (rather than shown) pilots so pilots newly added to the session are visible by default.
     private readonly HashSet<Guid> _hiddenPilots = new();
 
@@ -247,6 +273,11 @@
         if (_session != null)
         {
             _track = await TrackQueryHandler.GetTrack(_session.TrackId);
+
+            // Any pilot's timing changing can change the session's fastest lap/splits.
+            _ = EventChannel.On<NaeTime.Events.Integration.PilotsTimingChanged>(async _ => await InvokeAsync(RefreshSessionBests),
+                x => x.SessionId == Id, _cancellationTokenSource.Token);
+            await RefreshSessionBests();
         }
         _minimumLapTimeMs = _session?.MinimumLapTime.HasValue == true ? (long?)_session.MinimumLapTime.Value.TotalMilliseconds : null;
         _maximumLapTimeMs = _session?.MaximumLapTime.HasValue == true ? (long?)_session.MaximumLapTime.Value.TotalMilliseconds : null;

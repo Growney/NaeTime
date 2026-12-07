@@ -57,6 +57,12 @@ public class LiveDetectionAssignedToPilotAnnouncer(ILogger<LiveDetectionAssigned
             return;
         }
 
+        // Split detectors only time sections of the lap, they are never announced.
+        if (timingInfo.IsSplitOnlyDetection(pilotId, detectionId))
+        {
+            return;
+        }
+
         if (!timingInfo.PilotLapGroups.TryGetValue(pilotId, out IEnumerable<IEnumerable<OpenPracticeLap>>? lapGroups))
         {
             return;

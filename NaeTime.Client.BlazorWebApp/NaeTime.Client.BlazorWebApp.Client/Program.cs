@@ -26,6 +26,7 @@ builder.Services.AddMudServices(config =>
 });
 builder.Services.AddSpeechSynthesis();
 builder.Services.AddApiClients();
+builder.Services.AddActiveSessionLinks();
 builder.Services.AddSingleton<RssiService>(x=>
 {
     NavigationManager navigationManager = x.GetRequiredService<NavigationManager>();

@@ -55,7 +55,7 @@ public class TimingProjection : ITimingProjection
             return;
         }
 
-        detectors.Remove(removed.TrackId, out var _);
+        detectors.Remove(removed.DetectorId, out var _);
     }
     private void When(OpenPracticePilotPackEndAdded added)
     {
@@ -317,6 +317,36 @@ public class TimingProjection : ITimingProjection
         }
         return CalculateDuration(endTimerId, endHardwareTime, endSoftwareTime, endUtcTime, startTimerId, startHardwareTime, startSoftwareTime, startUtcTime);
     }
+    private static TimeSpan CalculateDuration(Detection start, Detection end)
+        => CalculateDuration(start.TimerId, start.HardwareTime, start.SoftwareTime, start.UtcTime, end.TimerId, end.HardwareTime, end.SoftwareTime, end.UtcTime);
+
+    /// <summary>
+    /// Gets the position of the detection's timer on its track (0 is the lap gate) and the highest position on that track.
+    /// </summary>
+    private bool TryGetTrackOrdinal(Detection detection, out byte trackOrdinal, out byte lastOrdinal)
+    {
+        trackOrdinal = 0;
+        lastOrdinal = 0;
+
+        if (!detection.TrackId.HasValue || !_trackDetectors.TryGetValue(detection.TrackId.Value, out var trackOrdinals))
+        {
+            return false;
+        }
+
+        if (!detection.TimerId.HasValue || !trackOrdinals.TryGetValue(detection.TimerId.Value, out trackOrdinal))
+        {
+            return false;
+        }
+
+        lastOrdinal = trackOrdinals.Values.DefaultIfEmpty((byte)0).Max();
+        return true;
+    }
+    /// <summary>
+    /// True when the detection was made by the track's lap gate (or the track's layout is unknown).
+    /// </summary>
+    private bool IsLapGateDetection(Detection detection)
+        => !TryGetTrackOrdinal(detection, out byte trackOrdinal, out _) || trackOrdinal == 0;
+
     private IEnumerable<TimingMoment> GetTimingMoments(Guid sessionId, Guid trackId, Guid pilotId, IEnumerable<Detection> pilotDetections)
     {
         if (!pilotDetections.Any())
@@ -334,9 +364,10 @@ public class TimingProjection : ITimingProjection
         List<TimingMoment> moments = new();
 
         Detection? lapStartedDetection = null;
+        // The detection the current split is being timed from and the track ordinal it was made at.
+        // Only tracked while a lap is in progress; the lap gate is ordinal 0.
         Detection? splitStartDetection = null;
-        byte? currentSplit = null;
-        Detection? previousDetection = null;
+        byte? splitStartOrdinal = null;
 
         foreach (ITimingOccasion occasion in orderedOccasions)
         {
@@ -355,7 +386,7 @@ public class TimingProjection : ITimingProjection
                         // Reset lap and split tracking
                         lapStartedDetection = null;
                         splitStartDetection = null;
-                        currentSplit = null;
+                        splitStartOrdinal = null;
                     }
                     break;
                 case Detection detection:
@@ -366,84 +397,82 @@ public class TimingProjection : ITimingProjection
                             continue;
                         }
 
-                        if(!detection.TrackId.HasValue || !_trackDetectors.TryGetValue(detection.TrackId.Value, out var trackOrdinals))
-                        {
-                            continue;
-                        }
-
-                        if(!detection.TimerId.HasValue || !trackOrdinals.TryGetValue(detection.TimerId.Value, out byte trackOrdinal))
+                        if (!TryGetTrackOrdinal(detection, out byte trackOrdinal, out byte lastOrdinal))
                         {
                             continue;
                         }
 
                         if (trackOrdinal == 0)
                         {
-                            // Lap start
                             if (lapStartedDetection == null)
                             {
+                                // Lap start
                                 lapStartedDetection = detection;
+                                splitStartDetection = detection;
+                                splitStartOrdinal = 0;
                                 moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.LapStarted));
+                                continue;
+                            }
+
+                            // Lap end
+                            TimeSpan lapDuration = CalculateDuration(lapStartedDetection, detection);
+                            if (lapDuration < minimumLapTime)
+                            {
+                                // The lap, and the splits within it, carry on as if this detection never happened.
+                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.DetectionDiscardedDueToMinimiumLapTime));
+                                continue;
+                            }
+
+                            if (lapDuration > maximumLapTime)
+                            {
+                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime));
                             }
                             else
                             {
-                                // Lap end
-                                TimeSpan lapDuration = CalculateDuration(
-                                    lapStartedDetection.TimerId, lapStartedDetection.HardwareTime, lapStartedDetection.SoftwareTime, lapStartedDetection.UtcTime,
-                                    detection.TimerId, detection.HardwareTime, detection.SoftwareTime, detection.UtcTime);
-                                if (lapDuration < minimumLapTime)
+                                // The final split runs from the last split detector back to the lap gate.
+                                if (lastOrdinal > 0 && splitStartDetection != null && splitStartOrdinal == lastOrdinal)
                                 {
-                                    moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.DetectionDiscardedDueToMinimiumLapTime));
+                                    TimeSpan finalSplitDuration = CalculateDuration(splitStartDetection, detection);
+                                    moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitCompleted, finalSplitDuration, (byte)(lastOrdinal + 1)));
                                 }
-                                else if (lapDuration > maximumLapTime)
-                                {
-                                    moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime));
-                                    lapStartedDetection = detection; // Start a new lap from this detection
-                                }
-                                else
-                                {
-                                    moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.LapCompleted));
-                                    lapStartedDetection = detection; // Start a new lap from this detection
-                                }
+                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.LapCompleted, lapDuration));
                             }
-                            // Reset split tracking for new lap
-                            splitStartDetection = null;
-                            currentSplit = null;
+
+                            // Start a new lap, and its first split, from this detection
+                            lapStartedDetection = detection;
+                            splitStartDetection = detection;
+                            splitStartOrdinal = 0;
                         }
                         else
                         {
-                            // Split handling can be added here if needed
-                            if (currentSplit != null && trackOrdinal == currentSplit + 1)
+                            // Split detections never start or end a lap so the minimum/maximum lap time rules don't apply.
+                            if (lapStartedDetection == null || splitStartDetection == null || !splitStartOrdinal.HasValue || trackOrdinal <= splitStartOrdinal.Value)
                             {
-                                // Split completed
-                                TimeSpan splitDuration = CalculateDuration(
-                                    splitStartDetection!.TimerId, splitStartDetection.HardwareTime, splitStartDetection.SoftwareTime, splitStartDetection.UtcTime,
-                                    detection.TimerId, detection.HardwareTime, detection.SoftwareTime, detection.UtcTime);
-                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitCompleted));
-                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitStarted));
-                                splitStartDetection = detection;
-                                currentSplit = trackOrdinal;
+                                // No lap in progress, or a repeat/out of order detection at a split already passed this lap.
+                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitSkipped, null, trackOrdinal));
+                                continue;
                             }
-                            else if (currentSplit == null && trackOrdinal == 1)
-                            {
-                                // First split started
-                                splitStartDetection = detection;
-                                currentSplit = trackOrdinal;
-                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitStarted));
 
+                            if (trackOrdinal == splitStartOrdinal.Value + 1)
+                            {
+                                TimeSpan splitDuration = CalculateDuration(splitStartDetection, detection);
+                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitCompleted, splitDuration, trackOrdinal));
                             }
                             else
                             {
-                                // Split skipped or out of order
-                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitSkipped));
+                                // One or more split detectors were missed so the time can't be attributed to a single split.
+                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitSkipped, null, trackOrdinal));
                             }
+
+                            // Time the next split from this detector.
+                            splitStartDetection = detection;
+                            splitStartOrdinal = trackOrdinal;
                         }
-                        previousDetection = detection;
                     }
                     break;
                 default:
                     break;
             }
-            
         }
 
         if (lapStartedDetection != null)
@@ -468,6 +497,7 @@ public class TimingProjection : ITimingProjection
 
         List<OpenPracticeLap> laps = new();
         Detection? lapStartDetection = null;
+        List<OpenPracticeSplit> lapSplits = new();
         foreach (TimingMoment moment in moments)
         {
             if (!moment.MomentId.HasValue)
@@ -475,18 +505,30 @@ public class TimingProjection : ITimingProjection
                 continue;
             }
 
-            if (moment.Type is TimingMoment.TimingMomentType.LapStarted or TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime)
+            switch (moment.Type)
             {
-                lapStartDetection = pilotDetections[moment.MomentId.Value];
-            }
-            else if (moment.Type == TimingMoment.TimingMomentType.LapCompleted && lapStartDetection != null)
-            {
-                Detection lapEndDetection = pilotDetections[moment.MomentId.Value];
-                TimeSpan lapDuration = CalculateDuration(
-                    lapStartDetection.TimerId, lapStartDetection.HardwareTime, lapStartDetection.SoftwareTime, lapStartDetection.UtcTime,
-                    lapEndDetection.TimerId, lapEndDetection.HardwareTime, lapEndDetection.SoftwareTime, lapEndDetection.UtcTime);
-                laps.Add(new OpenPracticeLap(sessionId, trackId, pilotId, lapStartDetection, lapEndDetection, lapDuration));
-                lapStartDetection = pilotDetections[moment.MomentId.Value];
+                case TimingMoment.TimingMomentType.LapStarted:
+                case TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime:
+                    lapStartDetection = pilotDetections[moment.MomentId.Value];
+                    lapSplits = new();
+                    break;
+                case TimingMoment.TimingMomentType.LapStoppedByEndOfPack:
+                case TimingMoment.TimingMomentType.EndOfPack:
+                    lapStartDetection = null;
+                    lapSplits = new();
+                    break;
+                case TimingMoment.TimingMomentType.SplitCompleted when lapStartDetection != null && moment.Duration.HasValue && moment.SplitNumber.HasValue:
+                    lapSplits.Add(new OpenPracticeSplit(moment.SplitNumber.Value, moment.MomentId.Value, moment.Duration.Value));
+                    break;
+                case TimingMoment.TimingMomentType.LapCompleted when lapStartDetection != null:
+                    {
+                        Detection lapEndDetection = pilotDetections[moment.MomentId.Value];
+                        TimeSpan lapDuration = CalculateDuration(lapStartDetection, lapEndDetection);
+                        laps.Add(new OpenPracticeLap(sessionId, trackId, pilotId, lapStartDetection, lapEndDetection, lapDuration, lapSplits));
+                        lapStartDetection = lapEndDetection;
+                        lapSplits = new();
+                    }
+                    break;
             }
         }
         return GetConsecutiveLapGroups(laps);
@@ -637,8 +679,11 @@ public class TimingProjection : ITimingProjection
 
         return new SessionPilotTimingInfo(moments, pilotDetections, pilotLaps, pilotRecords);
     }
-    public Detection? GetLastPilotDetection(Guid sessionId, Guid trackId, Guid pilotId) => GetPilotDetections(sessionId, trackId, pilotId).OrderByDescending(x => x.UtcTime).FirstOrDefault();
-    public IEnumerable<TimingMoment> GetPilotMoments(Guid sessionId, Guid trackId, Guid pilotId)
+    /// <summary>
+    /// The pilot's most recent lap gate detection. Split detections are excluded as they neither start nor end a lap,
+    /// so they mustn't reset the lap timer (or its minimum/maximum lap time indication).
+    /// </summary>
+    public Detection? GetLastPilotDetection(Guid sessionId, Guid trackId, Guid pilotId) => GetPilotDetections(sessionId, trackId, pilotId).Where(IsLapGateDetection).OrderByDescending(x => x.UtcTime).FirstOrDefault();    public IEnumerable<TimingMoment> GetPilotMoments(Guid sessionId, Guid trackId, Guid pilotId)
     {
         IEnumerable<Detection> detections = GetPilotDetections(sessionId, trackId, pilotId);
         return GetTimingMoments(sessionId, trackId, pilotId, detections);

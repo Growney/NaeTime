@@ -8,3 +8,5 @@ public record NaeTimeNodeLanePassColourChangeRequested(Guid TimerId, byte Lane, 
 public record NaeTimeNodeLaneConfigurationResyncRequested(Guid TimerId);
 
 public record NaeTimeNodeLaneConfigured(Guid TimerId, byte Lane, bool IsEnabled, byte? BandId, int FrequencyInMHz, ushort EntryThreshold, ushort ExitThreshold);
+
+public record NaeTimeNodeAdcAttenuationChangeRequested(Guid TimerId, byte Attenuation);

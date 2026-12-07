@@ -1,0 +1,93 @@
+@using NaeTime.Client.BlazorWebApp.Client.ActiveSession
+@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
+@using NaeTime.Query.Abstractions.Models
+@implements IDisposable
+
+@if (_session != null && _provider != null && _links.Count > 0)
+{
+    <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Class="active-session-menu">
+        <ActivatorContent>
+            <MudTooltip Text="@($"Active {_provider.SessionTypeName.ToLowerInvariant()} session")">
+                <MudButton Variant="Variant.Outlined" Color="Color.Inherit" Class="active-session-button"
+                           EndIcon="@Icons.Material.Filled.KeyboardArrowDown">
+                    <span class="active-session-dot"></span>
+                    <span class="active-session-name">@SessionName</span>
+                </MudButton>
+            </MudTooltip>
+        </ActivatorContent>
+        <ChildContent>
+            <MudMenuItem Disabled="true">
+                <MudText Typo="Typo.caption">@_provider.SessionTypeName · @SessionName</MudText>
+            </MudMenuItem>
+            <MudDivider />
+            @foreach (ActiveSessionLink link in _links)
+            {
+                <MudMenuItem Icon="@link.Icon" Href="@link.Href">@link.Title</MudMenuItem>
+            }
+        </ChildContent>
+    </MudMenu>
+}
+
+@code {
+    [Inject]
+    private ISessionQueryHandler SessionQueryHandler { get; set; } = null!;
+    [Inject]
+    private IEnumerable<IActiveSessionLinkProvider> LinkProviders { get; set; } = null!;
+    [Inject]
+    private IEventChannel EventChannel { get; set; } = null!;
+
+    private readonly CancellationTokenSource _cancellationTokenSource = new();
+
+    private Session? _session;
+    private IActiveSessionLinkProvider? _provider;
+    private IReadOnlyList<ActiveSessionLink> _links = [];
+
+    private string SessionName => string.IsNullOrWhiteSpace(_session?.Name) ? _provider?.SessionTypeName ?? "Session" : _session.Name;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _ = EventChannel.On<SessionActivated>(x => InvokeAsync(() => OnSessionActivated(x.SessionId)), _cancellationTokenSource.Token);
+        _ = EventChannel.On<SessionDeactivated>(x => InvokeAsync(() => OnSessionDeactivated(x.SessionId)), _cancellationTokenSource.Token);
+
+        try
+        {
+            SetSession(await SessionQueryHandler.GetActiveSession());
+        }
+        catch (HttpRequestException)
+        {
+            // The menu is non-essential; leave it hidden if the active session can't be loaded.
+        }
+    }
+
+    private async Task OnSessionActivated(Guid sessionId)
+    {
+        // The read model may not have flagged the session as active yet, so load it by id rather than re-querying the active session.
+        SetSession(await SessionQueryHandler.GetSession(sessionId));
+        StateHasChanged();
+    }
+
+    private void OnSessionDeactivated(Guid sessionId)
+    {
+        if (_session?.Id != sessionId)
+        {
+            return;
+        }
+
+        SetSession(null);
+        StateHasChanged();
+    }
+
+    private void SetSession(Session? session)
+    {
+        _session = session;
+        _provider = session == null ? null : LinkProviders.FirstOrDefault(x => x.SessionType == session.Type);
+        _links = session != null && _provider != null ? _provider.GetLinks(session) : [];
+    }
+
+    public void Dispose()
+    {
+        _cancellationTokenSource.Cancel();
+        _cancellationTokenSource.Dispose();
+    }
+}

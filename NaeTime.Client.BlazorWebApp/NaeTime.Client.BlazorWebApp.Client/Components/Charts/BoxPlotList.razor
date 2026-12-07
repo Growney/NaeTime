@@ -1,0 +1,72 @@
+@using System.Globalization
+
+@if (Items.Count == 0)
+{
+    <div class="nt-chart-empty">@EmptyText</div>
+}
+else
+{
+    double min = Items.Min(x => Math.Min(x.WhiskerLow, x.Best));
+    double max = Items.Max(x => x.WhiskerHigh);
+    double pad = Math.Max((max - min) * 0.04, 0.05);
+    min -= pad;
+    max += pad;
+    IReadOnlyList<double> ticks = ChartScale.NiceTicks(min, max, 6);
+    Func<double, double> sx = v => (v - min) / (max - min) * 100;
+
+    <div class="nt-box-list" aria-label="@AriaLabel">
+        @foreach (BoxPlotItem item in Items)
+        {
+            <div class="nt-box-row">
+                <div class="nt-box-label">
+                    <span class="nt-box-key" style="--swatch:@item.Colour"></span>
+                    @if (item.Href != null)
+                    {
+                        <a href="@item.Href">@item.Label</a>
+                    }
+                    else
+                    {
+                        <span>@item.Label</span>
+                    }
+                </div>
+                <div class="nt-box-track">
+                    @foreach (double tick in ticks)
+                    {
+                        <div class="nt-box-grid" style="left:@P(sx(tick))%"></div>
+                    }
+                    <div class="nt-box-whisker" style="left:@P(sx(item.WhiskerLow))%; width:@P(sx(item.WhiskerHigh) - sx(item.WhiskerLow))%"></div>
+                    <div class="nt-box-cap" style="left:@P(sx(item.WhiskerLow))%"></div>
+                    <div class="nt-box-cap" style="left:@P(sx(item.WhiskerHigh))%"></div>
+                    <div class="nt-box" style="left:@P(sx(item.LowerQuartile))%; width:@P(Math.Max(sx(item.UpperQuartile) - sx(item.LowerQuartile), 0.4))%; --swatch:@item.Colour"></div>
+                    <div class="nt-box-median" style="left:@P(sx(item.Median))%"></div>
+                    <div class="nt-box-best" style="left:@P(sx(item.Best))%; background:@item.Colour"></div>
+                    <div class="nt-box-tip">@item.Tooltip</div>
+                </div>
+            </div>
+        }
+        <div class="nt-box-row nt-box-axis">
+            <div></div>
+            <div class="nt-box-track">
+                @foreach (double tick in ticks)
+                {
+                    <span class="nt-box-tick" style="left:@P(sx(tick))%">@TickFormat(tick)</span>
+                }
+            </div>
+        </div>
+        <div class="nt-box-legend">
+            <span><span class="nt-legend-box"></span>Middle 50% of laps</span>
+            <span><span class="nt-legend-median"></span>Median</span>
+            <span><span class="nt-legend-best"></span>Best lap</span>
+            <span><span class="nt-legend-whisker"></span>Typical range (outliers hidden)</span>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<BoxPlotItem> Items { get; set; } = Array.Empty<BoxPlotItem>();
+    [Parameter] public Func<double, string> TickFormat { get; set; } = x => x.ToString("0.#", CultureInfo.InvariantCulture) + "s";
+    [Parameter] public string EmptyText { get; set; } = "Not enough laps yet";
+    [Parameter] public string? AriaLabel { get; set; }
+
+    private static string P(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

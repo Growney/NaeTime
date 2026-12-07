@@ -1,0 +1,33 @@
+<div class="nt-stat-tile @(Emphasis ? "is-emphasis" : null)" title="@Tooltip">
+    <div class="nt-stat-label">
+        @if (Icon != null)
+        {
+            <MudIcon Icon="@Icon" Size="Size.Small" Class="nt-stat-icon" />
+        }
+        @Label
+    </div>
+    <div class="nt-stat-value">@Value</div>
+    @if (!string.IsNullOrEmpty(Sub) || SubContent != null)
+    {
+        <div class="nt-stat-sub">
+            @if (SubContent != null)
+            {
+                @SubContent
+            }
+            else
+            {
+                @Sub
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Value { get; set; } = string.Empty;
+    [Parameter] public string? Sub { get; set; }
+    [Parameter] public RenderFragment? SubContent { get; set; }
+    [Parameter] public string? Icon { get; set; }
+    [Parameter] public string? Tooltip { get; set; }
+    [Parameter] public bool Emphasis { get; set; }
+}

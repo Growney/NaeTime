@@ -84,15 +84,79 @@
 </div>
 @if (_timingInfo != null)
 {
-    <MudTimeline TimelineOrientation=TimelineOrientation.Vertical TimelinePosition="TimelinePosition.Left">
-        @foreach (Query.Abstractions.Models.TimingMoment moment in _timingInfo.Moments.Reverse())
+    <div class="pilot-timeline">
+        @foreach (TimelineEntry entry in BuildEntries())
         {
-            <MudTimelineItem Color="GetMomentColor(moment)" Class="hidden-hover-parent">
-                <ItemContent>
-                    <div class="d-flex align-center justify-space-between gap-1">
-                        <MudText Typo="Typo.body1" Class="pilot-timeline-time">@GetMomentSecondaryText(moment)</MudText>
-                        <div class="d-flex align-center hidden-until-hover">
-                            @if (moment.MomentId.HasValue
+            TimingRank lapRank = entry.LapTime.HasValue ? TimingRanks.Rank(entry.LapTime, _personalBestLap, SessionBests.BestLap) : TimingRank.None;
+            bool isLap = entry.LapTime.HasValue || entry.Moment == null;
+            <div class="tl-item hidden-hover-parent @(isLap ? "tl-lap" : "tl-event")">
+                <span class="tl-dot @(entry.InProgress ? "tl-dot-open" : string.Empty) @(entry.LapTime.HasValue ? lapRank.CssClass() : GetMomentDotClass(entry.Moment))"></span>
+                <div class="tl-header">
+                    @if (entry.LapTime.HasValue)
+                    {
+                        <span class="lap-label">@entry.Label</span>
+                        <span class="lap-time @lapRank.CssClass()">@LapTimeFormat.Format(entry.LapTime)</span>
+                    }
+                    else if (entry.Moment == null)
+                    {
+                        <span class="lap-label">@entry.Label</span>
+                    }
+                    else
+                    {
+                        <span class="tl-event-text">@GetMomentSecondaryText(entry.Moment)</span>
+                    }
+                </div>
+                @if (entry.Moment != null)
+                {
+                    @MomentActions(entry.Moment)
+                }
+                @if (entry.Splits != null)
+                    {
+                        <div class="split-bar">
+                            @foreach (SplitCell cell in entry.Splits)
+                            {
+                                TimingRank splitRank = TimingRanks.Rank(cell.Duration, _personalBestSplits.TryGetValue(cell.Number, out TimeSpan pb) ? pb : null, SessionBests.GetBestSplit(cell.Number));
+                                // The lap being flown shows orange for slower splits; once the lap is over only bests keep their colour.
+                                string splitClass = entry.InProgress && splitRank == TimingRank.Slower ? "timing-slower" : splitRank.CssClass();
+                                string title = cell.Duration.HasValue ? $"Split {cell.Number}: {LapTimeFormat.Format(cell.Duration)}" : $"Split {cell.Number}: not timed";
+                                @if (cell.DetectionId.HasValue && !cell.EndsAtLapGate)
+                                {
+                                    Guid detectionId = cell.DetectionId.Value;
+                                    <MudMenu Class="split-segment-menu" Dense="true" AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
+                                        <ActivatorContent>
+                                            @SplitSegment(cell, splitClass, title)
+                                        </ActivatorContent>
+                                        <ChildContent>
+                                            <MudMenuItem Icon="@Icons.Material.Filled.Remove" IconColor="Color.Warning" OnClick="() => InvalidateDetection(detectionId)">Invalidate split @cell.Number detection</MudMenuItem>
+                                        </ChildContent>
+                                    </MudMenu>
+                                }
+                                else
+                                {
+                                    <div class="split-segment-menu">@SplitSegment(cell, splitClass, title)</div>
+                                }
+                            }
+                        </div>
+                    }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private RenderFragment SplitSegment(SplitCell cell, string rankClass, string title) =>
+        @<div class="split-segment @rankClass" title="@title">
+            <div class="split-segment-bar"></div>
+            <span class="split-segment-time">@(cell.Duration.HasValue ? LapTimeFormat.Format(cell.Duration) : $"S{cell.Number}")</span>
+        </div>;
+
+    private RenderFragment MomentActions(Query.Abstractions.Models.TimingMoment moment) =>
+        @<div class="tl-actions hidden-until-hover">
+                            @if (moment.IsSplit)
+                            {
+                                @* Completed splits are edited from their segment under the lap *@
+                            }
+                            else if (moment.MomentId.HasValue
                                  && moment.Type != Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack
                                  && moment.Type != Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByEndOfPack)
                             {
@@ -113,18 +177,99 @@
                             {
                                 <MudIconButton title="Restore this detection" Color="Color.Success" Icon="@Icons.Material.Filled.Check" Size="Size.Small" OnClick="() => ValidateDetection(moment.MomentId.Value)" />
                             }
-                        </div>
-                    </div>
-                </ItemContent>
-                <ItemOpposite>
+                        </div>;
 
-                </ItemOpposite>
-            </MudTimelineItem>
+    private record SplitCell(byte Number, TimeSpan? Duration, Guid? DetectionId, bool EndsAtLapGate);
+    private record TimelineEntry(Query.Abstractions.Models.TimingMoment? Moment, string? Label, TimeSpan? LapTime, IReadOnlyList<SplitCell>? Splits, bool InProgress);
+
+    /// <summary>
+    /// Groups the pilot's timing moments into timeline entries, newest first. Completed splits are folded into the lap
+    /// they belong to and shown as segments beneath the lap time.
+    /// </summary>
+    private List<TimelineEntry> BuildEntries()
+    {
+        List<TimelineEntry> entries = new();
+        if (_timingInfo == null)
+        {
+            return entries;
         }
-    </MudTimeline>
-}
 
-@code {
+        List<Query.Abstractions.Models.TimingMoment> moments = _timingInfo.Moments.ToList();
+        int splitCount = Math.Max(SplitCount, moments.Where(x => x.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.SplitCompleted).Select(x => (int)(x.SplitNumber ?? 0)).DefaultIfEmpty(0).Max());
+
+        List<Query.Abstractions.Models.TimingMoment> lapSplits = new();
+        bool lapRunning = false;
+        int lapNumber = 0;
+
+        IReadOnlyList<SplitCell>? Cells()
+        {
+            if (splitCount <= 1)
+            {
+                return null;
+            }
+            List<SplitCell> cells = new(splitCount);
+            for (int number = 1; number <= splitCount; number++)
+            {
+                Query.Abstractions.Models.TimingMoment? split = lapSplits.LastOrDefault(x => x.SplitNumber == number);
+                cells.Add(new SplitCell((byte)number, split?.Duration, split?.MomentId, split?.MomentId != null && IsLapGateDetection(split.MomentId.Value)));
+            }
+            return cells;
+        }
+
+        foreach (Query.Abstractions.Models.TimingMoment moment in moments)
+        {
+            switch (moment.Type)
+            {
+                case Query.Abstractions.Models.TimingMoment.TimingMomentType.SplitCompleted:
+                    lapSplits.Add(moment);
+                    break;
+                case Query.Abstractions.Models.TimingMoment.TimingMomentType.LapCompleted:
+                    lapNumber++;
+                    entries.Add(new TimelineEntry(moment, $"Lap {lapNumber}", moment.Duration ?? GetLapTime(moment.MomentId), Cells(), false));
+                    lapSplits.Clear();
+                    lapRunning = true;
+                    break;
+                case Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStarted:
+                    entries.Add(new TimelineEntry(moment, null, null, null, false));
+                    lapSplits.Clear();
+                    lapRunning = true;
+                    break;
+                case Query.Abstractions.Models.TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime:
+                case Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByEndOfPack:
+                    // The lap was abandoned; keep the splits it did manage so they're still visible.
+                    entries.Add(new TimelineEntry(moment, null, null, lapSplits.Count > 0 ? Cells() : null, false));
+                    lapSplits.Clear();
+                    lapRunning = moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime && moment.MomentId.HasValue;
+                    break;
+                case Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack:
+                    entries.Add(new TimelineEntry(moment, null, null, null, false));
+                    lapSplits.Clear();
+                    lapRunning = false;
+                    break;
+                default:
+                    entries.Add(new TimelineEntry(moment, null, null, null, false));
+                    break;
+            }
+        }
+
+        if (lapRunning && splitCount > 1)
+        {
+            entries.Add(new TimelineEntry(null, "Current lap", null, Cells(), true));
+        }
+
+        entries.Reverse();
+        return entries;
+    }
+
+    private TimeSpan? _personalBestLap => _timingInfo?.LapGroups.SelectMany(x => x).Select(x => (TimeSpan?)x.Duration).Min();
+    private IReadOnlyDictionary<byte, TimeSpan> _personalBestSplits = new Dictionary<byte, TimeSpan>();
+
+    /// <summary>The fastest lap/splits set by anyone in the session, used for purple (session best) timing.</summary>
+    [Parameter]
+    public SessionTimingBests SessionBests { get; set; } = SessionTimingBests.Empty;
+    /// <summary>The number of splits in a lap of the track; zero when the track only has a lap gate.</summary>
+    [Parameter]
+    public int SplitCount { get; set; }
     [Parameter]
     [EditorRequired]
     public Guid SessionId { get; set; }
@@ -164,8 +309,17 @@
     private bool _showColourPicker;
     private bool _hasLapTimeOverrides => _pilotMinimumLapTimeMs.HasValue || _pilotMaximumLapTimeMs.HasValue;
 
+    private (Guid SessionId, Guid TrackId, Guid PilotId)? _loadedFor;
+
     protected override async Task OnParametersSetAsync()
     {
+        // SessionBests changes whenever anyone's timing changes; only reload when this timeline is for someone else.
+        if (_loadedFor == (SessionId, TrackId, PilotId))
+        {
+            return;
+        }
+        _loadedFor = (SessionId, TrackId, PilotId);
+
         await Refresh();
         var (min, max) = await OpenPracticeQueryHandler.GetPilotLapTimeOverrides(SessionId, PilotId);
         _pilotMinimumLapTimeMs = min.HasValue ? (long?)min.Value.TotalMilliseconds : null;
@@ -203,11 +357,17 @@
             _ => string.Empty
         };
     }
+    // The final split of a lap is completed by the lap gate detection, which also has its own lap moment.
+    private bool IsLapGateDetection(Guid detectionId)
+        => _timingInfo?.Moments.Any(x => x.MomentId == detectionId && !x.IsSplit) == true;
+
     private string GetMomentSecondaryText(Query.Abstractions.Models.TimingMoment moment)
     {
         return moment.Type switch
         {
             Query.Abstractions.Models.TimingMoment.TimingMomentType.LapCompleted => $"{GetLapTime(moment.MomentId):m\\:ss\\:fff}",
+            Query.Abstractions.Models.TimingMoment.TimingMomentType.SplitCompleted => $"Split {moment.SplitNumber} · {moment.Duration ?? TimeSpan.Zero:m\\:ss\\:fff}",
+            Query.Abstractions.Models.TimingMoment.TimingMomentType.SplitSkipped => moment.SplitNumber.HasValue ? $"Split {moment.SplitNumber} · Ignored" : "Split Ignored",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedAsItsInvalid => $"Invalid",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedDueToMinimiumLapTime => $"Too Short",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime => $"Too Long",
@@ -217,18 +377,17 @@
             _ => string.Empty
         };
     }
-    private Color GetMomentColor(Query.Abstractions.Models.TimingMoment moment)
+    private static string GetMomentDotClass(Query.Abstractions.Models.TimingMoment? moment)
     {
-        return moment.Type switch
+        return moment?.Type switch
         {
-            Query.Abstractions.Models.TimingMoment.TimingMomentType.LapCompleted => Color.Success,
-            Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStarted => Color.Info,
+            Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStarted => "tl-dot-info",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedAsItsInvalid
-                or Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedDueToMinimiumLapTime => Color.Warning,
+                or Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedDueToMinimiumLapTime => "tl-dot-warning",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime
                 or Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByEndOfPack
-                or Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack => Color.Error,
-            _ => Color.Default
+                or Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack => "tl-dot-error",
+            _ => "tl-dot-default"
         };
     }
     private MudBlazor.Utilities.MudColor GetPickerColour()
@@ -249,6 +408,10 @@
         Console.WriteLine("Refreshing timing moments {PilotId}");
 
         _timingInfo = await OpenPracticeQueryHandler.GetTimingInformation(SessionId, TrackId, PilotId);
+        _personalBestSplits = _timingInfo.Moments
+            .Where(x => x.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.SplitCompleted && x.Duration.HasValue && x.SplitNumber.HasValue)
+            .GroupBy(x => x.SplitNumber!.Value)
+            .ToDictionary(x => x.Key, x => x.Min(m => m.Duration!.Value));
         StateHasChanged();
     }
 

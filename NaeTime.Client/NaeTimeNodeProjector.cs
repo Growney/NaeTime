@@ -29,7 +29,9 @@ public static class NaeTimeNodeProjector
                 FrequencyInMHz = lane.FrequencyInMHz.Requested ?? 0,
             }).ToList(),
             IPAddress = source.IPAddress.ToString(),
-            Port = source.Port
+            Port = source.Port,
+            AdcAttenuation = source.AdcAttenuation.Requested,
+            ConfirmedAdcAttenuation = source.AdcAttenuation.Confirmed
         };
     }
 }

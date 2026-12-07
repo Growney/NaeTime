@@ -9,6 +9,9 @@ public interface ITimingProjection
     /// The pilots that have timing (detections) in the given session on the given track.
     /// </summary>
     IEnumerable<Guid> GetSessionPilots(Guid sessionId, Guid trackId);
+    /// <summary>
+    /// The pilot's most recent lap gate detection; detections from split detectors are ignored.
+    /// </summary>
     Detection? GetLastPilotDetection(Guid sessionId, Guid trackId, Guid pilotId);
     Detection? GetDetection(Guid detectionId);
 }

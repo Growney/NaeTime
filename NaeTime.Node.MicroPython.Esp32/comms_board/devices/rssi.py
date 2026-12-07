@@ -1,15 +1,39 @@
 import machine
 from devices import filters
 
+# Indexed by the attenuation value sent over the protocol. Higher attenuation
+# widens the input voltage range (roughly 0-0.95V, 0-1.25V, 0-1.75V, 0-3V) so a
+# strong RX5808 RSSI signal doesn't saturate the ADC, at the cost of resolution.
+ADC_ATTENUATIONS = (
+    machine.ADC.ATTN_0DB,
+    machine.ADC.ATTN_2_5DB,
+    machine.ADC.ATTN_6DB,
+    machine.ADC.ATTN_11DB,
+)
+DEFAULT_ADC_ATTENUATION = 3  # 11dB, widest range so strong indoor signals don't saturate
+
+def is_valid_attenuation(attenuation):
+    return 0 <= attenuation < len(ADC_ATTENUATIONS)
+
 class ADCReader:
-    def __init__(self, pin, sample_rate, cutoff_frequency):
+    def __init__(self, pin, sample_rate, cutoff_frequency, attenuation=DEFAULT_ADC_ATTENUATION):
         self.pin = pin
         self.adc = machine.ADC(machine.Pin(pin))
-        self.adc.atten(machine.ADC.ATTN_2_5DB)
+        self.set_attenuation(attenuation)
         self.adc.width(machine.ADC.WIDTH_12BIT)
         self.filter = filters.LowPassFilter(cutoff_frequency, sample_rate)
         self._injected = []
         self._last_raw = 0
+
+    @property
+    def attenuation(self):
+        return self._attenuation
+
+    def set_attenuation(self, attenuation):
+        if not is_valid_attenuation(attenuation):
+            raise ValueError("Invalid ADC attenuation: " + str(attenuation))
+        self.adc.atten(ADC_ATTENUATIONS[attenuation])
+        self._attenuation = attenuation
 
     @property
     def last_raw_value(self):

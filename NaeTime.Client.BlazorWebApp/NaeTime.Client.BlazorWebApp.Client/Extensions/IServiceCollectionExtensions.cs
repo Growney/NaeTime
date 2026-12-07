@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
+using NaeTime.Client.BlazorWebApp.Client.ActiveSession;
 using NaeTime.Client.BlazorWebApp.Client.Clients;
 using NaeTime.Query.Abstractions;
 using NaeTime.Command.Abstractions;
@@ -25,6 +26,16 @@ public static class IServiceCollectionExtensions
         services.AddScoped<ITrackCommandHandler, TrackCommandClient>();
         services.AddScoped<IELRSBackpackInterfaceCommandHandler, ELRSBackpackInterfaceCommandClient>();
         services.AddScoped<IDetectionCommandHandler, DetectionCommandClient>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the quick link providers used by the active session menu. Add a provider here for each new session type.
+    /// </summary>
+    public static IServiceCollection AddActiveSessionLinks(this IServiceCollection services)
+    {
+        services.AddSingleton<IActiveSessionLinkProvider, OpenPracticeActiveSessionLinkProvider>();
 
         return services;
     }

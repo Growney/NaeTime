@@ -1,0 +1,78 @@
+@using System.Globalization
+
+@if (_bins.Count == 0)
+{
+    <div class="nt-chart-empty">@EmptyText</div>
+}
+else
+{
+    int maxCount = _bins.Max(x => x.Count);
+    <div class="nt-histogram" aria-label="@AriaLabel">
+        <div class="nt-histogram-plot" style="height:@(Height)px">
+            <div class="nt-histogram-max">@maxCount</div>
+            @foreach (Bin bin in _bins)
+            {
+                double percent = maxCount == 0 ? 0 : 100.0 * bin.Count / maxCount;
+                <div class="nt-histogram-col">
+                    @if (bin.Count > 0)
+                    {
+                        <div class="nt-histogram-bar" style="height:@P(percent)%; background:@Colour"></div>
+                    }
+                    <div class="nt-histogram-tip">@Format(bin.Start) – @Format(bin.End)<br />@bin.Count @(bin.Count == 1 ? "lap" : "laps")</div>
+                </div>
+            }
+        </div>
+        <div class="nt-histogram-axis">
+            <span>@Format(_bins[0].Start)</span>
+            @if (!string.IsNullOrEmpty(AxisLabel))
+            {
+                <span class="nt-histogram-axis-title">@AxisLabel</span>
+            }
+            <span>@Format(_bins[^1].End)</span>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<double> Values { get; set; } = Array.Empty<double>();
+    [Parameter] public string Colour { get; set; } = "#338ced";
+    [Parameter] public Func<double, string> Format { get; set; } = x => x.ToString("0.00", CultureInfo.InvariantCulture);
+    [Parameter] public int MaxBins { get; set; } = 18;
+    [Parameter] public int Height { get; set; } = 180;
+    [Parameter] public string? AxisLabel { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "Not enough laps yet";
+    [Parameter] public string? AriaLabel { get; set; }
+
+    private record Bin(double Start, double End, int Count);
+    private List<Bin> _bins = new();
+
+    protected override void OnParametersSet()
+    {
+        _bins = new();
+        if (Values.Count < 2)
+        {
+            return;
+        }
+        double min = Values.Min();
+        double max = Values.Max();
+        if (max - min < 1e-6)
+        {
+            _bins.Add(new Bin(min, max, Values.Count));
+            return;
+        }
+        int binCount = Math.Clamp((int)Math.Ceiling(Math.Sqrt(Values.Count)) + 1, 4, MaxBins);
+        double width = (max - min) / binCount;
+        int[] counts = new int[binCount];
+        foreach (double value in Values)
+        {
+            int index = Math.Min(binCount - 1, (int)((value - min) / width));
+            counts[index]++;
+        }
+        for (int i = 0; i < binCount; i++)
+        {
+            _bins.Add(new Bin(min + i * width, min + (i + 1) * width, counts[i]));
+        }
+    }
+
+    private static string P(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

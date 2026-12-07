@@ -1,0 +1,110 @@
+.nt-bar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.nt-bar-row {
+    display: grid;
+    grid-template-columns: minmax(90px, 30%) 1fr;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 4px;
+    border-radius: 4px;
+}
+
+    .nt-bar-row:hover {
+        background: var(--mud-palette-action-default-hover);
+    }
+
+.nt-bar-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 0.9rem;
+}
+
+    .nt-bar-label > a, .nt-bar-label > span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--mud-palette-text-primary);
+    }
+
+    .nt-bar-label > a {
+        text-decoration: none;
+    }
+
+        .nt-bar-label > a:hover {
+            text-decoration: underline;
+        }
+
+.nt-bar-key {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--swatch);
+}
+
+.nt-bar-track {
+    position: relative;
+    height: 22px;
+    padding-right: 96px;
+}
+
+.nt-bar-area {
+    position: relative;
+    height: 100%;
+}
+
+.nt-bar {
+    position: absolute;
+    left: 0;
+    top: 2px;
+    height: 18px;
+    border-radius: 0 4px 4px 0;
+    transition: width 300ms ease;
+}
+
+.nt-bar-value {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--mud-palette-text-primary);
+}
+
+.nt-bar-tip {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 4px);
+    background: var(--mud-palette-background-gray, #27272f);
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    color: var(--mud-palette-text-primary);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+    z-index: 5;
+    pointer-events: none;
+}
+
+.nt-bar-row:hover .nt-bar-tip {
+    display: block;
+}
+
+.nt-chart-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 80px;
+    color: var(--mud-palette-text-secondary);
+    border: 1px dashed var(--mud-palette-lines-default);
+    border-radius: 8px;
+}

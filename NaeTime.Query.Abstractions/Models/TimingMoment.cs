@@ -1,13 +1,8 @@
-﻿using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace NaeTime.Query.Abstractions.Models;
 [DebuggerDisplay("{Type}")]
-public record TimingMoment(Guid SessionId, Guid TrackId, Guid PilotId,Guid? MomentId,TimingMoment.TimingMomentType Type)
+public record TimingMoment(Guid SessionId, Guid TrackId, Guid PilotId, Guid? MomentId, TimingMoment.TimingMomentType Type, TimeSpan? Duration = null, byte? SplitNumber = null)
 {
     public enum TimingMomentType
     {
@@ -22,4 +17,7 @@ public record TimingMoment(Guid SessionId, Guid TrackId, Guid PilotId,Guid? Mome
         LapStoppedByEndOfPack,
         EndOfPack,
     }
+
+    /// <summary>True when this moment was produced by a split (non lap gate) detector.</summary>
+    public bool IsSplit => Type is TimingMomentType.SplitStarted or TimingMomentType.SplitCompleted or TimingMomentType.SplitSkipped;
 }

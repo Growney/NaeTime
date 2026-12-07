@@ -1,0 +1,220 @@
+@using System.Globalization
+
+<div class="nt-line-chart">
+    @if (Series.Count > 1)
+    {
+        <div class="nt-legend">
+            @foreach (LineSeries series in Series)
+            {
+                bool hidden = _hidden.Contains(series.Name);
+                <button type="button" class="nt-legend-item @(hidden ? "is-hidden" : null)" title="@(hidden ? "Show" : "Hide") @series.Name" @onclick="() => Toggle(series.Name)">
+                    <span class="nt-legend-swatch @(series.Dashed ? "is-dashed" : null)" style="--swatch:@series.Colour"></span>
+                    @series.Name
+                </button>
+            }
+        </div>
+    }
+
+    @if (!_hasData)
+    {
+        <div class="nt-chart-empty" style="height:@(Height)px">@EmptyText</div>
+    }
+    else
+    {
+        <div class="nt-chart-plot" @onmouseleave="ClearHover">
+            <svg viewBox="0 0 @F(Width) @F(Height)" role="img" aria-label="@AriaLabel">
+                @* Horizontal grid + y labels *@
+                @foreach (double tick in _yTicks)
+                {
+                    <line class="nt-grid" x1="@F(MarginLeft)" x2="@F(Width - MarginRight)" y1="@F(SY(tick))" y2="@F(SY(tick))" />
+                    <g><text class="nt-axis-text" x="@F(MarginLeft - 8)" y="@F(SY(tick) + 4)" text-anchor="end">@YFormat(tick)</text></g>
+                }
+                <line class="nt-axis" x1="@F(MarginLeft)" x2="@F(Width - MarginRight)" y1="@F(Height - MarginBottom)" y2="@F(Height - MarginBottom)" />
+
+                @foreach (double tick in _xTicks)
+                {
+                    <line class="nt-axis" x1="@F(SX(tick))" x2="@F(SX(tick))" y1="@F(Height - MarginBottom)" y2="@F(Height - MarginBottom + 4)" />
+                    <g><text class="nt-axis-text" x="@F(SX(tick))" y="@F(Height - MarginBottom + 18)" text-anchor="middle">@XFormat(tick)</text></g>
+                }
+
+                @if (!string.IsNullOrEmpty(YAxisLabel))
+                {
+                    <g><text class="nt-axis-title" x="@F(MarginLeft)" y="10" text-anchor="start">@YAxisLabel</text></g>
+                }
+                @if (!string.IsNullOrEmpty(XAxisLabel))
+                {
+                    <g><text class="nt-axis-title" x="@F(Width - MarginRight)" y="@F(Height - 4)" text-anchor="end">@XAxisLabel</text></g>
+                }
+
+                @foreach (ChartReferenceLine line in ReferenceLines)
+                {
+                    if (line.Y < _yMin || line.Y > _yMax)
+                    {
+                        continue;
+                    }
+                    <line class="nt-reference" x1="@F(MarginLeft)" x2="@F(Width - MarginRight)" y1="@F(SY(line.Y))" y2="@F(SY(line.Y))" />
+                    <g><text class="nt-reference-text" x="@F(Width - MarginRight - 4)" y="@F(SY(line.Y) - 5)" text-anchor="end">@line.Label</text></g>
+                }
+
+                @if (_hover != null)
+                {
+                    <line class="nt-crosshair" x1="@F(SX(_hover.Value.Point.X))" x2="@F(SX(_hover.Value.Point.X))" y1="@F(MarginTop)" y2="@F(Height - MarginBottom)" />
+                }
+
+                @foreach (LineSeries series in VisibleSeries)
+                {
+                    bool dim = _hover != null && _hover.Value.Series.Name != series.Name;
+                    <g class="nt-series @(dim ? "is-dim" : null)">
+                        @foreach (IReadOnlyList<ChartPoint> segment in series.Segments)
+                        {
+                            if (segment.Count > 1)
+                            {
+                                <path class="nt-line @(series.Dashed ? "is-dashed" : null)" d="@PathFor(segment)" stroke="@series.Colour" />
+                            }
+                        }
+                        @if (series.ShowPoints || series.Segments.Any(s => s.Count == 1))
+                        {
+                            @foreach (ChartPoint point in series.Segments.SelectMany(s => s))
+                            {
+                                if (!series.ShowPoints && !point.Emphasis)
+                                {
+                                    continue;
+                                }
+                                <circle class="nt-point" cx="@F(SX(point.X))" cy="@F(SY(point.Y))" r="@(point.Emphasis ? "6" : "4")" fill="@series.Colour" />
+                            }
+                        }
+                    </g>
+                }
+
+                @if (_hover != null)
+                {
+                    <circle class="nt-point nt-point-hover" cx="@F(SX(_hover.Value.Point.X))" cy="@F(SY(_hover.Value.Point.Y))" r="7" fill="@_hover.Value.Series.Colour" />
+                }
+
+                @* Hit targets, larger than the marks *@
+                @foreach (LineSeries series in VisibleSeries)
+                {
+                    @foreach (ChartPoint point in series.Segments.SelectMany(s => s))
+                    {
+                        <circle class="nt-hit" cx="@F(SX(point.X))" cy="@F(SY(point.Y))" r="11" @onmouseenter="() => SetHover(series, point)" />
+                    }
+                }
+            </svg>
+
+            @if (_hover != null)
+            {
+                double left = SX(_hover.Value.Point.X) / Width * 100;
+                double top = SY(_hover.Value.Point.Y) / Height * 100;
+                <div class="nt-tooltip @(left > 65 ? "is-left" : null)" style="left:@F(left)%; top:@F(top)%">
+                    <div class="nt-tooltip-title">
+                        <span class="nt-legend-swatch" style="--swatch:@_hover.Value.Series.Colour"></span>@_hover.Value.Series.Name
+                    </div>
+                    @foreach (string line in _hover.Value.Point.Tooltip)
+                    {
+                        <div>@line</div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<LineSeries> Series { get; set; } = Array.Empty<LineSeries>();
+    [Parameter] public IReadOnlyList<ChartReferenceLine> ReferenceLines { get; set; } = Array.Empty<ChartReferenceLine>();
+    [Parameter] public Func<double, string> XFormat { get; set; } = x => x.ToString("0", CultureInfo.InvariantCulture);
+    [Parameter] public Func<double, string> YFormat { get; set; } = y => y.ToString("0.#", CultureInfo.InvariantCulture);
+    /// <summary>Optional custom x tick generator (min, max) => ticks.</summary>
+    [Parameter] public Func<double, double, IReadOnlyList<double>>? XTicks { get; set; }
+    [Parameter] public bool IntegerX { get; set; }
+    /// <summary>Include zero on the y axis.</summary>
+    [Parameter] public bool YFromZero { get; set; }
+    [Parameter] public string? XAxisLabel { get; set; }
+    [Parameter] public string? YAxisLabel { get; set; }
+    [Parameter] public double Height { get; set; } = 320;
+    [Parameter] public string EmptyText { get; set; } = "No laps yet";
+    [Parameter] public string? AriaLabel { get; set; }
+
+    private const double Width = 1000;
+    private const double MarginLeft = 60;
+    private const double MarginRight = 20;
+    private const double MarginTop = 18;
+    private const double MarginBottom = 34;
+
+    private readonly HashSet<string> _hidden = new();
+    private (LineSeries Series, ChartPoint Point)? _hover;
+
+    private bool _hasData;
+    private double _xMin, _xMax, _yMin, _yMax;
+    private IReadOnlyList<double> _xTicks = Array.Empty<double>();
+    private IReadOnlyList<double> _yTicks = Array.Empty<double>();
+
+    private IEnumerable<LineSeries> VisibleSeries => Series.Where(x => !_hidden.Contains(x.Name));
+
+    protected override void OnParametersSet()
+    {
+        _hover = null;
+        Compute();
+    }
+
+    private void Compute()
+    {
+        List<ChartPoint> points = VisibleSeries.SelectMany(s => s.Segments.SelectMany(x => x)).ToList();
+        _hasData = points.Count > 0;
+        if (!_hasData)
+        {
+            return;
+        }
+
+        _xMin = points.Min(p => p.X);
+        _xMax = points.Max(p => p.X);
+        if (_xMax - _xMin < 1e-9)
+        {
+            _xMin -= 1;
+            _xMax += 1;
+        }
+
+        double yMin = points.Min(p => p.Y);
+        double yMax = points.Max(p => p.Y);
+        if (YFromZero)
+        {
+            yMin = Math.Min(0, yMin);
+        }
+        double pad = Math.Max((yMax - yMin) * 0.08, 0.05 * Math.Max(Math.Abs(yMax), 1));
+        _yMin = YFromZero && yMin >= 0 ? 0 : yMin - pad;
+        _yMax = yMax + pad;
+
+        _yTicks = ChartScale.NiceTicks(_yMin, _yMax, 6);
+        _xTicks = XTicks != null
+            ? XTicks(_xMin, _xMax)
+            : ChartScale.NiceTicks(_xMin, _xMax, 10, IntegerX ? 1 : 0);
+    }
+
+    private double SX(double x) => MarginLeft + (x - _xMin) / (_xMax - _xMin) * (Width - MarginLeft - MarginRight);
+    private double SY(double y) => Height - MarginBottom - (y - _yMin) / (_yMax - _yMin) * (Height - MarginTop - MarginBottom);
+
+    private string PathFor(IReadOnlyList<ChartPoint> segment)
+    {
+        System.Text.StringBuilder sb = new();
+        for (int i = 0; i < segment.Count; i++)
+        {
+            sb.Append(i == 0 ? 'M' : 'L').Append(F(SX(segment[i].X))).Append(' ').Append(F(SY(segment[i].Y))).Append(' ');
+        }
+        return sb.ToString();
+    }
+
+    private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private void Toggle(string name)
+    {
+        if (!_hidden.Remove(name))
+        {
+            _hidden.Add(name);
+        }
+        _hover = null;
+        Compute();
+    }
+
+    private void SetHover(LineSeries series, ChartPoint point) => _hover = (series, point);
+    private void ClearHover() => _hover = null;
+}

@@ -20,8 +20,9 @@
     </div>
     @if (_pilotTimingInfo != null)
     {
-        <div class="overlay-footer-details bg-primary d-flex align-items-center">
+        <div class="overlay-footer-details bg-primary d-flex flex-column justify-content-center align-items-center">
             <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.TimerDisplay MinTime="MinTime" MaxTime="MaxTime" Start="_lastDetection"></NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.TimerDisplay>
+            <NaeTime.Client.BlazorWebApp.Client.Components.Timing.PilotCurrentSplitTimer SessionId="SessionId" TrackId="TrackId" PilotId="Details.PilotId"></NaeTime.Client.BlazorWebApp.Client.Components.Timing.PilotCurrentSplitTimer>
         </div>
         <div class="overlay-footer bg-primary d-flex justify-content-evenly text-white">
             @foreach (var lapRecord in GetIncludedLapRecords())

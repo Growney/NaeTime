@@ -147,6 +147,28 @@ class LaneConfiguration:
     def exit_threshold(self):
         return self._exit_threshold
 
+class ConfigureAdcAttenuation:
+    """Sets the attenuation of every lane's RSSI ADC. attenuation is an index
+    into rssi.ADC_ATTENUATIONS (0 = 0dB, 1 = 2.5dB, 2 = 6dB, 3 = 11dB)."""
+    def __init__(self, attenuation):
+        self._attenuation = attenuation
+
+    @property
+    def attenuation(self):
+        return self._attenuation
+
+class RequestNodeConfiguration:
+    """Requests the node-wide (not per-lane) configuration. Payload is empty."""
+    pass
+
+class NodeConfigurationResponse:
+    def __init__(self, attenuation):
+        self._attenuation = attenuation
+
+    @property
+    def attenuation(self):
+        return self._attenuation
+
 class RequestLaneConfigurations:
     def __init__(self, lanes):
         self._lanes = lanes

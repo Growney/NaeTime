@@ -1,0 +1,51 @@
+@using System.Globalization
+
+@if (Items.Count == 0)
+{
+    <div class="nt-chart-empty">@EmptyText</div>
+}
+else
+{
+    double max = MaxValue ?? Items.Max(x => x.Value);
+    <div class="nt-bar-list" role="list" aria-label="@AriaLabel">
+        @foreach (BarItem item in Items)
+        {
+            double percent = max <= 0 ? 0 : Math.Clamp(item.Value / max * 100, 0, 100);
+            <div class="nt-bar-row" role="listitem">
+                <div class="nt-bar-label">
+                    <span class="nt-bar-key" style="--swatch:@item.Colour"></span>
+                    @if (item.Href != null)
+                    {
+                        <a href="@item.Href">@item.Label</a>
+                    }
+                    else
+                    {
+                        <span>@item.Label</span>
+                    }
+                </div>
+                <div class="nt-bar-track">
+                    <div class="nt-bar-area">
+                        @if (percent > 0)
+                        {
+                            <div class="nt-bar" style="width:@P(percent)%; background:@item.Colour"></div>
+                        }
+                        <span class="nt-bar-value" style="left:calc(@P(percent)% + 8px)">@item.ValueLabel</span>
+                    </div>
+                    @if (!string.IsNullOrEmpty(item.Tooltip))
+                    {
+                        <div class="nt-bar-tip">@item.Tooltip</div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<BarItem> Items { get; set; } = Array.Empty<BarItem>();
+    [Parameter] public double? MaxValue { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "No laps yet";
+    [Parameter] public string? AriaLabel { get; set; }
+
+    private static string P(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

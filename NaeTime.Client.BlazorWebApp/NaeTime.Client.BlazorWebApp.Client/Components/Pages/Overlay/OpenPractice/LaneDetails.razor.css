@@ -1,6 +1,7 @@
 ﻿.overlay-container {
     display: grid;
-    grid-template-rows: 7vh 5vh 1fr 5vh 5vh;
+    /* The footer details grow to fit the current split timer on tracks with multiple splits */
+    grid-template-rows: 7vh 5vh 1fr minmax(5vh, auto) 5vh;
     grid-template-columns:1fr auto 1fr;
     grid-template-areas:
         'header header header'

@@ -30,6 +30,11 @@ public interface INaeTimeNodeCommandHandler
     public Task ConfirmLanePassColour(Guid id, byte lane, uint colour);
     public Task FailLanePassColourConfiguration(Guid id, byte lane, uint colour, string reason);
 
+    /// <param name="attenuation">Attenuation of every lane's RSSI ADC: 0 = 0dB, 1 = 2.5dB, 2 = 6dB, 3 = 11dB.</param>
+    public Task RequestAdcAttenuation(Guid id, byte attenuation);
+    public Task ConfirmAdcAttenuation(Guid id, byte attenuation);
+    public Task FailAdcAttenuationConfiguration(Guid id, byte attenuation, string reason);
+
     public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason);
     public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason);
     public Task FailLaneEntryThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason);

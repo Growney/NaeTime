@@ -147,6 +147,24 @@ public class NaeTimeNodeCommandClient : INaeTimeNodeCommandHandler
         return PostNoContentAsync(url);
     }
 
+    public Task RequestAdcAttenuation(Guid id, byte attenuation)
+    {
+        var url = $"/api/node/request-adc-attenuation?id={id}&attenuation={attenuation}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task ConfirmAdcAttenuation(Guid id, byte attenuation)
+    {
+        var url = $"/api/node/confirm-adc-attenuation?id={id}&attenuation={attenuation}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task FailAdcAttenuationConfiguration(Guid id, byte attenuation, string reason)
+    {
+        var url = $"/api/node/fail-adc-attenuation?id={id}&attenuation={attenuation}&reason={Uri.EscapeDataString(reason)}";
+        return PostNoContentAsync(url);
+    }
+
     public Task MarkAsConnected(Guid id)
     {
         var url = $"/api/node/mark-connected?id={id}";

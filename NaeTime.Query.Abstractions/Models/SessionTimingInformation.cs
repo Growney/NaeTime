@@ -8,6 +8,21 @@ public record SessionTimingInformation(
     IDictionary<Guid, IDictionary<uint, OpenPracticeLapRecord>> PilotLapRecords,
     IDictionary<uint, IEnumerable<OpenPracticeLapRecord>> SessionLapRecords)
 {
+    /// <summary>
+    /// True when every timing moment produced by the detection is a split moment, i.e. it came from a split detector
+    /// rather than the lap gate. Such detections shouldn't be announced.
+    /// </summary>
+    public bool IsSplitOnlyDetection(Guid pilotId, Guid detectionId)
+    {
+        if (!Moments.TryGetValue(pilotId, out var pilotMoments))
+        {
+            return false;
+        }
+
+        List<TimingMoment> detectionMoments = pilotMoments.Where(x => x.MomentId == detectionId).ToList();
+
+        return detectionMoments.Count > 0 && detectionMoments.All(x => x.IsSplit);
+    }
     public TimeSpan GetAverageLapDuration(Guid pilotId)
     {
         if (!PilotLapGroups.TryGetValue(pilotId, out var lapGroups) || !lapGroups.Any())

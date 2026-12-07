@@ -170,6 +170,8 @@ public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol 
                     case RecordType.CONFIGURE_LANE_ENABLED:
                     case RecordType.CONFIGURE_LANE_PASS_COLOUR:
                     case RecordType.REQUEST_LANE_CONFIGURATIONS:
+                    case RecordType.CONFIGURE_ADC_ATTENUATION:
+                    case RecordType.REQUEST_NODE_CONFIGURATION:
                         ConfigurationProtocol.HandleResponseData(recordHeader.RecordType,responseCommand, recordReader);
                         break;
                     default:

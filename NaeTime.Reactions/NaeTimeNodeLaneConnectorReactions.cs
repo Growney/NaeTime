@@ -50,6 +50,16 @@ public class NaeTimeNodeLaneConnectorReactions
     private Task When(NaeTimeNodeLanePassColourMismatch mismatch)
         => PublishPassColourChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredColour);
 
+    private Task When(NaeTimeNodeAdcAttenuationRequested requested)
+        => PublishAdcAttenuationChangeRequested(requested.TimerId, requested.Attenuation);
+    private Task When(NaeTimeNodeAdcAttenuationMismatch mismatch)
+        => PublishAdcAttenuationChangeRequested(mismatch.TimerId, mismatch.DesiredAttenuation);
+
+    private async Task PublishAdcAttenuationChangeRequested(Guid timerId, byte attenuation)
+    {
+        await _eventChannel.PublishAsync(new NaeTimeNodeAdcAttenuationChangeRequested(timerId, attenuation));
+    }
+
     private async Task PublishPassColourChangeRequested(Guid timerId, byte lane, uint colour)
     {
         await _eventChannel.PublishAsync(new NaeTimeNodeLanePassColourChangeRequested(timerId, lane, colour));

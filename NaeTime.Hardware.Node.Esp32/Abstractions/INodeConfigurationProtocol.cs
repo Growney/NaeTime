@@ -11,5 +11,13 @@ public interface INodeConfigurationProtocol : INodeSubProtocol
     /// </summary>
     ValueTask<bool> SetLanePassColour(byte lane, byte red, byte green, byte blue, ushort flashDurationMs, CancellationToken token = default);
 
+    /// <summary>
+    /// Sets the attenuation of every lane's RSSI ADC: 0 = 0dB, 1 = 2.5dB, 2 = 6dB, 3 = 11dB.
+    /// Higher attenuation widens the ADC input range so a strong RSSI signal doesn't saturate.
+    /// </summary>
+    ValueTask<bool> SetAdcAttenuation(byte attenuation, CancellationToken token = default);
+
     ValueTask<IEnumerable<NaeTimeNodeLaneConfiguration>> GetLaneConfiguration(IEnumerable<byte> laneIds);
+    /// <returns>The node-wide configuration, or null if the node did not respond.</returns>
+    ValueTask<NaeTimeNodeConfiguration?> GetNodeConfiguration(CancellationToken token = default);
 }

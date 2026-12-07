@@ -1,0 +1,79 @@
+.nt-histogram-plot {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    padding-top: 18px;
+}
+
+.nt-histogram-max {
+    position: absolute;
+    top: 0;
+    left: 0;
+    font-size: 0.72rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.nt-histogram-col {
+    position: relative;
+    flex: 1;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+    .nt-histogram-col:hover {
+        background: var(--mud-palette-action-default-hover);
+        border-radius: 4px 4px 0 0;
+    }
+
+.nt-histogram-bar {
+    width: 100%;
+    max-width: 36px;
+    min-height: 3px;
+    border-radius: 4px 4px 0 0;
+}
+
+.nt-histogram-tip {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--mud-palette-background-gray, #27272f);
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    color: var(--mud-palette-text-primary);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+    z-index: 5;
+    pointer-events: none;
+    text-align: center;
+}
+
+.nt-histogram-col:hover .nt-histogram-tip {
+    display: block;
+}
+
+.nt-histogram-axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.nt-chart-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 80px;
+    color: var(--mud-palette-text-secondary);
+    border: 1px dashed var(--mud-palette-lines-default);
+    border-radius: 8px;
+}

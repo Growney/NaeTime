@@ -1,0 +1,44 @@
+/* purple = fastest of anyone, green = the pilot's best, orange = slower than the pilot's best */
+.nt-split-bar {
+    --timing-session-best: #b54bff;
+    --timing-personal-best: #00c853;
+    --timing-slower: #ff9100;
+    --timing-none: var(--mud-palette-lines-default);
+    display: flex;
+    gap: 3px;
+    min-width: 0;
+}
+
+.nt-split-segment {
+    flex: 1 1 0;
+    min-width: 3.6em;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.nt-split-bar.is-compact .nt-split-segment {
+    min-width: 0.75em;
+}
+
+.nt-split-segment-bar {
+    width: 100%;
+    height: 4px;
+    border-radius: 2px;
+    background-color: var(--timing-none);
+}
+
+.nt-split-segment-time {
+    font-size: 0.75rem;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--mud-palette-text-secondary);
+}
+
+.nt-split-segment.timing-session-best .nt-split-segment-bar { background-color: var(--timing-session-best); }
+.nt-split-segment.timing-personal-best .nt-split-segment-bar { background-color: var(--timing-personal-best); }
+.nt-split-segment.timing-slower .nt-split-segment-bar { background-color: var(--timing-slower); }
+.nt-split-segment.timing-session-best .nt-split-segment-time { color: var(--timing-session-best); }
+.nt-split-segment.timing-personal-best .nt-split-segment-time { color: var(--timing-personal-best); }
+.nt-split-segment.timing-slower .nt-split-segment-time { color: var(--timing-slower); }

@@ -6,6 +6,7 @@ import commands as commands
 import config
 from devices.rssi import ADCReader
 from devices.rssi import PeakDetector
+from devices.rssi import DEFAULT_ADC_ATTENUATION, is_valid_attenuation
 from devices.rx5808 import Rx5808RegisterCommunication
 from node import LaneConfiguration
 import machine
@@ -208,6 +209,20 @@ async def command_loop(comms_obj):
                     comms_obj.send_ack_for_command(command)
                 else:
                     comms_obj.send_error_for_command(command)
+            elif isinstance(command, commands.ConfigureAdcAttenuation):
+                print("Configure ADC Attenuation: "+str(command.attenuation))
+                if is_valid_attenuation(command.attenuation):
+                    for rssi_module in rssi_modules:
+                        rssi_module.set_attenuation(command.attenuation)
+                    config.save_node_config(command.attenuation)
+                    print("ADC Attenuation Set")
+                    comms_obj.send_ack_for_command(command)
+                else:
+                    comms_obj.send_error_for_command(command)
+            elif isinstance(command, commands.RequestNodeConfiguration):
+                print("Node Configuration Request Received")
+                comms_obj.send_response_for_command(
+                    commands.NodeConfigurationResponse(rssi_modules[0].attenuation))
             elif isinstance(command, commands.RequestLaneConfigurations):
                 print("Lane Configuration Request Received")
                 lane_mask = command.lanes[0] if command.lanes else 0xFF
@@ -557,15 +572,21 @@ if saved_lanes is not None:
 else:
     print("No saved lane config, using defaults")
 
+adc_attenuation = DEFAULT_ADC_ATTENUATION
+saved_node = config.load_node_config()
+if saved_node is not None and is_valid_attenuation(saved_node.get('adc_attenuation', -1)):
+    adc_attenuation = saved_node['adc_attenuation']
+print("ADC attenuation:", adc_attenuation)
+
 rssi_modules = [
-    ADCReader(19, polling_delay_ms,filter_cutoff_frequency),
-    ADCReader(18, polling_delay_ms,filter_cutoff_frequency),
-    ADCReader(17, polling_delay_ms,filter_cutoff_frequency),
-    ADCReader(16, polling_delay_ms,filter_cutoff_frequency),
-    ADCReader(20, polling_delay_ms,filter_cutoff_frequency),
-    ADCReader(21, polling_delay_ms,filter_cutoff_frequency),
-    ADCReader(22, polling_delay_ms,filter_cutoff_frequency),
-    ADCReader(23, polling_delay_ms,filter_cutoff_frequency),
+    ADCReader(19, polling_delay_ms,filter_cutoff_frequency, adc_attenuation),
+    ADCReader(18, polling_delay_ms,filter_cutoff_frequency, adc_attenuation),
+    ADCReader(17, polling_delay_ms,filter_cutoff_frequency, adc_attenuation),
+    ADCReader(16, polling_delay_ms,filter_cutoff_frequency, adc_attenuation),
+    ADCReader(20, polling_delay_ms,filter_cutoff_frequency, adc_attenuation),
+    ADCReader(21, polling_delay_ms,filter_cutoff_frequency, adc_attenuation),
+    ADCReader(22, polling_delay_ms,filter_cutoff_frequency, adc_attenuation),
+    ADCReader(23, polling_delay_ms,filter_cutoff_frequency, adc_attenuation),
 ]
 rx_modules = [
     Rx5808RegisterCommunication(RECEIVER_SCLK_PIN,RECEIVER_MOSI_PIN,14),

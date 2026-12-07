@@ -1,0 +1,30 @@
+::deep .active-session-button {
+    text-transform: none;
+    max-width: 280px;
+}
+
+.active-session-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.active-session-dot {
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background-color: var(--mud-palette-success);
+    animation: active-session-pulse 2s ease-in-out infinite;
+}
+
+@keyframes active-session-pulse {
+    0%, 100% {
+        box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.7);
+    }
+
+    50% {
+        box-shadow: 0 0 0 5px rgba(76, 175, 80, 0);
+    }
+}

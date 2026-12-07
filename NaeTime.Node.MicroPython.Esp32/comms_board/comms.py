@@ -15,6 +15,11 @@ LANE_PASS_EVENT = 0x08
 # payload: lane(1B) red(1B) green(1B) blue(1B) flash_duration_ms(2B uint16 LE)
 # ACK/ERROR echo the payload back. Duration 0 or colour 0,0,0 disables the flash.
 CONFIGURE_LANE_PASS_COLOUR = 0x09
+# payload: attenuation(1B), an index into rssi.ADC_ATTENUATIONS (0 = 0dB, 1 = 2.5dB, 2 = 6dB, 3 = 11dB).
+# Applies to every lane's RSSI ADC. ACK/ERROR echo the attenuation back.
+CONFIGURE_ADC_ATTENUATION = 0x0A
+# payload: none. RESPONSE payload: attenuation(1B)
+REQUEST_NODE_CONFIGURATION = 0x0B
 
 RESPONSE = 0xFC
 STATUS = 0xFD
@@ -261,6 +266,13 @@ class NodeCommunication:
                 print("Building CONFIGURE_LANE_PASS_COLOUR Command")
                 lane, red, green, blue, flash_duration_ms = struct.unpack("<BBBBH", payload)
                 return commands.ConfigureLanePassColour(lane, red, green, blue, flash_duration_ms)
+            elif command_id == CONFIGURE_ADC_ATTENUATION:
+                print("Building CONFIGURE_ADC_ATTENUATION Command")
+                attenuation, = struct.unpack("<B", payload)
+                return commands.ConfigureAdcAttenuation(attenuation)
+            elif command_id == REQUEST_NODE_CONFIGURATION:
+                print("Building REQUEST_NODE_CONFIGURATION Command")
+                return commands.RequestNodeConfiguration()
             elif command_id == REQUEST_LANE_CONFIGURATIONS:
                 print("Building REQUEST_LANE_CONFIGURATIONS Command")
                 lanes = struct.unpack("<B",payload)
@@ -311,6 +323,12 @@ class NodeCommunication:
             print("Sending lane pass colour response:", response)
             data = struct.pack("<BBBBBH", CONFIGURE_LANE_PASS_COLOUR, command.lane,
                                command.red, command.green, command.blue, command.flash_duration_ms)
+        elif(isinstance(command, commands.ConfigureAdcAttenuation)):
+            print("Sending adc attenuation response:", response)
+            data = struct.pack("<BB", CONFIGURE_ADC_ATTENUATION, command.attenuation)
+        elif(isinstance(command, commands.NodeConfigurationResponse)):
+            print("Sending node configuration response:", response)
+            data = struct.pack("<BB", REQUEST_NODE_CONFIGURATION, command.attenuation)
         elif(isinstance(command, commands.LaneConfigurationsResponse)):
             print("Send lane configuration response:", response)
             data = struct.pack("<BB", REQUEST_LANE_CONFIGURATIONS, command.enabled_lanes)

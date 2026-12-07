@@ -42,3 +42,9 @@ public record NaeTimeNodeLanePassColourRequested(Guid TimerId, byte Lane, uint C
 public record NaeTimeNodeLanePassColourConfigured(Guid TimerId, byte Lane, uint Colour);
 public record NaeTimeNodeLanePassColourMismatch(Guid TimerId, byte Lane, uint DesiredColour, uint ActualColour);
 public record NaeTimeNodeLanePassColourConfigurationFailed(Guid TimerId, byte Lane, uint Colour, string Reason);
+
+// ADC attenuation applies to every lane's RSSI ADC: 0 = 0dB, 1 = 2.5dB, 2 = 6dB, 3 = 11dB
+public record NaeTimeNodeAdcAttenuationRequested(Guid TimerId, byte Attenuation);
+public record NaeTimeNodeAdcAttenuationConfigured(Guid TimerId, byte Attenuation);
+public record NaeTimeNodeAdcAttenuationMismatch(Guid TimerId, byte DesiredAttenuation, byte ActualAttenuation);
+public record NaeTimeNodeAdcAttenuationConfigurationFailed(Guid TimerId, byte Attenuation, string Reason);

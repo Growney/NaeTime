@@ -11,6 +11,13 @@
                     <MudTextField T=string Value="_naeTimeNode.Name" ValueChanged=NameChanged Label="Name" Required="true"></MudTextField>
                     <MudTextField T=string Value="_naeTimeNode.IPAddress" ValueChanged=IPAddressChanged Label="IP Address" Required="true"></MudTextField>
                     <MudNumericField T=ushort Value="_naeTimeNode.Port" ValueChanged=PortChanged Label="Port" Required="true" Min="1" Max="65535"></MudNumericField>
+                    <MudSelect T="byte?" Value="_naeTimeNode.AdcAttenuation" ValueChanged="AdcAttenuationChanged" Label="RSSI ADC Attenuation"
+                               HelperText="@AdcAttenuationHelperText" Placeholder="Not set">
+                        @foreach ((byte value, string label) in _adcAttenuations)
+                        {
+                            <MudSelectItem T="byte?" Value="value">@label</MudSelectItem>
+                        }
+                    </MudSelect>
                 </MudForm>
             </MudPaper>
         </MudItem>
@@ -32,6 +39,27 @@
     private NaeTime.Client.Models.EthernetNaeTimeNode? _naeTimeNode;
 
     private bool _isValid;
+
+    // Higher attenuation widens the ADC input range so a strong RSSI signal doesn't saturate, at the cost of resolution
+    private static readonly (byte Value, string Label)[] _adcAttenuations =
+    [
+        (0, "0 dB (~0-0.95 V)"),
+        (1, "2.5 dB (~0-1.25 V)"),
+        (2, "6 dB (~0-1.75 V)"),
+        (3, "11 dB (~0-3 V)"),
+    ];
+
+    private string AdcAttenuationHelperText
+    {
+        get
+        {
+            byte? confirmed = _naeTimeNode?.ConfirmedAdcAttenuation;
+            string device = confirmed.HasValue
+                ? _adcAttenuations.FirstOrDefault(x => x.Value == confirmed.Value).Label ?? confirmed.Value.ToString()
+                : "unknown";
+            return $"Node reports: {device}. Re-check lane thresholds after changing.";
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -69,6 +97,17 @@
         await NaeTimeNodeCommandHandler.ReconfigureNetworkDevice(_naeTimeNode.Id, address, _naeTimeNode.Port);
         _naeTimeNode.IPAddress = ipAddress;
     }
+    private async Task AdcAttenuationChanged(byte? attenuation)
+    {
+        if (_naeTimeNode == null || !attenuation.HasValue)
+        {
+            return;
+        }
+
+        await NaeTimeNodeCommandHandler.RequestAdcAttenuation(_naeTimeNode.Id, attenuation.Value);
+        _naeTimeNode.AdcAttenuation = attenuation;
+    }
+
     private async Task PortChanged(ushort port)
     {
         if (_naeTimeNode == null)

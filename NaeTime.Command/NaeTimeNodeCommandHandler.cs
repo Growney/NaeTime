@@ -149,6 +149,32 @@ public class NaeTimeNodeCommandHandler(IAggregateRepository repository) : INaeTi
         await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
     });
 
+    public Task RequestAdcAttenuation(Guid id, byte attenuation) => ConcurrencyException.Retry(async () =>
+    {
+        if (attenuation > 3)
+        {
+            throw new ArgumentOutOfRangeException(nameof(attenuation), "Attenuation must be between 0 and 3");
+        }
+
+        NaeTimeNode aggregate = await _repository.Get<NaeTimeNode, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        aggregate.RequestAdcAttenuation(attenuation);
+        await _repository.Save<NaeTimeNode, Guid>(aggregate).ConfigureAwait(false);
+    });
+
+    public Task ConfirmAdcAttenuation(Guid id, byte attenuation) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNode aggregate = await _repository.Get<NaeTimeNode, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        aggregate.ConfirmAdcAttenuation(attenuation);
+        await _repository.Save<NaeTimeNode, Guid>(aggregate).ConfigureAwait(false);
+    });
+
+    public Task FailAdcAttenuationConfiguration(Guid id, byte attenuation, string reason) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNode aggregate = await _repository.Get<NaeTimeNode, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        aggregate.FailAdcAttenuationConfiguration(attenuation, reason);
+        await _repository.Save<NaeTimeNode, Guid>(aggregate).ConfigureAwait(false);
+    });
+
     public Task MarkAsConnected(Guid id) => ConcurrencyException.Retry(async () =>
     {
         NaeTimeNode aggregate = await _repository.Get<NaeTimeNode, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));

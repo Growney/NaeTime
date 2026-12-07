@@ -10,3 +10,5 @@ fi
 
 cd "$(dirname "$0")/comms_board"
 mpremote connect "$1" cp *.py : + cp -r devices : + reset
+
+

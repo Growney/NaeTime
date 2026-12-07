@@ -38,5 +38,12 @@ internal class NaeTimeNodeLaneConfigurationResyncBackgroundService(ILogger<NaeTi
             await commandHandler.ConfirmLaneSetup(timerId, laneConfiguration.Lane, laneConfiguration.IsEnabled, laneConfiguration.BandId, laneConfiguration.FrequencyInMhz, laneConfiguration.EntryThreshold, laneConfiguration.ExitThreshold);
             await commandHandler.ConfirmLanePassColour(timerId, laneConfiguration.Lane, laneConfiguration.PassColour);
         }
+
+        // Read after the lanes so firmware that predates node configuration (and never replies) doesn't hold up the lane resync
+        NaeTimeNodeConfiguration? nodeConfiguration = await connection.GetNodeConfiguration();
+        if (nodeConfiguration != null)
+        {
+            await commandHandler.ConfirmAdcAttenuation(timerId, nodeConfiguration.AdcAttenuation);
+        }
     }
 }

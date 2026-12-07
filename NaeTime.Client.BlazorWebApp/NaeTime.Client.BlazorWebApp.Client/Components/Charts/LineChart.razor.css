@@ -1,0 +1,170 @@
+.nt-line-chart {
+    width: 100%;
+}
+
+.nt-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-bottom: 8px;
+}
+
+.nt-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: none;
+    border: 0;
+    padding: 2px 4px;
+    border-radius: 4px;
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+    .nt-legend-item:hover {
+        background: var(--mud-palette-action-default-hover);
+    }
+
+    .nt-legend-item.is-hidden {
+        color: var(--mud-palette-text-disabled);
+        text-decoration: line-through;
+    }
+
+        .nt-legend-item.is-hidden .nt-legend-swatch {
+            opacity: 0.3;
+        }
+
+.nt-legend-swatch {
+    display: inline-block;
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--swatch);
+    margin-right: 6px;
+    vertical-align: middle;
+}
+
+    .nt-legend-swatch.is-dashed {
+        background: repeating-linear-gradient(90deg, var(--swatch) 0 4px, transparent 4px 7px);
+    }
+
+.nt-chart-plot {
+    position: relative;
+}
+
+    .nt-chart-plot svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        overflow: visible;
+    }
+
+.nt-chart-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--mud-palette-text-secondary);
+    border: 1px dashed var(--mud-palette-lines-default);
+    border-radius: 8px;
+    max-height: 200px;
+}
+
+.nt-grid {
+    stroke: var(--mud-palette-lines-default);
+    stroke-width: 1;
+    opacity: 0.5;
+}
+
+.nt-axis {
+    stroke: var(--mud-palette-lines-default);
+    stroke-width: 1;
+}
+
+.nt-axis-text {
+    fill: var(--mud-palette-text-secondary);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.nt-axis-title {
+    fill: var(--mud-palette-text-secondary);
+    font-size: 12px;
+}
+
+.nt-reference {
+    stroke: var(--mud-palette-text-secondary);
+    stroke-width: 1;
+    stroke-dasharray: 6 4;
+    opacity: 0.8;
+}
+
+.nt-reference-text {
+    fill: var(--mud-palette-text-secondary);
+    font-size: 12px;
+}
+
+.nt-crosshair {
+    stroke: var(--mud-palette-text-secondary);
+    stroke-width: 1;
+    opacity: 0.5;
+}
+
+.nt-series {
+    transition: opacity 120ms ease;
+}
+
+    .nt-series.is-dim {
+        opacity: 0.25;
+    }
+
+.nt-line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+    .nt-line.is-dashed {
+        stroke-dasharray: 6 5;
+    }
+
+.nt-point {
+    stroke: var(--mud-palette-surface);
+    stroke-width: 2;
+}
+
+.nt-point-hover {
+    pointer-events: none;
+}
+
+.nt-hit {
+    fill: transparent;
+    cursor: crosshair;
+}
+
+.nt-tooltip {
+    position: absolute;
+    transform: translate(14px, -50%);
+    pointer-events: none;
+    background: var(--mud-palette-background-gray, #27272f);
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    line-height: 1.4;
+    white-space: nowrap;
+    color: var(--mud-palette-text-primary);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+    z-index: 5;
+}
+
+    .nt-tooltip.is-left {
+        transform: translate(calc(-100% - 14px), -50%);
+    }
+
+.nt-tooltip-title {
+    font-weight: 600;
+    margin-bottom: 2px;
+}

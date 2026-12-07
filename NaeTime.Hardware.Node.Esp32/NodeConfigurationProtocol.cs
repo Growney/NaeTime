@@ -90,6 +90,44 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
         return SendWait<bool>(RecordType.CONFIGURE_LANE_PASS_COLOUR, lane, finalisedData, token, _commandLaneAckWaiting);
     }
 
+    public ValueTask<bool> SetAdcAttenuation(byte attenuation, CancellationToken token = default)
+    {
+        using MemoryStream memoryStream = new();
+        using BinaryWriter writer = new(memoryStream);
+
+        writer.Write(NodeProtocol.START_OF_RECORD);
+
+        writer.WriteRecordType(RecordType.CONFIGURE_ADC_ATTENUATION);
+        writer.Write(attenuation);
+
+        writer.Write(NodeProtocol.END_OF_RECORD);
+        byte[] finalisedData = memoryStream.FinalisePacketData();
+
+        return SendWait(RecordType.CONFIGURE_ADC_ATTENUATION, finalisedData, token, false, _commandAckWaiting);
+    }
+
+    public async ValueTask<NaeTimeNodeConfiguration?> GetNodeConfiguration(CancellationToken token = default)
+    {
+        using MemoryStream memoryStream = new();
+        using BinaryWriter writer = new(memoryStream);
+
+        writer.Write(NodeProtocol.START_OF_RECORD);
+        writer.WriteRecordType(RecordType.REQUEST_NODE_CONFIGURATION);
+        writer.Write(NodeProtocol.END_OF_RECORD);
+        byte[] finalisedData = memoryStream.FinalisePacketData();
+
+        byte[] responseData = await SendWait(RecordType.REQUEST_NODE_CONFIGURATION, finalisedData, token, Array.Empty<byte>(), _commandDataWaiting).ConfigureAwait(false);
+
+        if (responseData.Length == 0)
+        {
+            // No response from the node, or firmware that predates node configuration
+            return null;
+        }
+
+        ReadOnlySpanReader<byte> responseReader = new(responseData);
+        return new NaeTimeNodeConfiguration(responseReader.ReadByte());
+    }
+
     public async ValueTask<IEnumerable<NaeTimeNodeLaneConfiguration>> GetLaneConfiguration(IEnumerable<byte> laneIds)
     {
         using MemoryStream memoryStream = new();

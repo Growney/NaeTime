@@ -50,3 +50,174 @@
 .pilot-timeline-time {
     font-variant-numeric: tabular-nums;
 }
+
+/* Formula 1 style timing colours: purple = fastest of anyone, green = pilot's best, orange = slower than pilot's best */
+.pilot-timeline {
+    --timing-session-best: #b54bff;
+    --timing-personal-best: #00c853;
+    --timing-slower: #ff9100;
+    --timing-none: var(--mud-palette-lines-default);
+    position: relative;
+    padding-top: 4px;
+}
+
+    /* The timeline's vertical line */
+    .pilot-timeline::before {
+        content: '';
+        position: absolute;
+        left: 4px;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background-color: var(--mud-palette-lines-default);
+    }
+
+.tl-item {
+    position: relative;
+    padding: 3px 4px 3px 18px;
+    border-radius: 4px;
+}
+
+    .tl-item:hover {
+        background-color: var(--mud-palette-action-default-hover);
+    }
+
+.tl-dot {
+    position: absolute;
+    left: 0;
+    top: 8px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background-color: var(--mud-palette-text-disabled);
+    box-shadow: 0 0 0 2px var(--mud-palette-surface);
+}
+
+.tl-event .tl-dot {
+    left: 1px;
+    top: 7px;
+    width: 8px;
+    height: 8px;
+}
+
+.tl-dot-open {
+    background-color: var(--mud-palette-surface) !important;
+    border: 2px solid var(--mud-palette-text-secondary);
+}
+
+.tl-dot.timing-session-best { background-color: var(--timing-session-best); }
+.tl-dot.timing-personal-best { background-color: var(--timing-personal-best); }
+.tl-dot.timing-slower { background-color: var(--timing-slower); }
+.tl-dot-info { background-color: var(--mud-palette-info); }
+.tl-dot-warning { background-color: var(--mud-palette-warning); }
+.tl-dot-error { background-color: var(--mud-palette-error); }
+
+.tl-header {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-height: 20px;
+}
+
+.tl-event-text {
+    font-size: 0.8rem;
+    line-height: 20px;
+    color: var(--mud-palette-text-secondary);
+}
+
+/* Actions float over the right of the row on hover so they don't add height */
+.tl-actions {
+    position: absolute;
+    right: 2px;
+    top: 0;
+    display: flex;
+    align-items: center;
+    background-color: var(--mud-palette-surface);
+    border-radius: 4px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.hidden-hover-parent:hover .tl-actions {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.tl-actions ::deep .mud-icon-button {
+    padding: 2px;
+}
+
+.lap-label {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mud-palette-text-secondary);
+    min-width: 3.2em;
+}
+
+.lap-time {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+}
+
+
+.split-bar {
+    display: flex;
+    gap: 2px;
+    margin-top: 1px;
+}
+
+.pilot-timeline ::deep .split-segment-menu {
+    flex: 1 1 0;
+    min-width: 0;
+    display: block;
+}
+
+    .pilot-timeline ::deep .split-segment-menu > * {
+        width: 100%;
+    }
+
+.split-segment {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: default;
+}
+
+.pilot-timeline ::deep .mud-menu .split-segment {
+    cursor: pointer;
+}
+
+.split-segment-bar {
+    width: 100%;
+    height: 3px;
+    border-radius: 2px;
+    background-color: var(--timing-none);
+}
+
+.split-segment-time {
+    font-size: 0.66rem;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    color: var(--mud-palette-text-secondary);
+    white-space: nowrap;
+}
+
+.split-segment.timing-session-best .split-segment-bar { background-color: var(--timing-session-best); }
+.split-segment.timing-personal-best .split-segment-bar { background-color: var(--timing-personal-best); }
+.split-segment.timing-slower .split-segment-bar { background-color: var(--timing-slower); }
+
+/* Split times stay hidden (just the coloured bars) until the lap is hovered */
+.split-segment-time {
+    display: none;
+}
+
+.tl-item:hover .split-segment-time {
+    display: block;
+}
+
+.split-segment.timing-session-best .split-segment-time { color: var(--timing-session-best); }
+.split-segment.timing-personal-best .split-segment-time { color: var(--timing-personal-best); }
+.split-segment.timing-slower .split-segment-time { color: var(--timing-slower); }

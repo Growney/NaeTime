@@ -1,0 +1,565 @@
+@page "/open-practice/{id:guid}/pilot/{pilotId:guid}"
+@implements IDisposable
+@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
+@using NaeTime.Hardware.Frequency
+
+@if (_session == null || _stats == null || _colours == null)
+{
+    <div class="pilot-page">
+        <MudProgressCircular Indeterminate="true" />
+    </div>
+}
+else
+{
+    PilotSessionStatistics p = _stats.Pilots.TryGetValue(PilotId, out var found) ? found : PilotSessionStatistics.Calculate(PilotId, _timingInformation!);
+    string colour = _colours[PilotId];
+    int? bestRank = _stats.GetRank(PilotId, 1);
+    int bestEntrants = _stats.GetRecordEntrantCount(1);
+    int? lapRank = _stats.GetLapCountRank(PilotId);
+    int? consistencyRank = _stats.GetConsistencyRank(PilotId);
+    Query.Abstractions.Models.OpenPracticeLapRecord? sessionBest = _stats.GetSessionRecord(1);
+
+    <div class="pilot-page">
+        <div class="pilot-header">
+            <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="@($"/open-practice/{Id}/results")" title="Back to session results" />
+            <div class="pilot-avatar" style="--pilot:@colour">@Initial(PilotName(PilotId))</div>
+            <div class="pilot-title">
+                <MudText Typo="Typo.h4">@PilotName(PilotId)</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    @(PilotNames.FullName(_pilots, PilotId) is string full ? $"{full} · " : null)@_session.Name
+                </MudText>
+                <div class="pilot-chips">
+                    @if (GetPilotFrequencyDisplay(PilotId) is { Length: > 0 } frequency)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info">@frequency</MudChip>
+                    }
+                    @if (bestRank.HasValue)
+                    {
+                        <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.EmojiEvents" Color="@RankColour(bestRank.Value)">@LapTimeFormat.Ordinal(bestRank.Value) fastest lap</MudChip>
+                    }
+                    @if (lapRank.HasValue)
+                    {
+                        <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.Loop" Color="@RankColour(lapRank.Value)">@LapTimeFormat.Ordinal(lapRank.Value) most laps</MudChip>
+                    }
+                    @if (consistencyRank.HasValue)
+                    {
+                        <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.GpsFixed" Color="@RankColour(consistencyRank.Value)">@LapTimeFormat.Ordinal(consistencyRank.Value) most consistent</MudChip>
+                    }
+                </div>
+            </div>
+            <div class="pilot-switch">
+                <MudSelect T="Guid" Value="PilotId" ValueChanged="SwitchPilot" Label="Pilot" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (Guid other in _stats.PilotOrder)
+                    {
+                        <MudSelectItem Value="other">@PilotName(other)</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+        </div>
+
+        @if (!p.HasLaps)
+        {
+            <MudAlert Severity="Severity.Info">
+                @PilotName(PilotId) hasn't completed a lap in this session yet. This page will update as soon as they do.
+            </MudAlert>
+        }
+        else
+        {
+            TimeSpan? two = p.GetConsecutiveRecord(2);
+            TimeSpan? three = p.GetConsecutiveRecord(3);
+
+            <div class="tile-grid">
+                <StatTile Label="Best lap" Value="@LapTimeFormat.Format(p.Best)" Icon="@Icons.Material.Filled.Bolt" Emphasis="true"
+                          Sub="@BestLapSub(p, bestRank, bestEntrants, sessionBest)" />
+                <StatTile Label="Average lap" Value="@LapTimeFormat.Format(p.Average)" Icon="@Icons.Material.Filled.Functions"
+                          Sub="@($"+{(p.Average!.Value - p.Best!.Value).TotalSeconds:0.000} off best")" />
+                <StatTile Label="Median lap" Value="@LapTimeFormat.Format(p.Median)" Icon="@Icons.Material.Filled.Straighten"
+                          Sub="Half your laps are quicker than this" />
+                <StatTile Label="Laps" Value="@p.LapCount.ToString()" Icon="@Icons.Material.Filled.Loop"
+                          Sub="@($"{p.Runs.Count} {(p.Runs.Count == 1 ? "run" : "runs")} · longest {p.LongestRun} laps")" />
+                <StatTile Label="Time on track" Value="@LapTimeFormat.FormatDuration(p.TotalFlightTime)" Icon="@Icons.Material.Filled.Timer"
+                          Sub="@SessionWindow(p)" />
+                <StatTile Label="Consistency" Value="@(p.Consistency.HasValue ? $"{p.Consistency:0.0}%" : "–")" Icon="@Icons.Material.Filled.GpsFixed"
+                          Sub="@(p.StandardDeviation.HasValue ? $"±{p.StandardDeviation.Value.TotalSeconds:0.000}s std dev" : "Needs 2+ laps")"
+                          Tooltip="100% minus the standard deviation as a percentage of your average lap" />
+                <StatTile Label="Best 2 consecutive" Value="@LapTimeFormat.Format(two)" Icon="@Icons.Material.Filled.LooksTwo"
+                          Sub="@RecordSub(2, two)" />
+                <StatTile Label="Best 3 consecutive" Value="@LapTimeFormat.Format(three)" Icon="@Icons.Material.Filled.Looks3"
+                          Sub="@RecordSub(3, three)" />
+                <StatTile Label="Improvement" Value="@(p.Improvement.HasValue ? $"{(p.Improvement >= 0 ? "+" : "")}{p.Improvement:0.0}%" : "–")"
+                          Icon="@(p.Improvement >= 0 ? Icons.Material.Filled.TrendingUp : Icons.Material.Filled.TrendingDown)"
+                          Sub="@(p.Improvement.HasValue ? (p.Improvement >= 0 ? "Faster in the second half" : "Slower in the second half") : "Needs 4+ laps")"
+                          Tooltip="Average of the second half of your laps compared with the first half" />
+                <StatTile Label="Recent form" Value="@LapTimeFormat.Format(p.RecentAverage)" Icon="@Icons.Material.Filled.LocalFireDepartment"
+                          Sub="@RecentSub(p)" Tooltip="@($"Average of your last {p.RecentLapCount} laps")" />
+                <StatTile Label="Near-best laps" Value="@($"{p.NearBestPercentage:0}%")" Icon="@Icons.Material.Filled.Verified"
+                          Sub="@($"{p.NearBestLapCount} laps within {PilotSessionStatistics.NearBestThreshold * 100:0}% of best")" />
+                <StatTile Label="Trend" Value="@(p.TrendMillisecondsPerLap.HasValue ? $"{(p.TrendMillisecondsPerLap > 0 ? "+" : "")}{p.TrendMillisecondsPerLap / 1000:0.000}s" : "–")"
+                          Icon="@Icons.Material.Filled.ShowChart"
+                          Sub="@(p.TrendMillisecondsPerLap.HasValue ? (p.TrendMillisecondsPerLap <= 0 ? "per lap · getting quicker" : "per lap · getting slower") : "Needs 3+ laps")"
+                          Tooltip="Slope of the best-fit line through every lap time" />
+                <StatTile Label="Personal bests" Value="@p.PersonalBestCount.ToString()" Icon="@Icons.Material.Filled.MilitaryTech"
+                          Sub="Times you beat your own best" />
+                <StatTile Label="Worst lap" Value="@LapTimeFormat.Format(p.Worst)" Icon="@Icons.Material.Filled.Warning"
+                          Sub="@($"{(p.Worst!.Value - p.Best!.Value).TotalSeconds:0.000}s spread best → worst")" />
+                <StatTile Label="Detections" Value="@p.DetectionCount.ToString()" Icon="@Icons.Material.Filled.Sensors"
+                          Sub="@($"{p.DiscardedDetections} too quick · {p.InvalidatedLaps} laps too slow")"
+                          Tooltip="Gate detections. Too quick = discarded under the minimum lap time. Too slow = lap invalidated over the maximum lap time." />
+                @if (p.TheoreticalBest.HasValue)
+                {
+                    <StatTile Label="Theoretical best" Value="@LapTimeFormat.Format(p.TheoreticalBest)" Icon="@Icons.Material.Filled.AutoAwesome"
+                              Sub="@($"{LapTimeFormat.FormatDelta(p.Best!.Value - p.TheoreticalBest.Value)} left on the table")"
+                              Tooltip="Your best time through every split added together. Split times are estimated from the software clock." />
+                }
+            </div>
+
+            @if (p.HasSplits)
+            {
+                <MudPaper Class="section" Elevation="0" Outlined="true">
+                    <MudText Typo="Typo.h6" Class="section-title">Splits</MudText>
+                    <MudText Typo="Typo.caption" Class="section-caption">
+                        Time between consecutive detectors, estimated from the software clock.
+                        <span class="timing-key timing-key-session">Purple</span> fastest of anyone,
+                        <span class="timing-key timing-key-personal">green</span> your best,
+                        <span class="timing-key timing-key-slower">orange</span> slower than your best.
+                    </MudText>
+
+                    <div class="split-summary">
+                        @if (p.BestLap != null)
+                        {
+                            <div class="split-summary-row">
+                                <div class="split-summary-label">
+                                    <span>Best lap</span>
+                                    <span class="lap-time">@LapTimeFormat.Format(p.Best)</span>
+                                </div>
+                                <SplitBar Segments="_stats.GetLapSegments(PilotId, p.BestLap)" AriaLabel="Best lap splits" />
+                            </div>
+                        }
+                        <div class="split-summary-row">
+                            <div class="split-summary-label">
+                                <span>Best splits</span>
+                                <span class="lap-time">@LapTimeFormat.Format(p.TheoreticalBest)</span>
+                            </div>
+                            <SplitBar Segments="_stats.GetBestSplitSegments(PilotId)" AriaLabel="Best splits" />
+                        </div>
+                    </div>
+
+                    <div class="table-scroll">
+                        <MudSimpleTable Dense="true" Hover="true" Class="stat-table">
+                            <thead>
+                                <tr>
+                                    <th>Split</th>
+                                    <th>Best</th>
+                                    <th>Rank</th>
+                                    <th>Gap to fastest</th>
+                                    <th>Average</th>
+                                    <th>Worst</th>
+                                    <th>Consistency</th>
+                                    <th>Timed</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (SplitStatistics split in p.Splits)
+                                {
+                                    int? splitRank = _stats.GetSplitRank(PilotId, split.SplitNumber);
+                                    SplitLeader? leader = _stats.SplitLeaders.FirstOrDefault(x => x.SplitNumber == split.SplitNumber);
+                                    TimeSpan splitGap = leader == null ? TimeSpan.Zero : split.Best - leader.Best;
+                                    <tr>
+                                        <td>@split.SplitNumber</td>
+                                        <td class="lap-time @(splitGap <= TimeSpan.Zero ? "timing-key-session" : "timing-key-personal")">@LapTimeFormat.Format(split.Best)</td>
+                                        <td>
+                                            @if (splitRank.HasValue)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="@RankColour(splitRank.Value)">@LapTimeFormat.Ordinal(splitRank.Value) of @(leader?.PilotCount ?? 0)</MudChip>
+                                            }
+                                        </td>
+                                        <td>@(splitGap <= TimeSpan.Zero ? "Fastest" : $"{LapTimeFormat.FormatDelta(splitGap)} · {PilotName(leader!.PilotId)}")</td>
+                                        <td>@LapTimeFormat.Format(split.Average)</td>
+                                        <td>@LapTimeFormat.Format(split.Worst)</td>
+                                        <td>@(split.Consistency.HasValue ? $"{split.Consistency:0.0}%" : "–")</td>
+                                        <td>@split.Count</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    </div>
+                </MudPaper>
+            }
+
+            <MudPaper Class="section" Elevation="0" Outlined="true">
+                <MudText Typo="Typo.h6" Class="section-title">Lap by lap</MudText>
+                <MudText Typo="Typo.caption" Class="section-caption">Every lap in order. Large dots are personal bests; breaks in the line are breaks between runs.</MudText>
+                <LineChart Series="_lapSeries" ReferenceLines="_lapReferenceLines" IntegerX="true" XAxisLabel="Lap" YAxisLabel="Lap time (s)"
+                           YFormat="LapTimeFormat.FormatSeconds" Height="340" AriaLabel="Lap times by lap number" />
+            </MudPaper>
+
+            <div class="chart-grid">
+                <MudPaper Class="section" Elevation="0" Outlined="true">
+                    <MudText Typo="Typo.h6" Class="section-title">Lap time distribution</MudText>
+                    <MudText Typo="Typo.caption" Class="section-caption">How often each lap time came up. A tall, narrow peak means a consistent pilot.</MudText>
+                    <Histogram Values="_lapSeconds" Colour="@colour" Format="LapTimeFormat.FormatSeconds" AxisLabel="Lap time (s)" AriaLabel="Lap time distribution" />
+                </MudPaper>
+                <MudPaper Class="section" Elevation="0" Outlined="true">
+                    <MudText Typo="Typo.h6" Class="section-title">Personal best progression</MudText>
+                    <MudText Typo="Typo.caption" Class="section-caption">Each step is a new personal best and the lap it was set on.</MudText>
+                    <LineChart Series="_pbSeries" IntegerX="true" XAxisLabel="Lap" YFormat="LapTimeFormat.FormatSeconds" Height="240"
+                               AriaLabel="Personal best progression" />
+                </MudPaper>
+                <MudPaper Class="section" Elevation="0" Outlined="true">
+                    <MudText Typo="Typo.h6" Class="section-title">Run by run</MudText>
+                    <MudText Typo="Typo.caption" Class="section-caption">Average and best lap for every run.</MudText>
+                    <LineChart Series="_runSeries" IntegerX="true" XAxisLabel="Run" YFormat="LapTimeFormat.FormatSeconds" Height="240"
+                               EmptyText="No runs yet" AriaLabel="Average and best lap per run" />
+                </MudPaper>
+                <MudPaper Class="section" Elevation="0" Outlined="true">
+                    <MudText Typo="Typo.h6" Class="section-title">Consecutive lap records</MudText>
+                    <MudText Typo="Typo.caption" Class="section-caption">Fastest N laps in a row and how that ranks in the session.</MudText>
+                    <div class="table-scroll">
+                        <MudSimpleTable Dense="true" Hover="true" Class="stat-table">
+                            <thead>
+                                <tr>
+                                    <th>Laps</th>
+                                    <th>Time</th>
+                                    <th>Per lap</th>
+                                    <th>Rank</th>
+                                    <th>Gap to record</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (KeyValuePair<uint, TimeSpan> record in p.ConsecutiveRecords.OrderBy(x => x.Key).Take(MaxRecordRows))
+                                {
+                                    int? rank = _stats.GetRank(PilotId, record.Key);
+                                    var top = _stats.GetSessionRecord(record.Key);
+                                    TimeSpan gap = top == null ? TimeSpan.Zero : record.Value - top.Record;
+                                    <tr>
+                                        <td>@record.Key</td>
+                                        <td>@LapTimeFormat.Format(record.Value)</td>
+                                        <td>@LapTimeFormat.Format(record.Value / record.Key)</td>
+                                        <td>
+                                            @if (rank.HasValue)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="@RankColour(rank.Value)">@LapTimeFormat.Ordinal(rank.Value) of @_stats.GetRecordEntrantCount(record.Key)</MudChip>
+                                            }
+                                        </td>
+                                        <td>@(gap <= TimeSpan.Zero ? "Session record" : LapTimeFormat.FormatDelta(gap))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    </div>
+                </MudPaper>
+            </div>
+
+            <MudPaper Class="section" Elevation="0" Outlined="true">
+                <MudText Typo="Typo.h6" Class="section-title">Runs</MudText>
+                <MudText Typo="Typo.caption" Class="section-caption">A run is an unbroken stretch of consecutive laps.</MudText>
+                <div class="table-scroll">
+                    <MudSimpleTable Dense="true" Hover="true" Class="stat-table">
+                        <thead>
+                            <tr>
+                                <th>Run</th>
+                                <th>Started</th>
+                                <th>Laps</th>
+                                <th>Best</th>
+                                <th>Average</th>
+                                <th>Consistency</th>
+                                <th>Time</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (RunStatistics run in p.Runs.Reverse())
+                            {
+                                bool hasSessionPb = run.Laps.Any(x => x.Duration == p.Best);
+                                <tr>
+                                    <td>@run.Number</td>
+                                    <td>@run.StartUtc.ToLocalTime().ToString("HH:mm:ss")</td>
+                                    <td>@run.Laps.Count</td>
+                                    <td>
+                                        @LapTimeFormat.Format(run.Best)
+                                        @if (hasSessionPb)
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Success">PB</MudChip>
+                                        }
+                                    </td>
+                                    <td>@LapTimeFormat.Format(run.Average)</td>
+                                    <td>@(run.Consistency.HasValue ? $"{run.Consistency:0.0}%" : "–")</td>
+                                    <td>@LapTimeFormat.FormatDuration(run.TotalTime)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </div>
+            </MudPaper>
+
+            <MudPaper Class="section" Elevation="0" Outlined="true">
+                <MudText Typo="Typo.h6" Class="section-title">Every lap</MudText>
+                <MudText Typo="Typo.caption" Class="section-caption">Newest first. The bar shows how far each lap was off your best.</MudText>
+                <div class="table-scroll laps-scroll">
+                    <MudSimpleTable Dense="true" Hover="true" FixedHeader="true" Class="stat-table">
+                        <thead>
+                            <tr>
+                                <th>Lap</th>
+                                <th>Run</th>
+                                <th>Time</th>
+                                @if (_stats.HasSplits)
+                                {
+                                    <th class="split-col">Splits</th>
+                                }
+                                <th>vs best</th>
+                                <th>vs average</th>
+                                <th class="delta-col"></th>
+                                <th>Completed</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{
+                                double worstGap = Math.Max(0.001, (p.Worst!.Value - p.Best!.Value).TotalSeconds);
+                            }
+                            @foreach (LapEntry lap in p.Laps.Reverse())
+                            {
+                                TimeSpan toBest = lap.Duration - p.Best.Value;
+                                TimeSpan toAverage = lap.Duration - p.Average!.Value;
+                                double percent = Math.Clamp(toBest.TotalSeconds / worstGap * 100, 0, 100);
+                                <tr>
+                                    <td>@lap.Number</td>
+                                    <td>@($"{lap.RunNumber}.{lap.LapInRun}")</td>
+                                    <td class="lap-time">
+                                        @LapTimeFormat.Format(lap.Duration)
+                                        @if (lap.Duration == p.Best)
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Success">Best</MudChip>
+                                        }
+                                        else if (lap.IsPersonalBest)
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">PB</MudChip>
+                                        }
+                                    </td>
+                                    @if (_stats.HasSplits)
+                                    {
+                                        <td class="split-col"><SplitBar Segments="_stats.GetLapSegments(PilotId, lap)" AriaLabel="@($"Lap {lap.Number} splits")" /></td>
+                                    }
+                                    <td>@(toBest <= TimeSpan.Zero ? "–" : LapTimeFormat.FormatDelta(toBest))</td>
+                                    <td class="@(toAverage < TimeSpan.Zero ? "is-quicker" : "is-slower")">@LapTimeFormat.FormatDelta(toAverage)</td>
+                                    <td class="delta-col">
+                                        <div class="delta-track"><div class="delta-bar" style="width:@P(percent)%; background:@colour"></div></div>
+                                    </td>
+                                    <td>@lap.EndUtc.ToLocalTime().ToString("HH:mm:ss")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </div>
+            </MudPaper>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid PilotId { get; set; }
+
+    [Inject] private NavigationManager NavigationManager { get; set; } = null!;
+    [Inject] private ITimingQueryHandler TimingQueryHandler { get; set; } = null!;
+    [Inject] private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
+    [Inject] private IEventChannel EventChannel { get; set; } = null!;
+
+    private const int MaxRecordRows = 10;
+    private const int RollingWindow = 5;
+    private const string SecondaryLine = "#b5b5b5";
+
+    private Query.Abstractions.Models.OpenPracticeSession? _session;
+    private IEnumerable<Query.Abstractions.Models.Pilot> _pilots = Enumerable.Empty<Query.Abstractions.Models.Pilot>();
+    private Query.Abstractions.Models.SessionTimingInformation? _timingInformation;
+    private SessionStatistics? _stats;
+    private PilotColours? _colours;
+
+    private IReadOnlyList<LineSeries> _lapSeries = Array.Empty<LineSeries>();
+    private IReadOnlyList<ChartReferenceLine> _lapReferenceLines = Array.Empty<ChartReferenceLine>();
+    private IReadOnlyList<LineSeries> _pbSeries = Array.Empty<LineSeries>();
+    private IReadOnlyList<LineSeries> _runSeries = Array.Empty<LineSeries>();
+    private IReadOnlyList<double> _lapSeconds = Array.Empty<double>();
+
+    private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private Guid _loadedPilot;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_session == null || _loadedPilot != PilotId)
+        {
+            await RefreshTimingData();
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ = EventChannel.On<PilotsTimingChanged>(async x => await InvokeAsync(RefreshTimingData), x => x.SessionId == Id, _cancellationTokenSource.Token);
+            _ = EventChannel.On<SessionLanePilotChanged>(async x => await InvokeAsync(RefreshTimingData), x => x.SessionId == Id, _cancellationTokenSource.Token);
+        }
+    }
+
+    private async Task RefreshTimingData()
+    {
+        _loadedPilot = PilotId;
+        _pilots = await PilotQueryHandler.GetAllPilots();
+        _session = await TimingQueryHandler.GetByIdAsync(Id);
+        if (_session != null)
+        {
+            _timingInformation = await TimingQueryHandler.GetTimingInformation(_session.Id, _session.TrackId);
+            List<Guid> order = _session.AttendingPilots.ToList();
+            if (!order.Contains(PilotId))
+            {
+                order.Add(PilotId);
+            }
+            _stats = SessionStatistics.Calculate(order, _timingInformation);
+            _colours = new PilotColours(_stats.PilotOrder, _pilots);
+            BuildCharts();
+        }
+        StateHasChanged();
+    }
+
+    private void BuildCharts()
+    {
+        if (_stats == null || _colours == null || !_stats.Pilots.TryGetValue(PilotId, out PilotSessionStatistics? p) || !p.HasLaps)
+        {
+            _lapSeries = Array.Empty<LineSeries>();
+            _pbSeries = Array.Empty<LineSeries>();
+            _runSeries = Array.Empty<LineSeries>();
+            _lapSeconds = Array.Empty<double>();
+            _lapReferenceLines = Array.Empty<ChartReferenceLine>();
+            return;
+        }
+        string colour = _colours[PilotId];
+
+        _lapSeries = new[]
+        {
+            new LineSeries("Lap time", colour,
+                p.Runs.Select(run => (IReadOnlyList<ChartPoint>)run.Laps.Select(lap => new ChartPoint(
+                    lap.Number, lap.Duration.TotalSeconds,
+                    new[]
+                    {
+                        $"Lap {lap.Number} · {LapTimeFormat.Format(lap.Duration)}",
+                        $"Run {lap.RunNumber}, lap {lap.LapInRun}",
+                        lap.Duration == p.Best ? "Best lap" : $"{LapTimeFormat.FormatDelta(lap.Duration - p.Best!.Value)} vs best",
+                    }.Concat(lap.IsPersonalBest ? new[] { "New personal best" } : Array.Empty<string>()).ToList(),
+                    lap.IsPersonalBest)).ToList()).ToList()),
+            new LineSeries($"{RollingWindow}-lap rolling average", SecondaryLine,
+                new[] { (IReadOnlyList<ChartPoint>)p.RollingAverage(RollingWindow).Select((avg, i) => new ChartPoint(
+                    i + 1, avg.TotalSeconds,
+                    new[] { $"After lap {i + 1}", $"Average of last {Math.Min(RollingWindow, i + 1)}: {LapTimeFormat.Format(avg)}" })).ToList() },
+                Dashed: true, ShowPoints: false),
+        };
+
+        _lapReferenceLines = new[]
+        {
+            new ChartReferenceLine(p.Best!.Value.TotalSeconds, $"Best {LapTimeFormat.Format(p.Best)}"),
+            new ChartReferenceLine(p.Average!.Value.TotalSeconds, $"Average {LapTimeFormat.Format(p.Average)}"),
+        };
+
+        _lapSeconds = p.Laps.Select(x => x.Duration.TotalSeconds).ToList();
+
+        List<LapEntry> pbs = p.Laps.Where(x => x.IsPersonalBest).ToList();
+        List<ChartPoint> pbPoints = new();
+        for (int i = 0; i < pbs.Count; i++)
+        {
+            LapEntry lap = pbs[i];
+            string improvement = i == 0 ? "First timed lap" : $"{LapTimeFormat.FormatDelta(lap.Duration - pbs[i - 1].Duration)} on previous best";
+            // Step shape: hold the previous best until the lap that beat it.
+            if (i > 0)
+            {
+                pbPoints.Add(new ChartPoint(lap.Number, pbs[i - 1].Duration.TotalSeconds, new[] { $"Best before lap {lap.Number}: {LapTimeFormat.Format(pbs[i - 1].Duration)}" }));
+            }
+            pbPoints.Add(new ChartPoint(lap.Number, lap.Duration.TotalSeconds,
+                new[] { $"Lap {lap.Number}: {LapTimeFormat.Format(lap.Duration)}", improvement, lap.EndUtc.ToLocalTime().ToString("HH:mm:ss") }, Emphasis: true));
+        }
+        if (p.Laps[^1].Number > pbs[^1].Number)
+        {
+            pbPoints.Add(new ChartPoint(p.Laps[^1].Number, pbs[^1].Duration.TotalSeconds, new[] { $"Still standing after lap {p.Laps[^1].Number}" }));
+        }
+        _pbSeries = new[] { new LineSeries("Personal best", colour, new[] { (IReadOnlyList<ChartPoint>)pbPoints }, ShowPoints: false) };
+
+        _runSeries = new[]
+        {
+            new LineSeries("Run average", colour, new[] { (IReadOnlyList<ChartPoint>)p.Runs.Select(r => new ChartPoint(r.Number, r.Average.TotalSeconds,
+                new[] { $"Run {r.Number} · {r.Laps.Count} laps", $"Average {LapTimeFormat.Format(r.Average)}", r.Consistency.HasValue ? $"Consistency {r.Consistency:0.0}%" : "Single lap" })).ToList() }),
+            new LineSeries("Run best", SecondaryLine, new[] { (IReadOnlyList<ChartPoint>)p.Runs.Select(r => new ChartPoint(r.Number, r.Best.TotalSeconds,
+                new[] { $"Run {r.Number}", $"Best {LapTimeFormat.Format(r.Best)}" })).ToList() }, Dashed: true),
+        };
+    }
+
+    private void SwitchPilot(Guid pilotId) => NavigationManager.NavigateTo($"/open-practice/{Id}/pilot/{pilotId}");
+
+    private string BestLapSub(PilotSessionStatistics p, int? rank, int entrants, Query.Abstractions.Models.OpenPracticeLapRecord? sessionBest)
+    {
+        if (rank == null || sessionBest == null)
+        {
+            return string.Empty;
+        }
+        if (rank == 1)
+        {
+            return $"Session record · 1st of {entrants}";
+        }
+        return $"{LapTimeFormat.Ordinal(rank.Value)} of {entrants} · {LapTimeFormat.FormatDelta(p.Best!.Value - sessionBest.Record)} to fastest";
+    }
+
+    private string RecordSub(uint laps, TimeSpan? value)
+    {
+        if (value == null)
+        {
+            return $"Needs {laps} laps in a row";
+        }
+        int? rank = _stats?.GetRank(PilotId, laps);
+        return rank.HasValue ? $"{LapTimeFormat.Ordinal(rank.Value)} in session · {LapTimeFormat.Format(value.Value / laps)}/lap" : string.Empty;
+    }
+
+    private static string RecentSub(PilotSessionStatistics p)
+    {
+        if (p.RecentAverage == null || p.Average == null)
+        {
+            return string.Empty;
+        }
+        TimeSpan delta = p.RecentAverage.Value - p.Average.Value;
+        return $"Last {p.RecentLapCount} laps · {LapTimeFormat.FormatDelta(delta)} vs your average";
+    }
+
+    private static string SessionWindow(PilotSessionStatistics p) =>
+        p.FirstLapUtc.HasValue && p.LastLapUtc.HasValue
+            ? $"{p.FirstLapUtc.Value.ToLocalTime():HH:mm} – {p.LastLapUtc.Value.ToLocalTime():HH:mm}"
+            : string.Empty;
+
+    private static Color RankColour(int rank) => rank switch
+    {
+        1 => Color.Success,
+        2 => Color.Warning,
+        3 => Color.Primary,
+        _ => Color.Default,
+    };
+
+    private string GetPilotFrequencyDisplay(Guid pilotId)
+    {
+        Query.Abstractions.Models.OpenPracticeLane? lane = _session?.Lanes.FirstOrDefault(x => x.PilotId == pilotId);
+        if (lane == null)
+        {
+            return string.Empty;
+        }
+        Band? band = Band.Bands.FirstOrDefault(x => x.Id == lane.BandId);
+        BandFrequency? frequency = band?.Frequencies.FirstOrDefault(x => x.FrequencyInMhz == lane.FrequencyInMHz);
+        if (!band.HasValue || !frequency.HasValue)
+        {
+            return lane.FrequencyInMHz.ToString();
+        }
+        return frequency.Value.Name;
+    }
+
+    private static string Initial(string name) => string.IsNullOrWhiteSpace(name) ? "?" : name.TrimStart('[')[..1].ToUpperInvariant();
+    private static string P(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    private string PilotName(Guid pilotId) => PilotNames.Get(_pilots, pilotId);
+
+    public void Dispose()
+    {
+        _cancellationTokenSource.Cancel();
+        _cancellationTokenSource.Dispose();
+    }
+}
