@@ -16,6 +16,8 @@ public interface INodeConnection
     Task Stop();
 
     Task<NaeTimeNodeConfiguration?> GetNodeConfiguration();
+    /// <returns>How the node's modules are shared between lanes, or null if not connected or the firmware doesn't report it.</returns>
+    Task<NaeTimeNodeModuleConfiguration?> GetModuleConfiguration();
     Task<IEnumerable<NaeTimeNodeLaneConfiguration>> GetAllLaneConfigurations();
     Task<IEnumerable<NaeTimeNodeLaneConfiguration>> GetLaneConfigurations(IEnumerable<byte> lanes);
     Task<IEnumerable<NaeTimeNodeLaneConfiguration>> GetLaneConfigurations(params byte[] lanes);

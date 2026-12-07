@@ -25,7 +25,7 @@ else
             <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="@($"/open-practice/{Id}/results")" title="Back to session results" />
             <div class="pilot-avatar" style="--pilot:@colour">@Initial(PilotName(PilotId))</div>
             <div class="pilot-title">
-                <MudText Typo="Typo.h4">@PilotName(PilotId)</MudText>
+                <MudText Typo="Typo.h5" Class="page-title">@PilotName(PilotId)</MudText>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
                     @(PilotNames.FullName(_pilots, PilotId) is string full ? $"{full} · " : null)@_session.Name
                 </MudText>
@@ -113,6 +113,110 @@ else
                               Tooltip="Your best time through every split added together. Split times are estimated from the software clock." />
                 }
             </div>
+
+            @if (_raceStats.Pilots.TryGetValue(PilotId, out PilotRaceStatistics? races))
+            {
+                <MudPaper Class="section" Elevation="0" Outlined="true">
+                    <MudText Typo="Typo.h6" Class="section-title">Races</MudText>
+                    <MudText Typo="Typo.caption" Class="section-caption">
+                        Impromptu races flown during the session. Wins, podiums and head to heads only count races with two or more pilots.
+                        Race laps are also included in the practice statistics on this page.
+                    </MudText>
+
+                    <div class="tile-grid">
+                        <StatTile Label="Races" Value="@races.RaceCount.ToString()" Icon="@Icons.Material.Filled.Flag"
+                                  Sub="@($"Finished {races.Finishes} · {races.LapCount} race laps")" />
+                        <StatTile Label="Wins" Value="@races.Wins.ToString()" Icon="@Icons.Material.Filled.EmojiEvents" Emphasis="@(races.Wins > 0)"
+                                  Sub="@(races.WinRate.HasValue ? $"{races.WinRate:0}% win rate" : "No contested races")" />
+                        <StatTile Label="Podiums" Value="@races.Podiums.ToString()" Icon="@Icons.Material.Filled.MilitaryTech"
+                                  Sub="@(races.AveragePosition.HasValue ? $"Average position {races.AveragePosition:0.0}" : "No contested races")" />
+                        <StatTile Label="Best whole shot" Value="@LapTimeFormat.Format(races.BestHoleshot)" Icon="@Icons.Material.Filled.RocketLaunch"
+                                  Sub="@(races.AverageHoleshot.HasValue ? $"Average {LapTimeFormat.Format(races.AverageHoleshot)}" : string.Empty)"
+                                  Tooltip="Start tone to your first pass of the gate" />
+                        <StatTile Label="Fastest race lap" Value="@LapTimeFormat.Format(races.FastestLap)" Icon="@Icons.Material.Filled.Bolt"
+                                  Sub="@(races.FastestLap.HasValue && p.Best.HasValue ? (races.FastestLap <= p.Best ? "Your best lap of the session" : $"{LapTimeFormat.FormatDelta(races.FastestLap.Value - p.Best.Value)} vs your best lap") : string.Empty)" />
+                        <StatTile Label="Race pace" Value="@LapTimeFormat.Format(races.AverageLap)" Icon="@Icons.Material.Filled.Speed"
+                                  Sub="@(races.AverageLap.HasValue && p.Average.HasValue ? $"{LapTimeFormat.FormatDelta(races.AverageLap.Value - p.Average.Value)} vs your average lap" : string.Empty)"
+                                  Tooltip="Average race lap compared with your average across every lap of the session" />
+                        @foreach (KeyValuePair<uint, TimeSpan> best in races.BestRaceTimes.OrderBy(x => x.Key))
+                        {
+                            <StatTile Label="@($"Best {best.Key} lap race")" Value="@LapTimeFormat.Format(best.Value)" Icon="@Icons.Material.Filled.SportsScore"
+                                      Sub="@($"{LapTimeFormat.Format(best.Value / best.Key)} per lap from the start")" />
+                        }
+                    </div>
+
+                    <div class="chart-grid">
+                        <div class="table-scroll">
+                            <MudText Typo="Typo.subtitle1" Class="race-subtitle">Race history</MudText>
+                            <MudSimpleTable Dense="true" Hover="true" Class="stat-table">
+                                <thead>
+                                    <tr>
+                                        <th>Race</th>
+                                        <th>Started</th>
+                                        <th>Position</th>
+                                        <th>Time</th>
+                                        <th>Gap</th>
+                                        <th>Whole shot</th>
+                                        <th>Fastest lap</th>
+                                        <th>Avg lap</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ((RaceResultSummary race, RaceResultRow result) in races.Entries.Reverse())
+                                    {
+                                        <tr>
+                                            <td>@race.Number <span class="mud-text-secondary">· @race.Race.LapCount @(race.Race.LapCount == 1 ? "lap" : "laps")</span></td>
+                                            <td>@race.Race.StartUtcTime.ToLocalTime().ToString("HH:mm:ss")</td>
+                                            <td>
+                                                @if (race.IsContested)
+                                                {
+                                                    <MudChip T="string" Size="Size.Small" Color="@(result.IsFinished ? RankColour(result.Position) : Color.Default)">@LapTimeFormat.Ordinal(result.Position) of @race.Rows.Count</MudChip>
+                                                }
+                                                else
+                                                {
+                                                    <span class="mud-text-secondary">Solo</span>
+                                                }
+                                            </td>
+                                            <td class="lap-time">@(result.IsFinished ? LapTimeFormat.Format(result.Pilot.RaceTime) : $"DNF ({result.Pilot.LapsCompleted}/{race.Race.LapCount})")</td>
+                                            <td>@RaceGap(race, result)</td>
+                                            <td class="lap-time">@LapTimeFormat.Format(result.Holeshot)</td>
+                                            <td class="lap-time">@LapTimeFormat.Format(result.FastestLap)</td>
+                                            <td class="lap-time">@LapTimeFormat.Format(result.AverageLap)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </MudSimpleTable>
+                        </div>
+                        @if (races.HeadToHeads.Count > 0)
+                        {
+                            <div class="table-scroll">
+                                <MudText Typo="Typo.subtitle1" Class="race-subtitle">Head to head</MudText>
+                                <MudSimpleTable Dense="true" Hover="true" Class="stat-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Opponent</th>
+                                            <th>Races</th>
+                                            <th>Won</th>
+                                            <th>Lost</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (HeadToHead headToHead in races.HeadToHeads)
+                                        {
+                                            <tr>
+                                                <td><a class="pilot-link" href="@($"/open-practice/{Id}/pilot/{headToHead.OpponentId}")">@PilotName(headToHead.OpponentId)</a></td>
+                                                <td>@headToHead.Races</td>
+                                                <td class="@(headToHead.Won > headToHead.Lost ? "is-quicker" : null)">@headToHead.Won</td>
+                                                <td class="@(headToHead.Lost > headToHead.Won ? "is-slower" : null)">@headToHead.Lost</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </MudSimpleTable>
+                            </div>
+                        }
+                    </div>
+                </MudPaper>
+            }
 
             @if (p.HasSplits)
             {
@@ -361,6 +465,7 @@ else
 
     [Inject] private NavigationManager NavigationManager { get; set; } = null!;
     [Inject] private ITimingQueryHandler TimingQueryHandler { get; set; } = null!;
+    [Inject] private TimingService TimingService { get; set; } = null!;
     [Inject] private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
     [Inject] private IEventChannel EventChannel { get; set; } = null!;
 
@@ -372,6 +477,7 @@ else
     private IEnumerable<Query.Abstractions.Models.Pilot> _pilots = Enumerable.Empty<Query.Abstractions.Models.Pilot>();
     private Query.Abstractions.Models.SessionTimingInformation? _timingInformation;
     private SessionStatistics? _stats;
+    private RaceStatistics _raceStats = RaceStatistics.Empty;
     private PilotColours? _colours;
 
     private IReadOnlyList<LineSeries> _lapSeries = Array.Empty<LineSeries>();
@@ -383,11 +489,21 @@ else
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private Guid _loadedPilot;
 
+    protected override void OnInitialized()
+    {
+        // Timing comes from the timing service: read what it has now, then again whenever it says the session changed.
+        TimingService.Changed += OnTimingChanged;
+    }
+
     protected override async Task OnParametersSetAsync()
     {
-        if (_session == null || _loadedPilot != PilotId)
+        if (_session == null)
         {
-            await RefreshTimingData();
+            await RefreshSessionData();
+        }
+        else if (_loadedPilot != PilotId)
+        {
+            ReadTiming();
         }
     }
 
@@ -395,29 +511,49 @@ else
     {
         if (firstRender)
         {
-            _ = EventChannel.On<PilotsTimingChanged>(async x => await InvokeAsync(RefreshTimingData), x => x.SessionId == Id, _cancellationTokenSource.Token);
-            _ = EventChannel.On<SessionLanePilotChanged>(async x => await InvokeAsync(RefreshTimingData), x => x.SessionId == Id, _cancellationTokenSource.Token);
+            // A pilot given a lane may be new to the session.
+            _ = EventChannel.On<SessionLanePilotChanged>(async x => await InvokeAsync(RefreshSessionData), x => x.SessionId == Id, _cancellationTokenSource.Token);
         }
     }
 
-    private async Task RefreshTimingData()
+    private void OnTimingChanged(TimingChange change)
     {
-        _loadedPilot = PilotId;
+        if (change.Affects(Id, TimingData.PilotTiming | TimingData.Races))
+        {
+            _ = InvokeAsync(() =>
+            {
+                ReadTiming();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async Task RefreshSessionData()
+    {
         _pilots = await PilotQueryHandler.GetAllPilots();
         _session = await TimingQueryHandler.GetByIdAsync(Id);
-        if (_session != null)
+        ReadTiming();
+        StateHasChanged();
+    }
+
+    /// <summary>Recalculates the pilot's results from the timing service's copy of the session's timing and races.</summary>
+    private void ReadTiming()
+    {
+        _loadedPilot = PilotId;
+        // Null until the timing service has loaded the session.
+        _timingInformation = TimingService.GetSessionTiming(Id);
+        if (_session != null && _timingInformation != null)
         {
-            _timingInformation = await TimingQueryHandler.GetTimingInformation(_session.Id, _session.TrackId);
             List<Guid> order = _session.AttendingPilots.ToList();
             if (!order.Contains(PilotId))
             {
                 order.Add(PilotId);
             }
             _stats = SessionStatistics.Calculate(order, _timingInformation);
+            _raceStats = RaceStatistics.Calculate(TimingService.GetSessionRaces(Id) ?? []);
             _colours = new PilotColours(_stats.PilotOrder, _pilots);
             BuildCharts();
         }
-        StateHasChanged();
     }
 
     private void BuildCharts()
@@ -529,6 +665,22 @@ else
             ? $"{p.FirstLapUtc.Value.ToLocalTime():HH:mm} – {p.LastLapUtc.Value.ToLocalTime():HH:mm}"
             : string.Empty;
 
+    /// <summary>
+    /// The winner's margin of victory, otherwise how far behind the winner the pilot finished.
+    /// </summary>
+    private static string RaceGap(RaceResultSummary race, RaceResultRow result)
+    {
+        if (!race.IsContested || !result.IsFinished)
+        {
+            return string.Empty;
+        }
+        if (result.Position == 1)
+        {
+            return race.WinningMargin.HasValue ? $"Won by {LapTimeFormat.Format(race.WinningMargin)}" : "Won";
+        }
+        return result.GapToWinner.HasValue ? LapTimeFormat.FormatDelta(result.GapToWinner.Value) : string.Empty;
+    }
+
     private static Color RankColour(int rank) => rank switch
     {
         1 => Color.Success,
@@ -559,6 +711,7 @@ else
 
     public void Dispose()
     {
+        TimingService.Changed -= OnTimingChanged;
         _cancellationTokenSource.Cancel();
         _cancellationTokenSource.Dispose();
     }

@@ -14,4 +14,13 @@ public interface ITimingProjection
     /// </summary>
     Detection? GetLastPilotDetection(Guid sessionId, Guid trackId, Guid pilotId);
     Detection? GetDetection(Guid detectionId);
+    OpenPracticeRace? GetRace(Guid raceId);
+    /// <summary>
+    /// The race most recently set up in the session, whatever its status.
+    /// </summary>
+    OpenPracticeRace? GetLatestRace(Guid sessionId);
+    /// <summary>
+    /// Every race set up in the session, whatever its status, in the order they started.
+    /// </summary>
+    IReadOnlyList<OpenPracticeRace> GetSessionRaces(Guid sessionId);
 }

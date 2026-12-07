@@ -32,6 +32,16 @@ internal class NaeTimeNodeLaneConfigurationResyncBackgroundService(ILogger<NaeTi
             return;
         }
 
+        // The lane count can change between connections (modules reconfigured on the node),
+        // so check it first: the lanes it reports below must exist. Older firmware doesn't
+        // reply, and keeps the lane count it was added with.
+        NaeTimeNodeModuleConfiguration? moduleConfiguration = await connection.GetModuleConfiguration();
+        if (moduleConfiguration != null && moduleConfiguration.LaneCount > 0)
+        {
+            logger.LogInformation("Node {TimerId} has {LaneCount} lanes (lanes per module: {LanesPerModule})", timerId, moduleConfiguration.LaneCount, string.Join(",", moduleConfiguration.LanesPerModule));
+            await commandHandler.ConfirmLaneCount(timerId, moduleConfiguration.LaneCount);
+        }
+
         IEnumerable<NaeTimeNodeLaneConfiguration> timerConfigurations = await connection.GetAllLaneConfigurations();
         foreach (NaeTimeNodeLaneConfiguration laneConfiguration in timerConfigurations)
         {

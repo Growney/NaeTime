@@ -5,6 +5,7 @@ using NaeTime.Command.Aggregates;
 using NaeTime.Hardware;
 using NaeTime.Hardware.Abstractions;
 using NaeTime.Query.Abstractions;
+using System.ComponentModel.DataAnnotations;
 using System.Numerics;
 using System.Xml.Linq;
 
@@ -15,12 +16,82 @@ public class OpenPracticeCommandHandler : IOpenPracticeCommandHandler
     private readonly IAggregateRepository _repository;
     private readonly ITrackQueryHandler _trackQueryHandler;
     private readonly ISoftwareTimer _softwareTimer;
-    public OpenPracticeCommandHandler(IAggregateRepository repository, ITrackQueryHandler trackQueryHandler, ISoftwareTimer softwareTimer)
+    private readonly ITimingQueryHandler _timingQueryHandler;
+    public OpenPracticeCommandHandler(IAggregateRepository repository, ITrackQueryHandler trackQueryHandler, ISoftwareTimer softwareTimer, ITimingQueryHandler timingQueryHandler)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _trackQueryHandler = trackQueryHandler ?? throw new ArgumentNullException(nameof(trackQueryHandler));
         _softwareTimer = softwareTimer ?? throw new ArgumentNullException(nameof(softwareTimer));
+        _timingQueryHandler = timingQueryHandler ?? throw new ArgumentNullException(nameof(timingQueryHandler));
     }
+
+    public Task StartRace(Guid sessionId, Guid raceId, IEnumerable<OpenPracticeRaceLaneSetup> lanes, uint lapCount, TimeSpan countdown) => ConcurrencyException.Retry(async () =>
+    {
+        Query.Abstractions.Models.OpenPracticeSession session = await _timingQueryHandler.GetByIdAsync(sessionId).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));
+        if (!session.IsActive)
+        {
+            // Detections are only recorded against the active session so a race anywhere else could never be timed.
+            throw new InvalidOperationException("A race can only be run in the active session.");
+        }
+
+        List<Events.Domain.OpenPracticeRaceLaneConfiguration> raceLanes = lanes.Select(x => new Events.Domain.OpenPracticeRaceLaneConfiguration(x.Lane, x.PilotId, x.BandId, x.FrequencyInMHz, x.MinimumLapTime, x.MaximumLapTime)).ToList();
+        byte? missingLane = raceLanes.Select(x => (byte?)x.Lane).FirstOrDefault(lane => !session.Lanes.Any(sessionLane => sessionLane.Lane == lane));
+        if (missingLane.HasValue)
+        {
+            throw new ArgumentException($"Lane {missingLane} does not exist in session {sessionId}.", nameof(lanes));
+        }
+
+        OpenPracticeSessionRacing racing = await _repository.Get<OpenPracticeSessionRacing, Guid>(sessionId).ConfigureAwait(false)
+            ?? _repository.CreateNew(() => new OpenPracticeSessionRacing(sessionId));
+        racing.StartRace(raceId, raceLanes, lapCount, countdown, _softwareTimer.ElapsedMilliseconds, DateTime.UtcNow);
+        await _repository.Save<OpenPracticeSessionRacing, Guid>(racing).ConfigureAwait(false);
+    });
+
+    public Task FinishRace(Guid sessionId, Guid raceId) => ConcurrencyException.Retry(async () =>
+    {
+        OpenPracticeSessionRacing racing = await _repository.Get<OpenPracticeSessionRacing, Guid>(sessionId).ConfigureAwait(false) ?? throw new ArgumentException($"Session {sessionId} has no races.", nameof(sessionId));
+        racing.FinishRace(raceId, DateTime.UtcNow);
+        await _repository.Save<OpenPracticeSessionRacing, Guid>(racing).ConfigureAwait(false);
+    });
+
+    public async Task AddRacePass(Guid sessionId, Guid raceId, Guid pilotId, Guid detectionId, TimeSpan raceTime)
+    {
+        Query.Abstractions.Models.OpenPracticeRace race = await _timingQueryHandler.GetRace(raceId).ConfigureAwait(false) ?? throw new ArgumentException($"Race {raceId} does not exist.", nameof(raceId));
+        if (race.SessionId != sessionId)
+        {
+            throw new ArgumentException($"Race {raceId} is not in session {sessionId}.", nameof(raceId));
+        }
+        Query.Abstractions.Models.OpenPracticeRacePilot pilot = race.Pilots.FirstOrDefault(x => x.PilotId == pilotId) ?? throw new ArgumentException("The pilot is not in this race.", nameof(pilotId));
+        Guid timerId = race.LapGateTimerId ?? throw new InvalidOperationException("The session's track has no lap gate timer.");
+
+        if (raceTime <= TimeSpan.Zero)
+        {
+            throw new ValidationException("A pass must be after the race started.");
+        }
+        DateTime utcTime = race.StartUtcTime + raceTime;
+        if (race.EndUtcTime.HasValue && utcTime > race.EndUtcTime.Value)
+        {
+            throw new ValidationException("A pass can't be after the race was completed.");
+        }
+        if (utcTime > DateTime.UtcNow)
+        {
+            throw new ValidationException("A pass can't be in the future.");
+        }
+
+        // Pinned to the race's session and pilot, as a manual detection would otherwise go to whoever is in the lane now.
+        Detection detection = _repository.CreateNew(() => new Detection(detectionId, timerId, pilot.Lane, race.StartSoftwareTime + (long)raceTime.TotalMilliseconds, utcTime));
+        detection.OverrideSession(sessionId);
+        detection.OverridePilot(pilotId);
+        detection.SetStatus(true);
+        await _repository.Save<Detection, Guid>(detection).ConfigureAwait(false);
+    }
+
+    public Task CancelRace(Guid sessionId, Guid raceId) => ConcurrencyException.Retry(async () =>
+    {
+        OpenPracticeSessionRacing racing = await _repository.Get<OpenPracticeSessionRacing, Guid>(sessionId).ConfigureAwait(false) ?? throw new ArgumentException($"Session {sessionId} has no races.", nameof(sessionId));
+        racing.CancelRace(raceId, DateTime.UtcNow);
+        await _repository.Save<OpenPracticeSessionRacing, Guid>(racing).ConfigureAwait(false);
+    });
 
     public Task CloneSession(Guid newId, Guid existingId, string newName) => ConcurrencyException.Retry(async () =>
     {

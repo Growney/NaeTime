@@ -72,9 +72,12 @@
             <MudIcon Icon="@Icons.Material.Filled.EmojiEvents" Size="Size.Small" Color="Color.Warning" />
             <MudText Typo="Typo.caption">Best</MudText>
             <MudText Typo="Typo.subtitle1" Class="flex-grow-1 pilot-timeline-time">@_fastestLap.Record.ToString("m\\:ss\\:fff")</MudText>
-            <MudTooltip Text="Invalidate the detection that started the best lap">
-                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Error" Size="Size.Small" OnClick="() => InvalidateDetection(_fastestLap.IncludedLaps.First().StartDetection.Id)" />
-            </MudTooltip>
+            @if (!IsRaceDetection(_fastestLap.IncludedLaps.First().StartDetection.Id))
+            {
+                <MudTooltip Text="Invalidate the detection that started the best lap">
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Error" Size="Size.Small" OnClick="() => InvalidateDetection(_fastestLap.IncludedLaps.First().StartDetection.Id)" />
+                </MudTooltip>
+            }
         }
         else
         {
@@ -152,9 +155,28 @@
 
     private RenderFragment MomentActions(Query.Abstractions.Models.TimingMoment moment) =>
         @<div class="tl-actions hidden-until-hover">
-                            @if (moment.IsSplit)
+                            @if (moment.IsRaceStart)
+                            {
+                                @* Race starts aren't detections so can't be edited; their race's passes are corrected from its timeline *@
+                                @if (moment.MomentId.HasValue && OnViewRace.HasDelegate)
+                                {
+                                    <MudIconButton title="View this pilot's race timeline, to review or correct their race laps" Color="Color.Primary" Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" OnClick="() => OnViewRace.InvokeAsync(moment.MomentId.Value)" />
+                                }
+                                @if (moment.MomentId.HasValue && OnRematchRace.HasDelegate)
+                                {
+                                    <MudIconButton title="@(CanRematch ? "Rematch: race again with the same setup, changing pilots if you need to" : "Rematch: wait for the race in progress to end")" Color="Color.Primary" Icon="@Icons.Material.Filled.Autorenew" Size="Size.Small" Class="rematch-button" Disabled="!CanRematch" OnClick="() => OnRematchRace.InvokeAsync(moment.MomentId.Value)" />
+                                }
+                            }
+                            else if (moment.IsSplit)
                             {
                                 @* Completed splits are edited from their segment under the lap *@
+                            }
+                            else if (IsRaceDetection(moment.MomentId))
+                            {
+                                @* Race laps are corrected from the race's timeline so the race result stays in step *@
+                                <MudTooltip Text="Part of a race: use View race on the race start to change it">
+                                    <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Class="mud-text-secondary ma-1" />
+                                </MudTooltip>
                             }
                             else if (moment.MomentId.HasValue
                                  && moment.Type != Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack
@@ -169,13 +191,21 @@
                                 <MudIconButton title="Remove pack end" Color="Color.Success" Icon="@Icons.Material.Filled.Remove" Size="Size.Small" OnClick="() => RemoveLapEnd(moment.MomentId.Value)" />
                             }
 
-                            @if (moment.MomentId.HasValue && moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.LapCompleted)
+                            @if (IsRaceDetection(moment.MomentId))
+                            {
+                            }
+                            else if (moment.MomentId.HasValue && moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.LapCompleted)
                             {
                                 <MudIconButton title="Invalidate this detection" Color="Color.Warning" Icon="@Icons.Material.Filled.Remove" Size="Size.Small" OnClick="() => InvalidateDetection(moment.MomentId.Value)" />
                             }
                             else if (moment.MomentId.HasValue && moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedAsItsInvalid)
                             {
                                 <MudIconButton title="Restore this detection" Color="Color.Success" Icon="@Icons.Material.Filled.Check" Size="Size.Small" OnClick="() => ValidateDetection(moment.MomentId.Value)" />
+                            }
+                            else if (moment.MomentId.HasValue && moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime)
+                            {
+                                <MudIconButton title="Include this lap: it's over the maximum lap time but the pilot didn't crash or land" Color="Color.Success" Icon="@Icons.Material.Filled.Check" Size="Size.Small" OnClick="() => ValidateDetection(moment.MomentId.Value)" />
+                                <MudIconButton title="Invalidate this detection" Color="Color.Warning" Icon="@Icons.Material.Filled.Remove" Size="Size.Small" OnClick="() => InvalidateDetection(moment.MomentId.Value)" />
                             }
                         </div>;
 
@@ -242,7 +272,14 @@
                     lapRunning = moment.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime && moment.MomentId.HasValue;
                     break;
                 case Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack:
+                case Query.Abstractions.Models.TimingMoment.TimingMomentType.RaceStarted:
                     entries.Add(new TimelineEntry(moment, null, null, null, false));
+                    lapSplits.Clear();
+                    lapRunning = false;
+                    break;
+                case Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByRaceStart:
+                    // The lap was abandoned for the race; keep the splits it did manage so they're still visible.
+                    entries.Add(new TimelineEntry(moment, null, null, lapSplits.Count > 0 ? Cells() : null, false));
                     lapSplits.Clear();
                     lapRunning = false;
                     break;
@@ -285,6 +322,23 @@
     public string? PilotColour { get; set; }
     [Parameter]
     public EventCallback<string?> PilotColourChanged { get; set; }
+    /// <summary>
+    /// The pilot's detections that are passes in a race. They're locked here and corrected from the race's timeline instead,
+    /// so a practice edit can't quietly change a race result.
+    /// </summary>
+    [Parameter]
+    public IReadOnlySet<Guid> RaceDetectionIds { get; set; } = new HashSet<Guid>();
+    /// <summary>Raised with a race's id when View race is clicked on its race start.</summary>
+    [Parameter]
+    public EventCallback<Guid> OnViewRace { get; set; }
+    /// <summary>Raised with a race's id when Rematch is clicked on its race start.</summary>
+    [Parameter]
+    public EventCallback<Guid> OnRematchRace { get; set; }
+    /// <summary>Whether a rematch can be started now: not while another race is in progress.</summary>
+    [Parameter]
+    public bool CanRematch { get; set; }
+
+    private bool IsRaceDetection(Guid? detectionId) => detectionId.HasValue && RaceDetectionIds.Contains(detectionId.Value);
 
     [Inject]
     private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
@@ -292,13 +346,7 @@
     [Inject]
     private IDetectionCommandHandler DetectionCommandHandler { get; set; } = null!;
     [Inject]
-    private ITimingQueryHandler OpenPracticeQueryHandler { get; set; } = null!;
-    [Inject]
-    private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
-    [Inject]
-    private IEventChannel EventChannel { get; set; } = null!;
-
-    private readonly CancellationTokenSource _cancellationTokenSource = new();
+    private TimingService TimingService { get; set; } = null!;
 
     private Query.Abstractions.Models.SessionPilotTimingInfo? _timingInfo;
     private Query.Abstractions.Models.OpenPracticeLapRecord? _fastestLap => _timingInfo?.LapRecords.FirstOrDefault(x => x.Key == 1).Value;
@@ -311,28 +359,52 @@
 
     private (Guid SessionId, Guid TrackId, Guid PilotId)? _loadedFor;
 
-    protected override async Task OnParametersSetAsync()
+    protected override void OnParametersSet()
     {
-        // SessionBests changes whenever anyone's timing changes; only reload when this timeline is for someone else.
+        // SessionBests changes whenever anyone's timing changes; only read again when this timeline is for someone else.
         if (_loadedFor == (SessionId, TrackId, PilotId))
         {
             return;
         }
         _loadedFor = (SessionId, TrackId, PilotId);
 
-        await Refresh();
-        var (min, max) = await OpenPracticeQueryHandler.GetPilotLapTimeOverrides(SessionId, PilotId);
-        _pilotMinimumLapTimeMs = min.HasValue ? (long?)min.Value.TotalMilliseconds : null;
-        _pilotMaximumLapTimeMs = max.HasValue ? (long?)max.Value.TotalMilliseconds : null;
-        await base.OnParametersSetAsync();
+        ReadTiming();
+        ReadLapTimeOverrides();
     }
 
     protected override void OnInitialized()
     {
-        _ = EventChannel.On<PilotsTimingChanged>(async x =>
+        TimingService.Changed += OnTimingChanged;
+    }
+
+    private void OnTimingChanged(TimingChange change)
+    {
+        bool timingChanged = change.Affects(SessionId, TimingData.PilotTiming, PilotId);
+        bool lapTimeOverridesChanged = change.Affects(SessionId, TimingData.LapTimeOverrides, PilotId);
+        if (!timingChanged && !lapTimeOverridesChanged)
         {
-            await InvokeAsync(Refresh);
-        }, x => x.SessionId == SessionId && x.TrackId == TrackId && x.PilotId == PilotId, _cancellationTokenSource.Token);
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (timingChanged)
+            {
+                ReadTiming();
+            }
+            if (lapTimeOverridesChanged)
+            {
+                ReadLapTimeOverrides();
+            }
+            StateHasChanged();
+        });
+    }
+
+    private void ReadLapTimeOverrides()
+    {
+        Query.Abstractions.Models.PilotLapTimeOverrides? overrides = TimingService.GetPilotLapTimeOverrides(SessionId, PilotId);
+        _pilotMinimumLapTimeMs = overrides?.MinimumLapTime.HasValue == true ? (long?)overrides.MinimumLapTime.Value.TotalMilliseconds : null;
+        _pilotMaximumLapTimeMs = overrides?.MaximumLapTime.HasValue == true ? (long?)overrides.MaximumLapTime.Value.TotalMilliseconds : null;
     }
     private TimeSpan GetLapTime(Guid? momentId)
     {
@@ -354,6 +426,8 @@
             Query.Abstractions.Models.TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime => $"Invalidated",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByEndOfPack => $"Stopped",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack => $"End of Pack",
+            Query.Abstractions.Models.TimingMoment.TimingMomentType.RaceStarted => $"Race Start",
+            Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByRaceStart => $"Stopped",
             _ => string.Empty
         };
     }
@@ -374,6 +448,8 @@
             Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByEndOfPack => $"End of Pack",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.EndOfPack => $"End of Pack",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStarted => $"Started",
+            Query.Abstractions.Models.TimingMoment.TimingMomentType.RaceStarted
+                or Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByRaceStart => $"Race Start",
             _ => string.Empty
         };
     }
@@ -381,7 +457,9 @@
     {
         return moment?.Type switch
         {
-            Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStarted => "tl-dot-info",
+            Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStarted
+                or Query.Abstractions.Models.TimingMoment.TimingMomentType.RaceStarted
+                or Query.Abstractions.Models.TimingMoment.TimingMomentType.LapStoppedByRaceStart => "tl-dot-info",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedAsItsInvalid
                 or Query.Abstractions.Models.TimingMoment.TimingMomentType.DetectionDiscardedDueToMinimiumLapTime => "tl-dot-warning",
             Query.Abstractions.Models.TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime
@@ -403,16 +481,14 @@
         await PilotColourChanged.InvokeAsync(hex);
     }
 
-    private async Task Refresh()
+    // Null until the timing service has loaded the session.
+    private void ReadTiming()
     {
-        Console.WriteLine("Refreshing timing moments {PilotId}");
-
-        _timingInfo = await OpenPracticeQueryHandler.GetTimingInformation(SessionId, TrackId, PilotId);
-        _personalBestSplits = _timingInfo.Moments
+        _timingInfo = TimingService.GetPilotTiming(SessionId, PilotId);
+        _personalBestSplits = (_timingInfo?.Moments ?? [])
             .Where(x => x.Type == Query.Abstractions.Models.TimingMoment.TimingMomentType.SplitCompleted && x.Duration.HasValue && x.SplitNumber.HasValue)
             .GroupBy(x => x.SplitNumber!.Value)
             .ToDictionary(x => x.Key, x => x.Min(m => m.Duration!.Value));
-        StateHasChanged();
     }
 
     private async Task InvalidateDetection(Guid detectionId)
@@ -426,8 +502,9 @@
             return;
         }
 
+        // Race passes are left alone; they're corrected from the race's timeline.
         var earlierValidDetections = _timingInfo.Detections
-            .Where(x => x.IsValid && x.UtcTime < detection.UtcTime)
+            .Where(x => x.IsValid && x.UtcTime < detection.UtcTime && !IsRaceDetection(x.Id))
             .Select(x => x.Id)
             .ToList();
 
@@ -445,12 +522,11 @@
         }
     }
 
+    // Lap limit changes are published as a timing change for the pilot, which reloads the timeline.
     private async Task ResetPilotMinimumLapTime()
     {
         await OpenPracticeCommandHandler.ResetPilotMinimumLapTime(SessionId, PilotId);
         _pilotMinimumLapTimeMs = null;
-        await Refresh();
-        StateHasChanged();
     }
 
     private async Task SavePilotMaximumLapTime()
@@ -458,8 +534,6 @@
         if (_pilotMaximumLapTimeMs.HasValue && _pilotMaximumLapTimeMs.Value > 0)
         {
             await OpenPracticeCommandHandler.SetPilotMaximumLapTime(SessionId, PilotId, TimeSpan.FromMilliseconds(_pilotMaximumLapTimeMs.Value));
-            await Refresh();
-            StateHasChanged();
         }
     }
 
@@ -467,13 +541,11 @@
     {
         await OpenPracticeCommandHandler.ResetPilotMaximumLapTime(SessionId, PilotId);
         _pilotMaximumLapTimeMs = null;
-        await Refresh();
-        StateHasChanged();
     }
 
     public void Dispose()
     {
-        _cancellationTokenSource.Cancel();
+        TimingService.Changed -= OnTimingChanged;
     }
 
     private async Task ValidateDetection(Guid detectionid)

@@ -1,6 +1,6 @@
 .nt-stat-tile {
     height: 100%;
-    padding: 12px 16px;
+    padding: 8px 12px;
     border-radius: 8px;
     background: var(--mud-palette-surface);
     border: 1px solid var(--mud-palette-lines-default);
@@ -15,7 +15,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.8rem;
+    font-size: var(--nt-text-xs);
     color: var(--mud-palette-text-secondary);
     white-space: nowrap;
     overflow: hidden;
@@ -23,7 +23,7 @@
 }
 
 .nt-stat-value {
-    font-size: 1.7rem;
+    font-size: var(--nt-text-xl);
     font-weight: 600;
     line-height: 1.25;
     font-variant-numeric: tabular-nums;
@@ -34,7 +34,7 @@
 }
 
 .nt-stat-sub {
-    font-size: 0.8rem;
+    font-size: var(--nt-text-xs);
     color: var(--mud-palette-text-secondary);
     white-space: nowrap;
     overflow: hidden;

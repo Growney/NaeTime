@@ -1,5 +1,6 @@
 ﻿@page "/hardware/naetimenode/network/create"
-@using System.Net
+@using NaeTime.Client.BlazorWebApp.Client.Components.Hardware
+@using NaeTime.Hardware.Abstractions
 
 @if (_naeTimeNode != null)
 {
@@ -9,9 +10,29 @@
             <MudPaper Class="p-4">
                 <MudForm @bind-IsValid="_isValid">
                     <MudTextField @bind-Value="_naeTimeNode.Name" Label="Name" Required="true"></MudTextField>
-                    <MudTextField @bind-Value="_naeTimeNode.IPAddress" Label="IP Address" Required="true"></MudTextField>
-                    <MudNumericField T=ushort @bind-Value="_naeTimeNode.Port" Label="Port" Required="true" Min="1" Max="65535"></MudNumericField>
-                    <MudButton Disabled=@(!_isValid) Variant="Variant.Filled" Color="Color.Primary" OnClick="Create">Create</MudButton>
+                    <NetworkHostField Host="@_naeTimeNode.Host" HostChanged="OnHostChanged" />
+                    <MudNumericField T=ushort Value="_naeTimeNode.Port" ValueChanged="OnPortChanged" Label="Port" Required="true" Min="1" Max="65535"></MudNumericField>
+
+                    @if (_isChecking)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="my-2">Connecting to the node...</MudAlert>
+                    }
+                    else if (_probe != null && _probe.Connected)
+                    {
+                        <MudAlert Severity="Severity.Success" Dense="true" Class="my-2">@ConnectedMessage(_probe)</MudAlert>
+                    }
+                    else if (_probe != null)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="my-2">
+                            @_probe.Error
+                            <br />
+                            You can still add it with @DefaultLanes lanes; the lane count is read from the node when it connects.
+                        </MudAlert>
+                    }
+
+                    <MudButton Disabled=@(!CanSubmit) Variant="Variant.Filled" Color="Color.Primary" OnClick="Create">
+                        @(_probe != null && !_probe.Connected ? "Add anyway" : "Create")
+                    </MudButton>
                 </MudForm>
             </MudPaper>
         </MudItem>
@@ -19,8 +40,14 @@
 }
 
 @code {
+    // Used when the node can't be reached, or its firmware doesn't report its lanes
+    private const byte DefaultLanes = 8;
+
     [Inject]
     private INaeTimeNodeCommandHandler NaeTimeNodeCommandHandler { get; set; } = null!;
+
+    [Inject]
+    private INaeTimeNodeProbe NaeTimeNodeProbe { get; set; } = null!;
 
     [Inject]
     private NavigationManager NavigationManager { get; set; } = null!;
@@ -28,6 +55,12 @@
     private NaeTime.Client.Models.EthernetNaeTimeNode? _naeTimeNode;
 
     private bool _isValid = false;
+    private bool _isChecking = false;
+
+    // Result of connecting to the node at the current host and port; cleared when either changes
+    private NaeTimeNodeProbeResult? _probe;
+
+    private bool CanSubmit => _isValid && !_isChecking && _naeTimeNode != null && NetworkHost.IsValid(_naeTimeNode.Host);
 
     protected override void OnInitialized()
     {
@@ -35,8 +68,41 @@
             {
                 Id = Guid.NewGuid(),
                 Port = 5005,
-                IPAddress = "192.168.1.2"
+                Host = "192.168.1.2"
             };
+    }
+
+    private void OnHostChanged(string? host)
+    {
+        if (_naeTimeNode == null)
+        {
+            return;
+        }
+        _naeTimeNode.Host = host;
+        _probe = null;
+    }
+
+    private void OnPortChanged(ushort port)
+    {
+        if (_naeTimeNode == null)
+        {
+            return;
+        }
+        _naeTimeNode.Port = port;
+        _probe = null;
+    }
+
+    private static string ConnectedMessage(NaeTimeNodeProbeResult probe)
+    {
+        if (probe.LaneCount == null)
+        {
+            return $"Connected. The node didn't report its lanes (older firmware), so it will be added with {DefaultLanes} lanes.";
+        }
+
+        string modules = probe.LanesPerModule == null
+            ? string.Empty
+            : $" on {probe.LanesPerModule.Count(x => x > 0)} module(s)";
+        return $"Connected. The node has {probe.LaneCount} lane(s){modules}.";
     }
 
     private async Task Create()
@@ -51,7 +117,8 @@
             return;
         }
 
-        if (!IPAddress.TryParse(_naeTimeNode.IPAddress, out IPAddress? parsedAddress))
+        // Host is an IP address or a domain name
+        if (!NetworkHost.IsValid(_naeTimeNode.Host))
         {
             return;
         }
@@ -60,7 +127,34 @@
             return;
         }
 
-        await NaeTimeNodeCommandHandler.RegisterNetworkNode(_naeTimeNode.Id, _naeTimeNode.Name, parsedAddress, _naeTimeNode.Port,8);
+        // Connect first to read the node's lane count. If it can't be reached, show
+        // why; pressing again ("Add anyway") adds it with the default lane count.
+        if (_probe == null)
+        {
+            _isChecking = true;
+            StateHasChanged();
+            try
+            {
+                _probe = await NaeTimeNodeProbe.ProbeNetworkNode(_naeTimeNode.Host!, _naeTimeNode.Port);
+            }
+            catch (Exception ex)
+            {
+                _probe = new NaeTimeNodeProbeResult(false, null, null, $"Could not check the node: {ex.Message}");
+            }
+            finally
+            {
+                _isChecking = false;
+            }
+
+            if (!_probe.Connected)
+            {
+                return;
+            }
+        }
+
+        byte lanes = _probe.LaneCount is byte laneCount && laneCount > 0 ? laneCount : DefaultLanes;
+
+        await NaeTimeNodeCommandHandler.RegisterNetworkNode(_naeTimeNode.Id, _naeTimeNode.Name, _naeTimeNode.Host!, _naeTimeNode.Port, lanes);
 
         NavigationManager.NavigateTo($"/hardware/naetimenode/network/{_naeTimeNode.Id}");
     }

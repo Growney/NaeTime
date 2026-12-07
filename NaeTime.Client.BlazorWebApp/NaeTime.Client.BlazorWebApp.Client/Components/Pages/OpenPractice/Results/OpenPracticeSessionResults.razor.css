@@ -1,11 +1,13 @@
-﻿.results-page {
+﻿/* Sizes come from the --nt-text-* scale in app.css and are shared with OpenPracticePilotResults. */
+.results-page {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 16px 20px 32px;
+    gap: 12px;
+    padding: 12px 16px 24px;
     height: 100%;
     overflow-y: auto;
     box-sizing: border-box;
+    font-size: var(--nt-text-md);
 }
 
 .results-header {
@@ -15,47 +17,64 @@
     gap: 12px;
 }
 
+::deep .page-title {
+    font-size: var(--nt-text-title);
+    font-weight: 500;
+    line-height: 1.3;
+}
+
 .tile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 8px;
 }
 
 ::deep .section {
-    padding: 16px;
+    padding: 12px;
     border-radius: 8px;
     min-width: 0;
 }
 
 ::deep .section-title {
+    font-size: var(--nt-text-lg);
+    font-weight: 600;
+    line-height: 1.4;
     margin-bottom: 2px;
 }
 
 ::deep .section-caption {
     display: block;
+    font-size: var(--nt-text-xs);
     color: var(--mud-palette-text-secondary);
-    margin-bottom: 12px;
+    margin-bottom: 8px;
+}
+
+::deep .race-subtitle {
+    font-size: var(--nt-text-md);
+    font-weight: 600;
+    margin-top: 12px;
+    margin-bottom: 4px;
 }
 
 .chart-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 12px;
 }
 
 /* Awards */
 .award-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 8px;
     margin-top: 8px;
 }
 
 .award {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
+    gap: 10px;
+    padding: 8px 10px;
     border-radius: 8px;
     background: var(--mud-palette-background-gray, rgba(255, 255, 255, 0.03));
 }
@@ -69,8 +88,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 44px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
     color: var(--mud-palette-text-primary);
     background: color-mix(in srgb, var(--award, var(--mud-palette-text-disabled)) 30%, transparent);
@@ -82,7 +101,7 @@
 }
 
 .award-title {
-    font-size: 0.75rem;
+    font-size: var(--nt-text-xs);
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--mud-palette-text-secondary);
@@ -90,7 +109,7 @@
 
 .award-pilot {
     display: block;
-    font-size: 1.15rem;
+    font-size: var(--nt-text-lg);
     font-weight: 600;
     color: var(--mud-palette-text-primary);
     text-decoration: none;
@@ -104,31 +123,35 @@
     }
 
 .award-value {
-    font-size: 0.85rem;
+    font-size: var(--nt-text-sm);
     color: var(--mud-palette-text-secondary);
     font-variant-numeric: tabular-nums;
 }
 
-/* Leaderboard */
+/* Tables */
 .table-scroll {
     overflow-x: auto;
 }
 
 ::deep .result-table td {
-    font-size: 1.75rem;
+    font-size: var(--nt-text-md);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
 ::deep .result-table th {
-    font-size: 1rem;
+    font-size: var(--nt-text-sm);
     white-space: nowrap;
+}
+
+::deep .lap-time {
+    font-weight: 600;
 }
 
 .pilot-link {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     color: var(--mud-palette-text-primary);
     text-decoration: none;
 }
@@ -138,8 +161,8 @@
     }
 
 .pilot-dot {
-    width: 14px;
-    height: 14px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
     flex: none;
 }
@@ -158,7 +181,34 @@
     width: 30%;
 }
 
-::deep .split-table .lap-time {
-    font-variant-numeric: tabular-nums;
+.split-tiles {
+    margin-bottom: 12px;
+}
+
+/* Races */
+.race-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    gap: 8px;
+}
+
+.race-card {
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 6px;
+    padding: 8px;
+    min-width: 0;
+    overflow-x: auto;
+}
+
+.race-card-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 4px 4px;
+    font-size: var(--nt-text-sm);
+}
+
+.race-card-title {
     font-weight: 600;
 }

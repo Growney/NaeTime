@@ -36,14 +36,23 @@ public class IntegrationEventClient : IAsyncDisposable
         });
     }
 
+    private readonly object _startLock = new();
+    private Task? _startTask;
+
+    /// <summary>
+    /// Connects to the server's events. Safe to call (and await) from more than one place: callers share the one connection
+    /// attempt, and a failed attempt is retried by the next caller.
+    /// </summary>
     public Task StartAsync()
     {
-        if (Connection.State == HubConnectionState.Connected)
+        lock (_startLock)
         {
-            return Task.CompletedTask;
+            if (_startTask == null || (_startTask.IsCompleted && Connection.State == HubConnectionState.Disconnected))
+            {
+                _startTask = Connection.StartAsync();
+            }
+            return _startTask;
         }
-
-        return Connection.StartAsync();
     }
 
     public async ValueTask DisposeAsync()

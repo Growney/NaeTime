@@ -109,15 +109,15 @@ public class NaeTimeNodeCommandClient : INaeTimeNodeCommandHandler
         return PostNoContentAsync(url);
     }
 
-    public Task RegisterNetworkNode(Guid id, string name, System.Net.IPAddress address, ushort port, byte lanes)
+    public Task RegisterNetworkNode(Guid id, string name, string host, ushort port, byte lanes)
     {
-        var url = $"/api/node/register-network?id={id}&name={Uri.EscapeDataString(name)}&ipAddress={Uri.EscapeDataString(address.ToString())}&port={port}&lanes={lanes}";
+        var url = $"/api/node/register-network?id={id}&name={Uri.EscapeDataString(name)}&host={Uri.EscapeDataString(host)}&port={port}&lanes={lanes}";
         return PostNoContentAsync(url);
     }
 
-    public Task ReconfigureNetworkDevice(Guid id, System.Net.IPAddress address, ushort port)
+    public Task ReconfigureNetworkDevice(Guid id, string host, ushort port)
     {
-        var url = $"/api/node/reconfigure-network?id={id}&ipAddress={Uri.EscapeDataString(address.ToString())}&port={port}";
+        var url = $"/api/node/reconfigure-network?id={id}&host={Uri.EscapeDataString(host)}&port={port}";
         return PostNoContentAsync(url);
     }
 
@@ -162,6 +162,12 @@ public class NaeTimeNodeCommandClient : INaeTimeNodeCommandHandler
     public Task FailAdcAttenuationConfiguration(Guid id, byte attenuation, string reason)
     {
         var url = $"/api/node/fail-adc-attenuation?id={id}&attenuation={attenuation}&reason={Uri.EscapeDataString(reason)}";
+        return PostNoContentAsync(url);
+    }
+
+    public Task ConfirmLaneCount(Guid id, byte lanes)
+    {
+        var url = $"/api/node/confirm-lane-count?id={id}&lanes={lanes}";
         return PostNoContentAsync(url);
     }
 

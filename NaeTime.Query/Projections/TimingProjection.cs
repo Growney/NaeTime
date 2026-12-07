@@ -18,6 +18,23 @@ public class TimingProjection : ITimingProjection
     private readonly ConcurrentDictionary<Guid, TimeSpan> _maximumLapTimes = new();
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<Guid, TimeSpan>> _sessionPilotMinimumLapTimes = new();
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<Guid, TimeSpan>> _sessionPilotMaximumLap = new();
+    private readonly ConcurrentDictionary<Guid, RaceState> _races = new();
+    // sessionId -> the race most recently set up in it
+    private readonly ConcurrentDictionary<Guid, Guid> _latestSessionRaces = new();
+
+    // Immutable so the snapshot can share instances with the live projection.
+    private record RaceState(Guid RaceId, Guid SessionId, IReadOnlyList<OpenPracticeRaceLaneConfiguration> Lanes, uint LapCount, TimeSpan Countdown = default, long StartSoftwareTime = 0, DateTime? StartUtcTime = null, DateTime? FinishedUtcTime = null, DateTime? CancelledUtcTime = null)
+    {
+        /// <summary>
+        /// True once the race's start time has passed, unless it was called off before then.
+        /// </summary>
+        public bool HasStarted(DateTime utcNow) => StartUtcTime.HasValue
+            && StartUtcTime.Value <= utcNow
+            && !(CancelledUtcTime < StartUtcTime)
+            && !(FinishedUtcTime < StartUtcTime);
+
+        public DateTime? EndUtcTime => FinishedUtcTime ?? CancelledUtcTime;
+    }
 
     private class TimingProjectionSnapshot
     {
@@ -32,6 +49,8 @@ public class TimingProjection : ITimingProjection
         public Dictionary<Guid, TimeSpan> MaximumLapTimes { get; set; } = new();
         public Dictionary<Guid, Dictionary<Guid, TimeSpan>> SessionPilotMinimumLapTimes { get; set; } = new();
         public Dictionary<Guid, Dictionary<Guid, TimeSpan>> SessionPilotMaximumLapTimes { get; set; } = new();
+        public Dictionary<Guid, RaceState> Races { get; set; } = new();
+        public Dictionary<Guid, Guid> LatestSessionRaces { get; set; } = new();
     }
 
     // The snapshot is a copy so the projection can keep changing after it's taken. Restore copies again because
@@ -49,6 +68,8 @@ public class TimingProjection : ITimingProjection
         MaximumLapTimes = new(_maximumLapTimes),
         SessionPilotMinimumLapTimes = CopyNested(_sessionPilotMinimumLapTimes),
         SessionPilotMaximumLapTimes = CopyNested(_sessionPilotMaximumLap),
+        Races = new(_races),
+        LatestSessionRaces = new(_latestSessionRaces),
     };
 
     private void Restore(TimingProjectionSnapshot snapshot)
@@ -64,6 +85,8 @@ public class TimingProjection : ITimingProjection
         RestoreInto(_maximumLapTimes, snapshot.MaximumLapTimes);
         RestoreNestedInto(_sessionPilotMinimumLapTimes, snapshot.SessionPilotMinimumLapTimes);
         RestoreNestedInto(_sessionPilotMaximumLap, snapshot.SessionPilotMaximumLapTimes);
+        RestoreInto(_races, snapshot.Races);
+        RestoreInto(_latestSessionRaces, snapshot.LatestSessionRaces);
     }
 
     private static Dictionary<TKey, Dictionary<TInnerKey, TValue>> CopyNested<TKey, TInnerKey, TValue>(ConcurrentDictionary<TKey, ConcurrentDictionary<TInnerKey, TValue>> source)
@@ -264,7 +287,7 @@ public class TimingProjection : ITimingProjection
             return;
         }
 
-        _detections[statusSet.Id] = detection with { IsValid = statusSet.IsValid };
+        _detections[statusSet.Id] = detection with { IsValid = statusSet.IsValid, IsStatusSet = true };
     }
     private void When(DetectionMoved moved)
     {
@@ -317,6 +340,32 @@ public class TimingProjection : ITimingProjection
     private void When(OpenPracticeSessionLaneStatusSet statusSet)
     {
         _laneStatus.GetOrAdd(statusSet.SessionId, _ => new())[statusSet.Lane] = statusSet.IsEnabled;
+    }
+    private void When(OpenPracticeRaceConfigured configured)
+    {
+        _races[configured.RaceId] = new RaceState(configured.RaceId, configured.SessionId, configured.Lanes, configured.LapCount);
+        _latestSessionRaces[configured.SessionId] = configured.RaceId;
+    }
+    private void When(OpenPracticeRaceCountdownStarted started)
+    {
+        if (_races.TryGetValue(started.RaceId, out RaceState? race))
+        {
+            _races[started.RaceId] = race with { Countdown = started.Countdown, StartSoftwareTime = started.StartSoftwareTime, StartUtcTime = started.StartUtcTime };
+        }
+    }
+    private void When(OpenPracticeRaceFinished finished)
+    {
+        if (_races.TryGetValue(finished.RaceId, out RaceState? race))
+        {
+            _races[finished.RaceId] = race with { FinishedUtcTime = finished.UtcTime };
+        }
+    }
+    private void When(OpenPracticeRaceCancelled cancelled)
+    {
+        if (_races.TryGetValue(cancelled.RaceId, out RaceState? race))
+        {
+            _races[cancelled.RaceId] = race with { CancelledUtcTime = cancelled.UtcTime };
+        }
     }
     private Dictionary<Guid, Dictionary<Guid, Detection>> GetSessionDetections(Guid sessionId, Guid trackId)
     {
@@ -428,11 +477,14 @@ public class TimingProjection : ITimingProjection
         }
 
         IEnumerable<OpenPracticePilotPackEnd> packEnds = _packEnds.Values.Where(x => x.PilotId == pilotId && x.SessionId == sessionId);
+        IEnumerable<OpenPracticeRaceStart> raceStarts = GetPilotRaceStarts(sessionId, pilotId);
 
         TimeSpan minimumLapTime = GetMinimumLapTime(sessionId, pilotId);
         TimeSpan maximumLapTime = GetMaximumLapTime(sessionId, pilotId);
+        // Only worked out if a lap runs over the maximum, as it means building the pilot's races.
+        HashSet<Guid>? raceCountedPasses = null;
 
-        IEnumerable<ITimingOccasion> orderedOccasions = pilotDetections.AsEnumerable<ITimingOccasion>().Union(packEnds).OrderBy(d => d.UtcTime);
+        IEnumerable<ITimingOccasion> orderedOccasions = pilotDetections.AsEnumerable<ITimingOccasion>().Union(packEnds).Union(raceStarts).OrderBy(d => d.UtcTime);
 
         List<TimingMoment> moments = new();
 
@@ -457,6 +509,15 @@ public class TimingProjection : ITimingProjection
                             moments.Add(new TimingMoment(sessionId, trackId, pilotId, packEnd.Id, TimingMoment.TimingMomentType.EndOfPack));
                         }
                         // Reset lap and split tracking
+                        lapStartedDetection = null;
+                        splitStartDetection = null;
+                        splitStartOrdinal = null;
+                    }
+                    break;
+                case OpenPracticeRaceStart raceStart:
+                    {
+                        // Pilots line up for a race so whatever lap they were on is over; their whole shot starts the next one.
+                        moments.Add(new TimingMoment(sessionId, trackId, pilotId, raceStart.RaceId, lapStartedDetection != null ? TimingMoment.TimingMomentType.LapStoppedByRaceStart : TimingMoment.TimingMomentType.RaceStarted));
                         lapStartedDetection = null;
                         splitStartDetection = null;
                         splitStartOrdinal = null;
@@ -496,7 +557,12 @@ public class TimingProjection : ITimingProjection
                                 continue;
                             }
 
-                            if (lapDuration > maximumLapTime)
+                            // Over the maximum the pilot is taken to have crashed or landed, so the lap isn't counted (an automatic end of
+                            // pack) unless the marshal has marked the detection valid, which includes it. A race pass is judged by its
+                            // race, so it's included if the race counted it.
+                            if (lapDuration > maximumLapTime
+                                && !detection.IsStatusSet
+                                && !(raceCountedPasses ??= GetRaceCountedPasses(sessionId, pilotId)).Contains(detection.Id))
                             {
                                 moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.LapInvalidatedDueToMaximumLapTime));
                             }
@@ -587,6 +653,8 @@ public class TimingProjection : ITimingProjection
                     break;
                 case TimingMoment.TimingMomentType.LapStoppedByEndOfPack:
                 case TimingMoment.TimingMomentType.EndOfPack:
+                case TimingMoment.TimingMomentType.LapStoppedByRaceStart:
+                case TimingMoment.TimingMomentType.RaceStarted:
                     lapStartDetection = null;
                     lapSplits = new();
                     break;
@@ -723,6 +791,7 @@ public class TimingProjection : ITimingProjection
         Dictionary<Guid, IDictionary<Guid, Detection>> allDetections = new();
         Dictionary<Guid, IEnumerable<IEnumerable<OpenPracticeLap>>> pilotLaps = new();
         Dictionary<Guid, IDictionary<uint, OpenPracticeLapRecord>> allRecords = new();
+        Dictionary<Guid, Guid> lastLapGateDetections = new();
 
         foreach (KeyValuePair<Guid, Dictionary<Guid, Detection>> pilotEntry in trackPilotsDetections)
         {
@@ -730,6 +799,10 @@ public class TimingProjection : ITimingProjection
 
             IDictionary<Guid, Detection> pilotDetections = pilotEntry.Value;
             allDetections[pilotId] = pilotDetections;
+            if (GetLastLapGateDetection(pilotDetections.Values) is Detection lastLapGateDetection)
+            {
+                lastLapGateDetections[pilotId] = lastLapGateDetection.Id;
+            }
             IEnumerable<TimingMoment> pilotMoments = GetTimingMoments(sessionId, trackId, pilotId, pilotDetections.Values);
             allMoments[pilotId] = pilotMoments;
             IEnumerable<IEnumerable<OpenPracticeLap>> pilotLapGroups = GetPilotSessionLapGroups(sessionId, trackId, pilotId, pilotDetections, pilotMoments);
@@ -739,7 +812,7 @@ public class TimingProjection : ITimingProjection
 
         Dictionary<uint, IEnumerable<OpenPracticeLapRecord>> sessionRecords = GetSessionRecords(allRecords);
 
-        return new SessionTimingInformation(allMoments, allDetections, pilotLaps, allRecords, sessionRecords);
+        return new SessionTimingInformation(allMoments, allDetections, pilotLaps, allRecords, sessionRecords, lastLapGateDetections);
     }
     public IEnumerable<Guid> GetSessionPilots(Guid sessionId, Guid trackId) => GetSessionDetections(sessionId, trackId).Keys.ToList();
     public SessionPilotTimingInfo GetSessionPilotTimingInfo(Guid sessionId, Guid trackId, Guid pilotId)
@@ -750,13 +823,16 @@ public class TimingProjection : ITimingProjection
         IEnumerable<IEnumerable<OpenPracticeLap>> pilotLaps = GetPilotSessionLapGroups(sessionId, trackId, pilotId, pilotDetections, moments);
         IDictionary<uint, OpenPracticeLapRecord> pilotRecords = GetPilotRecords(sessionId, trackId, pilotId, pilotLaps);
 
-        return new SessionPilotTimingInfo(moments, pilotDetections, pilotLaps, pilotRecords);
+        return new SessionPilotTimingInfo(moments, pilotDetections, pilotLaps, pilotRecords, GetLastLapGateDetection(detections)?.Id);
     }
     /// <summary>
     /// The pilot's most recent lap gate detection. Split detections are excluded as they neither start nor end a lap,
     /// so they mustn't reset the lap timer (or its minimum/maximum lap time indication).
     /// </summary>
-    public Detection? GetLastPilotDetection(Guid sessionId, Guid trackId, Guid pilotId) => GetPilotDetections(sessionId, trackId, pilotId).Where(IsLapGateDetection).OrderByDescending(x => x.UtcTime).FirstOrDefault();    public IEnumerable<TimingMoment> GetPilotMoments(Guid sessionId, Guid trackId, Guid pilotId)
+    public Detection? GetLastPilotDetection(Guid sessionId, Guid trackId, Guid pilotId) => GetLastLapGateDetection(GetPilotDetections(sessionId, trackId, pilotId));
+
+    private Detection? GetLastLapGateDetection(IEnumerable<Detection> detections) => detections.Where(IsLapGateDetection).OrderByDescending(x => x.UtcTime).FirstOrDefault();
+    public IEnumerable<TimingMoment> GetPilotMoments(Guid sessionId, Guid trackId, Guid pilotId)
     {
         IEnumerable<Detection> detections = GetPilotDetections(sessionId, trackId, pilotId);
         return GetTimingMoments(sessionId, trackId, pilotId, detections);
@@ -769,5 +845,251 @@ public class TimingProjection : ITimingProjection
             return detection;
         }
         return null;
+    }
+
+    /// <summary>
+    /// The starts of the session's races the pilot is in that have already happened.
+    /// </summary>
+    private IEnumerable<OpenPracticeRaceStart> GetPilotRaceStarts(Guid sessionId, Guid pilotId)
+    {
+        DateTime utcNow = DateTime.UtcNow;
+        return _races.Values
+            .Where(race => race.SessionId == sessionId && race.HasStarted(utcNow) && race.Lanes.Any(lane => lane.PilotId == pilotId))
+            .Select(race => new OpenPracticeRaceStart(race.RaceId, race.SessionId, race.StartSoftwareTime, race.StartUtcTime!.Value))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The pilot's passes that count in the session's races (whole shots and laps), so practice timing can follow the race's judgement.
+    /// </summary>
+    private HashSet<Guid> GetRaceCountedPasses(Guid sessionId, Guid pilotId) => _races.Values
+        .Where(race => race.SessionId == sessionId && !race.CancelledUtcTime.HasValue && race.Lanes.Any(lane => lane.PilotId == pilotId))
+        .Select(BuildRace)
+        .SelectMany(race => race?.Pilots.Where(pilot => pilot.PilotId == pilotId) ?? [])
+        .SelectMany(pilot => pilot.Passes.Where(pass => pass.Type is OpenPracticeRacePassType.Holeshot or OpenPracticeRacePassType.Lap or OpenPracticeRacePassType.ExtraLap))
+        .Select(pass => pass.Detection.Id)
+        .ToHashSet();
+
+    public OpenPracticeRace? GetRace(Guid raceId) => _races.TryGetValue(raceId, out RaceState? race) ? BuildRace(race) : null;
+
+    public OpenPracticeRace? GetLatestRace(Guid sessionId) => _latestSessionRaces.TryGetValue(sessionId, out Guid raceId) ? GetRace(raceId) : null;
+
+    public IReadOnlyList<OpenPracticeRace> GetSessionRaces(Guid sessionId) => _races.Values
+        .Where(race => race.SessionId == sessionId)
+        .Select(BuildRace)
+        .OfType<OpenPracticeRace>()
+        .OrderBy(race => race.StartUtcTime)
+        .ToList();
+
+    private OpenPracticeRace? BuildRace(RaceState race)
+    {
+        if (!race.StartUtcTime.HasValue)
+        {
+            return null;
+        }
+
+        DateTime utcNow = DateTime.UtcNow;
+        OpenPracticeRaceStatus status = race switch
+        {
+            { CancelledUtcTime: not null } => OpenPracticeRaceStatus.Cancelled,
+            { FinishedUtcTime: not null } => OpenPracticeRaceStatus.Finished,
+            _ when !race.HasStarted(utcNow) => OpenPracticeRaceStatus.CountingDown,
+            _ => OpenPracticeRaceStatus.Running,
+        };
+
+        Guid? trackId = _sessionTracks.TryGetValue(race.SessionId, out Guid sessionTrackId) ? sessionTrackId : null;
+        bool hasStarted = race.HasStarted(utcNow);
+
+        List<OpenPracticeRacePilot> pilots;
+        DateTime? doneUtcTime = null;
+        if (hasStarted && trackId.HasValue)
+        {
+            List<RacePilotTiming> timings = race.Lanes.Select(lane => TimeRacePilot(race, trackId.Value, lane, utcNow, null)).ToList();
+            doneUtcTime = GetRaceDoneUtcTime(race.StartUtcTime.Value, timings);
+
+            // Once the race is done the passes of the pilots that were down are held for the marshal to include, rather than counted.
+            pilots = timings
+                .Select(timing => doneUtcTime.HasValue && !(timing.FinishedUtcTime <= doneUtcTime.Value)
+                    ? TimeRacePilot(race, trackId.Value, timing.Lane, utcNow, doneUtcTime).Pilot
+                    : timing.Pilot)
+                .ToList();
+        }
+        else
+        {
+            pilots = race.Lanes
+                .Select(lane => new OpenPracticeRacePilot(lane.Lane, lane.PilotId, lane.BandId, lane.FrequencyInMHz, null, [], [], [], false, null, lane.MinimumLapTime, lane.MaximumLapTime, [], null, null))
+                .ToList();
+        }
+
+        Guid? lapGateTimerId = trackId.HasValue && _trackDetectors.TryGetValue(trackId.Value, out var trackOrdinals)
+            ? trackOrdinals.Where(x => x.Value == 0).Select(x => (Guid?)x.Key).FirstOrDefault()
+            : null;
+
+        return new OpenPracticeRace(race.RaceId, race.SessionId, race.LapCount, race.Countdown, race.StartUtcTime.Value, race.StartSoftwareTime, race.EndUtcTime, status, pilots, utcNow, lapGateTimerId, doneUtcTime);
+    }
+
+    /// <summary>A race pilot's timing, with when they finished and were down, so when the race was done can be worked out.</summary>
+    private sealed record RacePilotTiming(OpenPracticeRaceLaneConfiguration Lane, OpenPracticeRacePilot Pilot, DateTime? FinishedUtcTime)
+    {
+        public bool IsDoneAt(DateTime utcTime) => FinishedUtcTime <= utcTime || Pilot.DownPeriods.Any(x => x.Covers(utcTime));
+    }
+
+    /// <summary>
+    /// The first moment no pilot was in the air: every pilot had finished or was down at once. It can only be a moment a pilot
+    /// finished or went down. Null while any pilot is still racing.
+    /// </summary>
+    private static DateTime? GetRaceDoneUtcTime(DateTime startUtcTime, IReadOnlyList<RacePilotTiming> timings)
+    {
+        if (timings.Count == 0)
+        {
+            return null;
+        }
+
+        return timings
+            .SelectMany(x => x.Pilot.DownPeriods.Select(period => (DateTime?)period.StartUtcTime).Append(x.FinishedUtcTime))
+            .OfType<DateTime>()
+            .Where(x => x >= startUtcTime)
+            .Order()
+            .Cast<DateTime?>()
+            .FirstOrDefault(candidate => timings.All(timing => timing.IsDoneAt(candidate!.Value)));
+    }
+
+    /// <summary>
+    /// Works out the pilot's race from their lap gate detections after the race start: the first counted pass is their whole shot
+    /// and each counted pass after it completes a lap.
+    /// <para>
+    /// Laps are judged only by the lap time limits set for the pilot when the race was set up, never the session's or the pilot's
+    /// practice limits, so changing those afterwards can't change the race. A pass under the minimum is ignored and the lap carries
+    /// on. The maximum never stops a lap counting: it's how long the pilot can go without a counted pass (from the start to the whole
+    /// shot, then from pass to pass) before they're taken to have crashed or landed, so they're down. A down pilot that passes the
+    /// gate again is back in the air, and that pass counts as usual (completing the long lap, or as their whole shot). Ending the
+    /// pilot's pack during the race puts them down for good. With no maximum, a pilot is never down unless their pack is ended.
+    /// </para>
+    /// <para>
+    /// The race is done once no pilot is in the air (see <see cref="GetRaceDoneUtcTime"/>). Passes after that by a pilot who was
+    /// down then (given <paramref name="doneUtcTime"/>) are held rather than counted, unless the marshal has marked them valid. A
+    /// detection's validity is only decided automatically until the marshal sets it, so marking a held pass valid includes it, and
+    /// invalidating it excludes it, using the same detection status as any other correction.
+    /// </para>
+    /// <para>
+    /// Passes keep counting past the race's lap count (as extra laps) rather than the race stopping at it, so a false detection
+    /// that cut a lap short shows up as an extra lap and can be found and invalidated before the race is completed.
+    /// Passes after the race ended, or after the pilot's pack was ended, don't count.
+    /// </para>
+    /// </summary>
+    private RacePilotTiming TimeRacePilot(RaceState race, Guid trackId, OpenPracticeRaceLaneConfiguration lane, DateTime utcNow, DateTime? doneUtcTime)
+    {
+        DateTime startUtcTime = race.StartUtcTime!.Value;
+        DateTime? packEndUtcTime = _packEnds.Values
+            .Where(x => x.SessionId == race.SessionId && x.PilotId == lane.PilotId && x.UtcTime >= startUtcTime)
+            .Where(x => !race.EndUtcTime.HasValue || x.UtcTime <= race.EndUtcTime.Value)
+            .Select(x => (DateTime?)x.UtcTime)
+            .Min();
+        DateTime? stopUtcTime = new[] { race.EndUtcTime, packEndUtcTime }.Where(x => x.HasValue).Min();
+
+        IEnumerable<Detection> lapGatePasses = GetPilotDetections(race.SessionId, trackId, lane.PilotId)
+            .Where(x => x.UtcTime >= startUtcTime && (!stopUtcTime.HasValue || x.UtcTime <= stopUtcTime.Value) && IsLapGateDetection(x))
+            .OrderBy(x => x.UtcTime);
+
+        TimeSpan RaceTimeOf(Detection detection) => CalculateDuration(null, null, race.StartSoftwareTime, startUtcTime, detection.TimerId, detection.HardwareTime, detection.SoftwareTime, detection.UtcTime);
+
+        Detection? holeshot = null;
+        Detection? lapStart = null;
+        List<OpenPracticeRaceLap> allLaps = new();
+        List<OpenPracticeRacePass> passes = new();
+        List<OpenPracticeRaceDownPeriod> downPeriods = new();
+
+        foreach (Detection detection in lapGatePasses)
+        {
+            bool isAfterRaceDone = doneUtcTime.HasValue && detection.UtcTime > doneUtcTime.Value;
+
+            if (!detection.IsValid)
+            {
+                passes.Add(new OpenPracticeRacePass(detection, OpenPracticeRacePassType.Invalid, null, null, RaceTimeOf(detection), isAfterRaceDone));
+                continue;
+            }
+
+            // A pass the marshal has marked valid (including one they added) is included; the rest are held until they do.
+            if (isAfterRaceDone && !detection.IsStatusSet)
+            {
+                passes.Add(new OpenPracticeRacePass(detection, OpenPracticeRacePassType.Held, null, null, RaceTimeOf(detection), isAfterRaceDone));
+                continue;
+            }
+
+            // Down when the time ran out, back in the air with this pass, which still counts.
+            if (lane.MaximumLapTime.HasValue)
+            {
+                TimeSpan sinceLastPass = lapStart == null ? RaceTimeOf(detection) : CalculateDuration(lapStart, detection);
+                if (sinceLastPass > lane.MaximumLapTime.Value)
+                {
+                    downPeriods.Add(new OpenPracticeRaceDownPeriod((lapStart?.UtcTime ?? startUtcTime) + lane.MaximumLapTime.Value, detection.UtcTime));
+                }
+            }
+
+            if (lapStart == null)
+            {
+                holeshot = detection;
+                lapStart = detection;
+                passes.Add(new OpenPracticeRacePass(detection, OpenPracticeRacePassType.Holeshot, null, null, RaceTimeOf(detection), isAfterRaceDone));
+                continue;
+            }
+
+            TimeSpan lapTime = CalculateDuration(lapStart, detection);
+            if (lane.MinimumLapTime.HasValue && lapTime < lane.MinimumLapTime.Value)
+            {
+                passes.Add(new OpenPracticeRacePass(detection, OpenPracticeRacePassType.TooShort, null, null, RaceTimeOf(detection), isAfterRaceDone));
+                continue;
+            }
+
+            OpenPracticeRaceLap lap = new((uint)allLaps.Count + 1, lapStart, detection, lapTime);
+            allLaps.Add(lap);
+            OpenPracticeRacePassType type = lap.LapNumber <= race.LapCount ? OpenPracticeRacePassType.Lap : OpenPracticeRacePassType.ExtraLap;
+            passes.Add(new OpenPracticeRacePass(detection, type, lap.LapNumber, lapTime, RaceTimeOf(detection), isAfterRaceDone));
+            lapStart = detection;
+        }
+
+        List<OpenPracticeRaceLap> laps = allLaps.Take((int)race.LapCount).ToList();
+        List<OpenPracticeRaceLap> extraLaps = allLaps.Skip((int)race.LapCount).ToList();
+
+        bool isFinished = laps.Count >= race.LapCount;
+        TimeSpan? raceTime = isFinished ? RaceTimeOf(laps[^1].EndDetection) : null;
+        DateTime? finishedUtcTime = isFinished ? laps[^1].EndDetection.UtcTime : null;
+
+        // With no counted pass since, the pilot is down once the maximum has passed: by now, or by when they stopped being timed.
+        DateTime? timeoutUtcTime = null;
+        if (lane.MaximumLapTime.HasValue)
+        {
+            DateTime timeout = (lapStart?.UtcTime ?? startUtcTime) + lane.MaximumLapTime.Value;
+            if (timeout <= (stopUtcTime ?? utcNow))
+            {
+                downPeriods.Add(new OpenPracticeRaceDownPeriod(timeout, null));
+            }
+            else if (!stopUtcTime.HasValue)
+            {
+                timeoutUtcTime = timeout;
+            }
+        }
+        if (packEndUtcTime.HasValue && !downPeriods.Any(x => x.Covers(packEndUtcTime.Value)))
+        {
+            downPeriods.Add(new OpenPracticeRaceDownPeriod(packEndUtcTime.Value, null));
+        }
+
+        // Once the pilot has finished, or the race is done, there's nothing left for them to race, so running out of time after that
+        // doesn't put them down. Going down at the moment the race was done is kept: it's what made the race done.
+        DateTime? raceOverUtcTime = new[] { finishedUtcTime, doneUtcTime }.Where(x => x.HasValue).Min();
+        if (raceOverUtcTime.HasValue)
+        {
+            downPeriods.RemoveAll(x => x.StartUtcTime > raceOverUtcTime.Value);
+            timeoutUtcTime = null;
+        }
+
+        DateTime? downUtcTime = downPeriods.Where(x => !x.EndUtcTime.HasValue).Select(x => (DateTime?)x.StartUtcTime).Min();
+        if (downUtcTime.HasValue)
+        {
+            timeoutUtcTime = null;
+        }
+
+        OpenPracticeRacePilot pilot = new(lane.Lane, lane.PilotId, lane.BandId, lane.FrequencyInMHz, holeshot, laps, extraLaps, passes, isFinished, raceTime, lane.MinimumLapTime, lane.MaximumLapTime, downPeriods.OrderBy(x => x.StartUtcTime).ToList(), downUtcTime, timeoutUtcTime);
+        return new RacePilotTiming(lane, pilot, finishedUtcTime);
     }
 }

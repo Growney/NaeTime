@@ -77,7 +77,25 @@ def on_subnet_change(value):
 def on_gateway_change(value):
     print(f"Gateway set to {value}")
 
+def on_hostname_change(value):
+    print(f"Hostname set to {value}")
+
+def hostname_error(name):
+    """Return why a hostname is invalid, or None. Same rules as the comms board:
+    1-24 of a-z, 0-9 and '-', not starting or ending with '-'."""
+    if not name:
+        return "Name Empty"
+    if name[0] == '-' or name[-1] == '-':
+        return "Name Bad '-'"
+    return None
+
 # --- Populate network menu ---
+# The hostname lets the server connect by name (<hostname> or <hostname>.local)
+# instead of IP, and applies with DHCP or a static address.
+hostname_item = network_menu.add_text_item("Hostname",
+                                           text="",
+                                           max_length=24,
+                                           on_change=on_hostname_change)
 dhcp_item = network_menu.add_toggle_item("DHCP",
                                           on_change=on_dhcp_toggle,
                                           initial=False)
@@ -97,13 +115,21 @@ def apply_network_config():
     ip      = ip_item.get_value()
     subnet  = subnet_item.get_value()
     gateway = gateway_item.get_value()
-    print(f"Applying network config: dhcp={dhcp} ip={ip} subnet={subnet} gateway={gateway}")
+    # Only send the hostname if the comms board reported one (older firmware doesn't support it)
+    hostname = hostname_item.get_value() if not hostname_item.disabled else None
+    print(f"Applying network config: dhcp={dhcp} ip={ip} subnet={subnet} gateway={gateway} hostname={hostname}")
+
+    error = hostname_error(hostname) if hostname is not None else None
+    if error is not None:
+        apply_item.label = "Apply: " + error
+        network_menu.redraw_item(apply_item)
+        return
 
     # The call below blocks for up to the timeout, so show that it is busy first
     apply_item.label = "Applying..."
     network_menu.redraw_item(apply_item)
 
-    result = uart_client.configure_network(dhcp, ip, subnet, gateway, timeout_ms=5000)
+    result = uart_client.configure_network(dhcp, ip, subnet, gateway, hostname=hostname, timeout_ms=5000)
     if result is True:
         message = "Applied OK"
     elif result is False:
@@ -121,10 +147,12 @@ def apply_network_config():
 apply_item = network_menu.add_item("Apply", callback=apply_network_config)
 network_menu.add_back_item()
 
-# Start with static fields disabled until we know the DHCP state
+# Start with static fields disabled until we know the DHCP state,
+# and the hostname disabled until the comms board reports it
 ip_item.disabled = True
 subnet_item.disabled = True
 gateway_item.disabled = True
+hostname_item.disabled = True
 
 # --- Radio menu ---
 radio_menu = Menu(tft, dpad, title="Radio Config")
@@ -136,14 +164,55 @@ radio_status_item.disabled = True
 # Cached lane configurations retrieved from the comms board.
 _lane_configs = []
 
+# RX5808 module sockets on the comms board, and the most lanes a node can have.
+MODULE_COUNT = 8
+MAX_LANES = 8
+
+# Lanes per module (0 = not fitted) reported by the comms board, or None if it
+# didn't answer (older firmware: one lane per module).
+_lanes_per_module = None
+
+
+def lane_modules(lanes_per_module):
+    """Return the module serving each lane, in lane order.
+
+    Same rule as the comms board (ModuleLayout.h): lane numbers are handed out
+    round robin, one per fitted module in socket order, then a second lane for
+    each module with two or more, and so on.
+    """
+    modules = []
+    for round_index in range(MAX_LANES):
+        for module, count in enumerate(lanes_per_module):
+            if count > round_index and len(modules) < MAX_LANES:
+                modules.append(module)
+    return modules
+
 def _refresh_channel_list(band_list_idx):
     """Replace the channel item's values list for the given band."""
     radio_channel_item.values = get_channel_display_values(band_list_idx)
     radio_channel_item.value_index = 0
 
 
+def _update_lane_module_info(lane_idx):
+    """Show which module the selected lane is on, and whether it is shared."""
+    if _lanes_per_module is None:
+        radio_lane_module_item.label = "Module: {}".format(lane_idx)
+        return
+    modules = lane_modules(_lanes_per_module)
+    if lane_idx < len(modules):
+        module = modules[lane_idx]
+        shared = _lanes_per_module[module]
+        if shared > 1:
+            radio_lane_module_item.label = "Module {} (1 of {})".format(module, shared)
+        else:
+            radio_lane_module_item.label = "Module {}".format(module)
+    else:
+        radio_lane_module_item.label = "Module: none"
+
+
 def _load_lane_into_editor(lane_idx):
     """Populate band / channel / custom-freq items from the cached lane config."""
+    _update_lane_module_info(lane_idx)
     if lane_idx < len(_lane_configs):
         cfg = _lane_configs[lane_idx]
         band_id  = cfg['band_id']
@@ -173,9 +242,14 @@ def on_radio_lane_change(value):
     if radio_menu.visible:
         radio_menu._draw_full_menu()
 
+# max_value is set from the comms board's lane count when the menu opens
 radio_lane_item = radio_menu.add_numeric_item(
-    "Lane", value=0, increment=1, min_value=0, max_value=7,
+    "Lane", value=0, increment=1, min_value=0, max_value=MAX_LANES - 1,
     on_change=on_radio_lane_change, live_update=True)
+
+# Which module the selected lane is on (information only)
+radio_lane_module_item = radio_menu.add_item("Module: -")
+radio_lane_module_item.disabled = True
 
 
 def on_radio_band_change(value):
@@ -245,26 +319,137 @@ def apply_radio_config():
         radio_menu._draw_item(0, False)  # refresh status row
 
 radio_menu.add_item("Apply", callback=apply_radio_config)
+
+# --- Module lanes submenu (Radio > Module Lanes) ---
+# Sets how many lanes each RX5808 module serves, for boards that don't have all
+# 8 modules fitted. 0 = no module in that socket. A module with several lanes
+# is retuned from lane to lane. Lane numbers are handed out round robin over
+# the fitted modules (see lane_modules), e.g. 4 modules with 2 lanes each:
+# module 0 = lanes 0 and 4, module 1 = lanes 1 and 5, ...
+module_menu = Menu(tft, dpad, title="Module Lanes")
+
+module_status_item = module_menu.add_item("Status: Unknown")
+module_status_item.disabled = True
+
+
+def _module_lane_values():
+    return [item.get_value() for item in module_items]
+
+
+def _update_module_total():
+    total = sum(_module_lane_values())
+    if total == 0:
+        module_total_item.label = "Total: 0 (need 1+)"
+    elif total > MAX_LANES:
+        module_total_item.label = "Total: {} (max {})".format(total, MAX_LANES)
+    else:
+        module_total_item.label = "Total: {} lanes".format(total)
+    module_menu.redraw_item(module_total_item)
+
+
+def on_module_lanes_change(value):
+    _update_module_total()
+
+
+module_items = []
+for _module in range(MODULE_COUNT):
+    module_items.append(module_menu.add_numeric_item(
+        "Module {}".format(_module), value=1, increment=1, min_value=0, max_value=MAX_LANES,
+        on_change=on_module_lanes_change, live_update=True))
+
+module_total_item = module_menu.add_item("Total: -")
+module_total_item.disabled = True
+
+
+def apply_module_lanes():
+    """Send the lanes per module to the comms board."""
+    lanes_per_module = _module_lane_values()
+    total = sum(lanes_per_module)
+    if total < 1 or total > MAX_LANES:
+        module_apply_item.label = "Apply: Need 1-{}".format(MAX_LANES)
+        module_menu.redraw_item(module_apply_item)
+        return
+
+    # Retuning every module takes a moment, so show that it is busy first
+    module_apply_item.label = "Applying..."
+    module_menu.redraw_item(module_apply_item)
+
+    result = uart_client.configure_module_lanes(lanes_per_module, timeout_ms=5000)
+    if result is True:
+        message = "Applied OK"
+        # Lane numbers have changed, so reload the radio menu's lanes
+        _refresh_radio_data()
+    elif result is False:
+        message = "Apply Failed"
+    else:
+        message = "Apply Timeout"
+    print("Module lanes apply result:", message)
+    module_apply_item.label = "Apply: " + message
+    module_status_item.label = message
+    module_menu.redraw_item(module_apply_item)
+    module_menu.redraw_item(module_status_item)
+
+
+module_apply_item = module_menu.add_item("Apply", callback=apply_module_lanes)
+module_menu.add_back_item()
+
+
+def open_module_menu():
+    """Load the module layout from the comms board, then open the submenu."""
+    if _lanes_per_module is not None:
+        for item, count in zip(module_items, _lanes_per_module):
+            item._value = count
+        module_status_item.label = "Lanes: {}".format(sum(_lanes_per_module))
+    else:
+        for item in module_items:
+            item._value = 1
+        module_status_item.label = "Not supported"
+    module_apply_item.label = "Apply"
+    module_menu.set_item_disabled(module_apply_item, _lanes_per_module is None)
+    _update_module_total()
+    radio_menu.open_submenu(module_menu)
+
+
+radio_menu.add_item("Module Lanes", callback=open_module_menu)
 radio_menu.add_back_item()
 
-def open_radio_menu():
-    """Query the comms board for lane configurations, populate the menu, then open it."""
-    global _lane_configs
+
+def _refresh_radio_data():
+    """Query the comms board for the module layout and lane configurations and
+    load them into the radio menu."""
+    global _lane_configs, _lanes_per_module
+
+    modules = uart_client.query_module_configuration(timeout_ms=2000)
+    print(f"Queried module configuration: {modules}")
+    if modules is not None:
+        _lanes_per_module = modules['lanes_per_module']
+        lane_count = modules['lane_count']
+    else:
+        # Older comms board firmware: one lane per module
+        _lanes_per_module = None
+        lane_count = MAX_LANES
+    radio_lane_item.max_value = max(0, lane_count - 1)
+
     result = uart_client.query_lane_configurations(lane_mask=0xFF, timeout_ms=5000)
     print(f"Queried lane configurations: {result}")
+    radio_lane_item._value = 0
     if result is not None:
         _lane_configs = result['lanes']
         radio_status_item.label = "Lanes OK ({})".format(len(_lane_configs))
         # Initialise display with lane 0 values.
-        radio_lane_item._value = 0
         _load_lane_into_editor(0)
     else:
         _lane_configs = []
         radio_status_item.label = "Status: Error"
-        radio_lane_item._value = 0
+        _update_lane_module_info(0)
         radio_band_item.value_index = 0
         _refresh_channel_list(0)
         radio_custom_freq_item._value = 5800
+
+
+def open_radio_menu():
+    """Query the comms board for lane configurations, populate the menu, then open it."""
+    _refresh_radio_data()
     menu.open_submenu(radio_menu)
 
 # --- Tests menu ---
@@ -375,8 +560,15 @@ def open_network_menu():
         network_menu.set_item_disabled(ip_item, dhcp)
         network_menu.set_item_disabled(subnet_item, dhcp)
         network_menu.set_item_disabled(gateway_item, dhcp)
+
+        # Older comms board firmware doesn't report a hostname
+        hostname = result.get('hostname')
+        if hostname is not None:
+            hostname_item.set_value(hostname)
+        network_menu.set_item_disabled(hostname_item, hostname is None)
     else:
         network_status_item.label = "Net: Unknown"
+        network_menu.set_item_disabled(hostname_item, True)
 
     # Clear any result left over from the last time the menu was open
     apply_item.label = "Apply"

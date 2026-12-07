@@ -1,12 +1,14 @@
 ﻿using System.Linq;
 
 namespace NaeTime.Query.Abstractions.Models;
+/// <param name="PilotLastLapGateDetections">pilotId -> the id of their most recent lap gate detection; pilots without one are left out.</param>
 public record SessionTimingInformation(
     IDictionary<Guid, IEnumerable<TimingMoment>> Moments,
     IDictionary<Guid, IDictionary<Guid, Detection>> PilotDetections,
     IDictionary<Guid, IEnumerable<IEnumerable<OpenPracticeLap>>> PilotLapGroups,
     IDictionary<Guid, IDictionary<uint, OpenPracticeLapRecord>> PilotLapRecords,
-    IDictionary<uint, IEnumerable<OpenPracticeLapRecord>> SessionLapRecords)
+    IDictionary<uint, IEnumerable<OpenPracticeLapRecord>> SessionLapRecords,
+    IDictionary<Guid, Guid>? PilotLastLapGateDetections = null)
 {
     /// <summary>
     /// True when every timing moment produced by the detection is a split moment, i.e. it came from a split detector

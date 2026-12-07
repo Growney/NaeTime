@@ -22,7 +22,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    font-size: 0.9rem;
+    font-size: var(--nt-text-md);
 }
 
     .nt-bar-label > a, .nt-bar-label > span:last-child {
@@ -50,8 +50,8 @@
 
 .nt-bar-track {
     position: relative;
-    height: 22px;
-    padding-right: 96px;
+    height: 18px;
+    padding-right: 88px;
 }
 
 .nt-bar-area {
@@ -63,7 +63,7 @@
     position: absolute;
     left: 0;
     top: 2px;
-    height: 18px;
+    height: 14px;
     border-radius: 0 4px 4px 0;
     transition: width 300ms ease;
 }
@@ -73,7 +73,7 @@
     top: 50%;
     transform: translateY(-50%);
     white-space: nowrap;
-    font-size: 0.85rem;
+    font-size: var(--nt-text-sm);
     font-variant-numeric: tabular-nums;
     color: var(--mud-palette-text-primary);
 }
@@ -87,7 +87,7 @@
     border: 1px solid var(--mud-palette-lines-default);
     border-radius: 6px;
     padding: 4px 8px;
-    font-size: 0.78rem;
+    font-size: var(--nt-text-xs);
     white-space: nowrap;
     color: var(--mud-palette-text-primary);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);

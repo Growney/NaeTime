@@ -5,7 +5,7 @@ using NaeTime.Announcer.Models;
 using System.Threading.Channels;
 
 namespace NaeTime.Announcer;
-public class Announcer(ILogger<Announcer> logger, Channel<Announcement> announcementChannel, IAnnouncementFilter filter,  ISpeechProvider speechProvider) : BackgroundService
+public class Announcer(ILogger<Announcer> logger, Channel<Announcement> announcementChannel, IAnnouncementFilter filter, ISpeechProvider speechProvider, AnnouncerQuietPeriod quietPeriod) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -15,12 +15,24 @@ public class Announcer(ILogger<Announcer> logger, Channel<Announcement> announce
             try
             {
                 Announcement nextAnnouncement = await announcementChannel.Reader.ReadAsync(stoppingToken);
+                await quietPeriod.WaitAsync(stoppingToken);
+
+                if (nextAnnouncement.ExpiresUtc < DateTime.UtcNow)
+                {
+                    continue;
+                }
                 if (!await filter.ShouldAnnounce(nextAnnouncement))
                 {
                     continue;
                 }
 
-                await speechProvider.SpeakAsync(nextAnnouncement.Message);
+                string? message = nextAnnouncement.GetMessageWhenSpoken is null ? nextAnnouncement.Message : nextAnnouncement.GetMessageWhenSpoken();
+                if (string.IsNullOrWhiteSpace(message))
+                {
+                    continue;
+                }
+
+                await speechProvider.SpeakAsync(message);
             }
             catch (OperationCanceledException)
             {

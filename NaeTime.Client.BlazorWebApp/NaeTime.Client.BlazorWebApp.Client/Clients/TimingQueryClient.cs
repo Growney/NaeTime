@@ -64,6 +64,15 @@ public class TimingQueryClient : ITimingQueryHandler
         return await GetFromJsonOrNullAsync<Detection>($"/api/timing/session/{sessionId}/track/{trackId}/pilot/{pilotId}/lastdetection").ConfigureAwait(false);
     }
 
+    public Task<OpenPracticeRace?> GetRace(Guid raceId)
+        => GetFromJsonOrNullAsync<OpenPracticeRace>($"/api/timing/race/{raceId}");
+
+    public Task<OpenPracticeRace?> GetLatestRace(Guid sessionId)
+        => GetFromJsonOrNullAsync<OpenPracticeRace>($"/api/timing/session/{sessionId}/race/latest");
+
+    public async Task<IReadOnlyList<OpenPracticeRace>> GetSessionRaces(Guid sessionId)
+        => await GetFromJsonOrNullAsync<List<OpenPracticeRace>>($"/api/timing/session/{sessionId}/races").ConfigureAwait(false) ?? [];
+
     private record PilotLapTimeOverridesDto(double? MinimumLapTimeMs, double? MaximumLapTimeMs);
 
     public async Task<(TimeSpan? MinimumLapTime, TimeSpan? MaximumLapTime)> GetPilotLapTimeOverrides(Guid sessionId, Guid pilotId)
@@ -73,4 +82,7 @@ public class TimingQueryClient : ITimingQueryHandler
         return (dto.MinimumLapTimeMs.HasValue ? TimeSpan.FromMilliseconds(dto.MinimumLapTimeMs.Value) : null,
                 dto.MaximumLapTimeMs.HasValue ? TimeSpan.FromMilliseconds(dto.MaximumLapTimeMs.Value) : null);
     }
+
+    public async Task<IReadOnlyList<PilotLapTimeOverrides>> GetSessionLapTimeOverrides(Guid sessionId)
+        => await GetFromJsonOrNullAsync<List<PilotLapTimeOverrides>>($"/api/timing/session/{sessionId}/lap-time-overrides").ConfigureAwait(false) ?? [];
 }

@@ -37,7 +37,7 @@ builder.Services.AddEsp32NodeTimers();
 
 builder.Services.AddSingleton<IRssiConsumer, RssiDistributionService>();
 
-builder.Services.AddAnnouncer<ServerSpeech>();
+builder.Services.AddAnnouncer<ServerSpeech, ServerTonePlayer>();
 builder.Services.AddHostedService<IntegrationEventDistributionService>();
 
 builder.Services.AddRazorComponents()

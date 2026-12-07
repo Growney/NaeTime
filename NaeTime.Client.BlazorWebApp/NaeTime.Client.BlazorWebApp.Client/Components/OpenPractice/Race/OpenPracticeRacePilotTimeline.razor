@@ -1,0 +1,565 @@
+@using NaeTime.Hardware.Frequency
+@using NaeTime.Query.Abstractions.Models
+@implements IDisposable
+
+@* A racing pilot's marshalling column while their race is on show: where they are in the race, and a timeline of every pass of
+   the gate since the start, with the tools to fix false or missed detections. *@
+@if (_pilot != null)
+{
+    <div class="race-timeline-header">
+        <div class="d-flex align-center gap-2">
+            <span class="race-pilot-dot" style="@(string.IsNullOrEmpty(PilotColour) ? null : $"background-color: {PilotColour};")"></span>
+            <MudText Typo="Typo.h6" Class="flex-grow-1 text-truncate" title="@PilotName">@PilotName</MudText>
+            @if (Race.Status != OpenPracticeRaceStatus.CountingDown && _position.HasValue)
+            {
+                <MudChip T="string" Size="Size.Small" Color="@PositionColour" Variant="Variant.Filled" Class="ma-0">P@(_position)</MudChip>
+            }
+            @if (OnShowOverall.HasDelegate)
+            {
+                <MudTooltip Text="Back to the pilot's overall practice timeline">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Timeline" OnClick="OnShowOverall">Overall</MudButton>
+                </MudTooltip>
+            }
+        </div>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+            Race · lane @_pilot.Lane · @GetFrequencyName(_pilot.BandId, _pilot.FrequencyInMHz) · min @FormatLimit(_pilot.MinimumLapTime) · max @FormatLimit(_pilot.MaximumLapTime)
+        </MudText>
+
+        <div class="race-facts">
+            <div class="race-fact">
+                <span class="race-fact-label">Laps</span>
+                <span class="race-fact-value">@_pilot.LapsCompleted / @Race.LapCount</span>
+                @if (_pilot.ExtraLaps.Count > 0)
+                {
+                    <MudTooltip Text="Laps counted after the race's laps were complete. A false detection may have cut a lap short.">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ma-0">+@_pilot.ExtraLaps.Count extra</MudChip>
+                    </MudTooltip>
+                }
+            </div>
+            <div class="race-fact">
+                <span class="race-fact-label">@(_pilot.IsFinished ? "Race time" : "Current lap")</span>
+                <span class="race-fact-value">@(_pilot.IsFinished ? LapTimeFormat.Format(_pilot.RaceTime) : IsDown ? "Down" : CurrentLapText)</span>
+            </div>
+            <div class="race-fact">
+                <span class="race-fact-label">Whole shot</span>
+                <span class="race-fact-value">@LapTimeFormat.Format(_pilot.Passes.FirstOrDefault(x => x.Type == OpenPracticeRacePassType.Holeshot)?.RaceTime)</span>
+            </div>
+            <div class="race-fact">
+                <span class="race-fact-label">Best lap</span>
+                <span class="race-fact-value">@LapTimeFormat.Format(_personalBest)</span>
+            </div>
+        </div>
+    </div>
+
+    @if (CanReview && Race.LapGateTimerId.HasValue)
+    {
+        <div class="race-add-pass d-flex align-center gap-2">
+            <MudNumericField T="double?" Value="_newPassSeconds" ValueChanged="x => _newPassSeconds = x"
+                             Label="Missed pass at (s)" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" Format="0.000" Class="race-pass-time" />
+            <MudTooltip Text="Add a pass of the gate the timer missed, at this time after the start">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                           Disabled="@(_isBusy || _newPassSeconds is not > 0)" OnClick="AddPass">Add</MudButton>
+            </MudTooltip>
+        </div>
+    }
+    @if (_error != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="my-1">@_error</MudAlert>
+    }
+
+    <div class="race-timeline">
+        @if (Race.Status == OpenPracticeRaceStatus.Finished && Race.EndUtcTime.HasValue)
+        {
+            <div class="rt-item rt-event">
+                <span class="rt-dot rt-dot-info"></span>
+                <span class="rt-event-text">Race completed</span>
+            </div>
+        }
+        @if (Race.Status == OpenPracticeRaceStatus.Running && !_pilot.IsFinished && !IsDown && _pilot.Holeshot != null)
+        {
+            <div class="rt-item">
+                <span class="rt-dot rt-dot-open"></span>
+                <div class="rt-header">
+                    <span class="rt-label">Lap @(_pilot.LapsCompleted + _pilot.ExtraLaps.Count + 1)</span>
+                    <span class="rt-time mud-text-secondary">@CurrentLapText</span>
+                </div>
+                @if (_splits.CurrentLap != null)
+                {
+                    @SplitBar(_splits.CurrentLap, true)
+                }
+            </div>
+        }
+        @{
+            // Newest first, like the passes they sit among.
+            IReadOnlyList<TimelineMarker> markers = GetMarkers();
+            int nextMarker = 0;
+        }
+        @foreach (OpenPracticeRacePass pass in _pilot.Passes.Reverse())
+        {
+            while (nextMarker < markers.Count && markers[nextMarker].UtcTime >= pass.Detection.UtcTime)
+            {
+                @MarkerItem(markers[nextMarker])
+                nextMarker++;
+            }
+            Guid detectionId = pass.Detection.Id;
+            bool isLap = pass.Type is OpenPracticeRacePassType.Lap or OpenPracticeRacePassType.ExtraLap;
+            <div class="rt-item hidden-hover-parent @(isLap ? "rt-lap" : "rt-event") @GetPassClass(pass.Type)">
+                <span class="rt-dot @GetDotClass(pass)"></span>
+                <div class="rt-header">
+                    <span class="rt-label">@GetPassLabel(pass)</span>
+                    @if (pass.LapTime.HasValue)
+                    {
+                        <span class="rt-time @GetLapTimeClass(pass)">@LapTimeFormat.Format(pass.LapTime)</span>
+                    }
+                    <span class="rt-race-time mud-text-secondary" title="Time since the start">@LapTimeFormat.Format(pass.RaceTime)</span>
+                </div>
+                @if (isLap && _splits.Laps.TryGetValue(detectionId, out IReadOnlyList<SplitCell>? lapSplits))
+                {
+                    @SplitBar(lapSplits, false)
+                }
+                @if (CanReview)
+                {
+                    <div class="rt-actions">
+                        @switch (pass.Type)
+                        {
+                            case OpenPracticeRacePassType.Held:
+                                <MudTooltip Text="Include: mark this pass valid so it counts, though it came after the race was done">
+                                    <MudIconButton Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Check" Disabled="_isBusy" OnClick="() => SetPassValid(detectionId, true)" />
+                                </MudTooltip>
+                                <MudTooltip Text="Invalidate: a false detection">
+                                    <MudIconButton Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Block" Disabled="_isBusy" OnClick="() => SetPassValid(detectionId, false)" />
+                                </MudTooltip>
+                                break;
+                            case OpenPracticeRacePassType.Holeshot:
+                            case OpenPracticeRacePassType.Lap:
+                            case OpenPracticeRacePassType.ExtraLap:
+                                <MudTooltip Text="@(pass.IsAfterRaceDone ? "Invalidate: stop counting this pass, which came after the race was done" : "Invalidate: a false detection")">
+                                    <MudIconButton Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Block" Disabled="_isBusy" OnClick="() => SetPassValid(detectionId, false)" />
+                                </MudTooltip>
+                                break;
+                            case OpenPracticeRacePassType.Invalid:
+                                <MudTooltip Text="Restore this detection">
+                                    <MudIconButton Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Check" Disabled="_isBusy" OnClick="() => SetPassValid(detectionId, true)" />
+                                </MudTooltip>
+                                break;
+                        }
+                        @if (pass.LapTime.HasValue && Race.LapGateTimerId.HasValue)
+                        {
+                            TimeSpan midpoint = pass.RaceTime - pass.LapTime.Value / 2;
+                            <MudTooltip Text="The timer missed a pass during this lap: fill in a missed pass from halfway through it">
+                                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.AddCircleOutline" Disabled="_isBusy" OnClick="() => _newPassSeconds = Math.Round(midpoint.TotalSeconds, 3)" />
+                            </MudTooltip>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        @for (; nextMarker < markers.Count; nextMarker++)
+        {
+            @MarkerItem(markers[nextMarker])
+        }
+        <div class="rt-item rt-event hidden-hover-parent">
+            <span class="rt-dot rt-dot-info"></span>
+            <span class="rt-event-text">@(Race.Status == OpenPracticeRaceStatus.CountingDown ? "Waiting for the start" : "Race start")</span>
+            @if (OnRematch.HasDelegate && Race.Status != OpenPracticeRaceStatus.CountingDown)
+            {
+                <div class="rt-actions">
+                    <MudTooltip Text="@(CanRematch ? "Rematch: race again with the same setup, changing pilots if you need to" : "Rematch: wait for the race in progress to end")">
+                        <MudIconButton Size="Size.Small" Color="Color.Primary" Icon="@Icons.Material.Filled.Autorenew" Class="rematch-button" Disabled="!CanRematch" OnClick="OnRematch" />
+                    </MudTooltip>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public OpenPracticeRace Race { get; set; } = null!;
+    [Parameter]
+    [EditorRequired]
+    public Guid PilotId { get; set; }
+    [Parameter]
+    public string? PilotName { get; set; }
+    [Parameter]
+    public string? PilotColour { get; set; }
+    /// <summary>Raised when the marshal wants the pilot's overall practice timeline back.</summary>
+    [Parameter]
+    public EventCallback OnShowOverall { get; set; }
+    /// <summary>Raised when the marshal wants to race this race again.</summary>
+    [Parameter]
+    public EventCallback OnRematch { get; set; }
+    /// <summary>Whether a rematch can be started now: not while a race is in progress.</summary>
+    [Parameter]
+    public bool CanRematch { get; set; }
+    /// <summary>The number of splits in a lap of the track; zero when the track only has a lap gate.</summary>
+    [Parameter]
+    public int SplitCount { get; set; }
+
+    [Inject]
+    private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
+    [Inject]
+    private IDetectionCommandHandler DetectionCommandHandler { get; set; } = null!;
+    [Inject]
+    private TimingService TimingService { get; set; } = null!;
+
+    private record SplitCell(byte Number, TimeSpan? Duration, Guid? DetectionId, bool EndsAtLapGate);
+    /// <summary>A pilot's race splits: those of each lap they completed, by the pass that completed it, and of the lap they're on.</summary>
+    private record PilotRaceSplits(IReadOnlyDictionary<Guid, IReadOnlyList<SplitCell>> Laps, IReadOnlyList<SplitCell>? CurrentLap);
+    private static readonly PilotRaceSplits NoSplits = new(new Dictionary<Guid, IReadOnlyList<SplitCell>>(), null);
+    private static readonly IReadOnlyDictionary<byte, TimeSpan> NoBestSplits = new Dictionary<byte, TimeSpan>();
+
+    private PilotRaceSplits _splits = NoSplits;
+    private IReadOnlyDictionary<byte, TimeSpan> _personalBestSplits = NoBestSplits;
+    private IReadOnlyDictionary<byte, TimeSpan> _raceBestSplits = NoBestSplits;
+
+    private OpenPracticeRacePilot? _pilot;
+    private int? _position;
+    private TimeSpan? _personalBest;
+    private TimeSpan? _raceBest;
+    // Server time minus this browser's time, so the current lap is timed right even if the clocks differ.
+    private TimeSpan _serverClockOffset;
+    private double? _newPassSeconds;
+    private bool _isBusy;
+    private string? _error;
+    private Timer? _clockTimer;
+
+    // Passes can be corrected while the race runs and after it's completed (the results pages follow any changes).
+    private bool CanReview => Race.Status is OpenPracticeRaceStatus.Running or OpenPracticeRaceStatus.Finished;
+
+    protected override void OnParametersSet()
+    {
+        _serverClockOffset = Race.AsOfUtcTime - DateTime.UtcNow;
+        _pilot = Race.Pilots.FirstOrDefault(x => x.PilotId == PilotId);
+
+        IReadOnlyList<OpenPracticeRacePilot> standings = Race.GetStandings();
+        int index = standings.ToList().FindIndex(x => x.PilotId == PilotId);
+        _position = index >= 0 && (_pilot?.Holeshot != null || _pilot?.IsFinished == true) ? index + 1 : null;
+
+        _personalBest = _pilot?.Laps.Select(x => (TimeSpan?)x.Duration).Min();
+        _raceBest = Race.Pilots.SelectMany(x => x.Laps).Select(x => (TimeSpan?)x.Duration).Min();
+        ReadSplits();
+
+        // Only tick while the pilot is still racing: their current lap runs, and they can time out (go down) without the race being reloaded.
+        bool isFlying = Race.Status == OpenPracticeRaceStatus.Running && _pilot != null && !_pilot.IsFinished && !_pilot.IsDown;
+        if (isFlying && _clockTimer == null)
+        {
+            _clockTimer = new Timer(_ => _ = InvokeAsync(StateHasChanged), null, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+        }
+        else if (!isFlying && _clockTimer != null)
+        {
+            _clockTimer.Dispose();
+            _clockTimer = null;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        // Splits come from the pilots' practice timing, which can change without the race changing.
+        TimingService.Changed += OnTimingChanged;
+    }
+
+    private void OnTimingChanged(TimingChange change)
+    {
+        if (!Race.Pilots.Any(x => change.Affects(Race.SessionId, TimingData.PilotTiming, x.PilotId)))
+        {
+            return;
+        }
+        _ = InvokeAsync(() =>
+        {
+            ReadSplits();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Reads the splits of each race pilot's laps from their timing, for this pilot's split bars and the race's fastest splits.
+    /// Like the laps, purple is the race's fastest split and green the pilot's best, from the race's laps and the laps being flown.
+    /// </summary>
+    private void ReadSplits()
+    {
+        _splits = NoSplits;
+        _personalBestSplits = NoBestSplits;
+        List<SplitCell> raceSplits = new();
+        foreach (OpenPracticeRacePilot pilot in Race.Pilots)
+        {
+            PilotRaceSplits splits = GetPilotSplits(pilot);
+            List<SplitCell> pilotRaceSplits = pilot.Passes
+                .Where(x => x.Type == OpenPracticeRacePassType.Lap)
+                .SelectMany(x => splits.Laps.TryGetValue(x.Detection.Id, out IReadOnlyList<SplitCell>? cells) ? cells : [])
+                .Concat(splits.CurrentLap ?? [])
+                .ToList();
+            raceSplits.AddRange(pilotRaceSplits);
+
+            if (pilot.PilotId == PilotId)
+            {
+                _splits = splits;
+                _personalBestSplits = GetBestSplits(pilotRaceSplits);
+            }
+        }
+        _raceBestSplits = GetBestSplits(raceSplits);
+    }
+
+    private static IReadOnlyDictionary<byte, TimeSpan> GetBestSplits(IEnumerable<SplitCell> cells) => cells
+        .Where(x => x.Duration.HasValue)
+        .GroupBy(x => x.Number)
+        .ToDictionary(x => x.Key, x => x.Min(cell => cell.Duration!.Value));
+
+    /// <summary>
+    /// The pilot's splits, from their timing, put with the race lap they were flown in: the splits between the pass that started a
+    /// lap (the whole shot or a counted lap) and the pass that completed it. None when the track has no splits.
+    /// </summary>
+    private PilotRaceSplits GetPilotSplits(OpenPracticeRacePilot pilot)
+    {
+        SessionPilotTimingInfo? timing = TimingService.GetPilotTiming(Race.SessionId, pilot.PilotId);
+        if (timing == null)
+        {
+            return NoSplits;
+        }
+
+        var splits = timing.Moments
+            .Where(x => x.Type == TimingMoment.TimingMomentType.SplitCompleted && x.SplitNumber.HasValue && x.MomentId.HasValue)
+            .Select(x => (Moment: x, Detection: timing.IndexedDetections.TryGetValue(x.MomentId!.Value, out Detection? detection) ? detection : null))
+            .Where(x => x.Detection != null)
+            .Select(x => (x.Moment, UtcTime: x.Detection!.UtcTime))
+            .ToList();
+        int splitCount = Math.Max(SplitCount, splits.Select(x => (int)x.Moment.SplitNumber!.Value).DefaultIfEmpty(0).Max());
+        if (splitCount <= 1)
+        {
+            return NoSplits;
+        }
+
+        // The final split of a lap is completed by the lap gate detection, which also has its own lap moment.
+        HashSet<Guid> lapGateDetectionIds = timing.Moments.Where(x => !x.IsSplit && x.MomentId.HasValue).Select(x => x.MomentId!.Value).ToHashSet();
+
+        IReadOnlyList<SplitCell> Cells(DateTime afterUtcTime, DateTime? upToUtcTime)
+        {
+            List<TimingMoment> lapSplits = splits
+                .Where(x => x.UtcTime > afterUtcTime && (!upToUtcTime.HasValue || x.UtcTime <= upToUtcTime.Value))
+                .Select(x => x.Moment)
+                .ToList();
+            List<SplitCell> cells = new(splitCount);
+            for (int number = 1; number <= splitCount; number++)
+            {
+                TimingMoment? split = lapSplits.LastOrDefault(x => x.SplitNumber == number);
+                cells.Add(new SplitCell((byte)number, split?.Duration, split?.MomentId, split?.MomentId != null && lapGateDetectionIds.Contains(split.MomentId.Value)));
+            }
+            return cells;
+        }
+
+        Dictionary<Guid, IReadOnlyList<SplitCell>> laps = new();
+        DateTime? lapStartUtcTime = null;
+        foreach (OpenPracticeRacePass pass in pilot.Passes)
+        {
+            if (pass.Type is OpenPracticeRacePassType.Lap or OpenPracticeRacePassType.ExtraLap && lapStartUtcTime.HasValue)
+            {
+                laps[pass.Detection.Id] = Cells(lapStartUtcTime.Value, pass.Detection.UtcTime);
+            }
+            if (pass.Type is OpenPracticeRacePassType.Holeshot or OpenPracticeRacePassType.Lap or OpenPracticeRacePassType.ExtraLap)
+            {
+                lapStartUtcTime = pass.Detection.UtcTime;
+            }
+        }
+
+        bool isFlying = Race.Status == OpenPracticeRaceStatus.Running && !pilot.IsFinished && lapStartUtcTime.HasValue;
+        return new PilotRaceSplits(laps, isFlying ? Cells(lapStartUtcTime!.Value, null) : null);
+    }
+
+    private RenderFragment SplitBar(IReadOnlyList<SplitCell> cells, bool inProgress) =>
+        @<div class="split-bar">
+            @foreach (SplitCell cell in cells)
+            {
+                TimingRank splitRank = TimingRanks.Rank(cell.Duration, _personalBestSplits.TryGetValue(cell.Number, out TimeSpan pb) ? pb : null, _raceBestSplits.TryGetValue(cell.Number, out TimeSpan best) ? best : null);
+                // The lap being flown shows orange for slower splits; once the lap is over only bests keep their colour.
+                string splitClass = inProgress && splitRank == TimingRank.Slower ? "timing-slower" : splitRank.CssClass();
+                string title = cell.Duration.HasValue ? $"Split {cell.Number}: {LapTimeFormat.Format(cell.Duration)}" : $"Split {cell.Number}: not timed";
+                @if (cell.DetectionId.HasValue && !cell.EndsAtLapGate)
+                {
+                    Guid splitDetectionId = cell.DetectionId.Value;
+                    <MudMenu Class="split-segment-menu" Dense="true" AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
+                        <ActivatorContent>
+                            @SplitSegment(cell, splitClass, title)
+                        </ActivatorContent>
+                        <ChildContent>
+                            <MudMenuItem Icon="@Icons.Material.Filled.Remove" IconColor="Color.Warning" Disabled="_isBusy" OnClick="() => SetPassValid(splitDetectionId, false)">Invalidate split @cell.Number detection</MudMenuItem>
+                        </ChildContent>
+                    </MudMenu>
+                }
+                else
+                {
+                    <div class="split-segment-menu">@SplitSegment(cell, splitClass, title)</div>
+                }
+            }
+        </div>;
+
+    private RenderFragment SplitSegment(SplitCell cell, string rankClass, string title) =>
+        @<div class="split-segment @rankClass" title="@title">
+            <div class="split-segment-bar"></div>
+            <span class="split-segment-time">@(cell.Duration.HasValue ? LapTimeFormat.Format(cell.Duration) : $"S{cell.Number}")</span>
+        </div>;
+
+    private DateTime ServerUtcNow => DateTime.UtcNow + _serverClockOffset;
+
+    // A running race's pilots time out (go down) as the clock runs, so it's judged by the clock rather than when it was read.
+    private bool IsDown => _pilot != null && (Race.Status == OpenPracticeRaceStatus.Running ? _pilot.IsDownAt(ServerUtcNow) : _pilot.IsDown);
+
+    /// <summary>A moment shown among the passes: the pilot going down, or the race being done.</summary>
+    private record TimelineMarker(DateTime UtcTime, bool IsRaceDone);
+
+    /// <summary>
+    /// When the pilot went down, if they're down now with no passes since (including a time out since the race was read), and when
+    /// the race was done, newest first. A pilot that got back in the air, or has passes held after going down, isn't shown as down.
+    /// </summary>
+    private IReadOnlyList<TimelineMarker> GetMarkers()
+    {
+        if (_pilot == null)
+        {
+            return [];
+        }
+
+        List<TimelineMarker> markers = new();
+        DateTime? downUtcTime = IsDown ? _pilot.DownUtcTime ?? _pilot.TimeoutUtcTime : null;
+        if (downUtcTime.HasValue && !_pilot.Passes.Any(x => x.Type != OpenPracticeRacePassType.Invalid && x.Detection.UtcTime >= downUtcTime.Value))
+        {
+            markers.Add(new TimelineMarker(downUtcTime.Value, false));
+        }
+        if (Race.DoneUtcTime.HasValue)
+        {
+            markers.Add(new TimelineMarker(Race.DoneUtcTime.Value, true));
+        }
+        return markers.OrderByDescending(x => x.UtcTime).ThenBy(x => x.IsRaceDone).ToList();
+    }
+
+    private RenderFragment MarkerItem(TimelineMarker marker) => marker.IsRaceDone
+        ? @<div class="rt-item rt-event">
+            <span class="rt-dot rt-dot-info"></span>
+            <div class="rt-header">
+                <span class="rt-label" title="No pilot was in the air. Passes after this from pilots who were down are held until you mark them valid.">Race done</span>
+                <span class="rt-race-time mud-text-secondary" title="Time since the start">@LapTimeFormat.Format(marker.UtcTime - Race.StartUtcTime)</span>
+            </div>
+        </div>
+        : @<div class="rt-item rt-event rt-warning">
+            <span class="rt-dot rt-dot-warning"></span>
+            <div class="rt-header">
+                <span class="rt-label" title="No counted pass within the maximum lap time (crashed or landed), or the pack was ended. A pilot that timed out is back in the air at their next pass, which still counts.">Down</span>
+                <span class="rt-race-time mud-text-secondary" title="Time since the start">@LapTimeFormat.Format(marker.UtcTime - Race.StartUtcTime)</span>
+            </div>
+        </div>;
+
+    /// <summary>
+    /// Time since the last pass that started a lap: the whole shot or a counted lap.
+    /// </summary>
+    private string CurrentLapText
+    {
+        get
+        {
+            OpenPracticeRacePass? lapStart = _pilot?.Passes.LastOrDefault(x => x.Type is OpenPracticeRacePassType.Holeshot or OpenPracticeRacePassType.Lap or OpenPracticeRacePassType.ExtraLap);
+            if (lapStart == null || Race.Status != OpenPracticeRaceStatus.Running)
+            {
+                return "–";
+            }
+            TimeSpan elapsed = DateTime.UtcNow + _serverClockOffset - lapStart.Detection.UtcTime;
+            return LapTimeFormat.Format(elapsed);
+        }
+    }
+
+    private Color PositionColour => _position switch
+    {
+        1 => Color.Success,
+        2 => Color.Warning,
+        3 => Color.Primary,
+        _ => Color.Default,
+    };
+
+    private Task SetPassValid(Guid detectionId, bool isValid) => RunCommand(() => DetectionCommandHandler.SetStatus(detectionId, isValid));
+
+
+    private async Task AddPass()
+    {
+        if (_newPassSeconds is not double seconds || seconds <= 0)
+        {
+            return;
+        }
+
+        await RunCommand(() => OpenPracticeCommandHandler.AddRacePass(Race.SessionId, Race.RaceId, PilotId, Guid.NewGuid(), TimeSpan.FromSeconds(seconds)));
+        if (_error == null)
+        {
+            _newPassSeconds = null;
+        }
+    }
+
+    // The race panel reloads the race when the timing changes, which brings the change back here.
+    private async Task RunCommand(Func<Task> command)
+    {
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            await command();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private static string FormatLimit(TimeSpan? limit) => limit.HasValue ? LapTimeFormat.Format(limit) : "none";
+
+    private static string GetFrequencyName(byte? bandId, int frequencyInMHz)
+        => bandId.HasValue && Band.TryFindById(bandId.Value, frequencyInMHz, out BandFrequency frequency) ? frequency.Name : $"{frequencyInMHz} MHz";
+
+    private static string GetPassLabel(OpenPracticeRacePass pass) => pass.IsAfterRaceDone && pass.Type is not (OpenPracticeRacePassType.Held or OpenPracticeRacePassType.Invalid)
+        ? $"{GetPassTypeLabel(pass)} · included"
+        : GetPassTypeLabel(pass);
+
+    private static string GetPassTypeLabel(OpenPracticeRacePass pass) => pass.Type switch
+    {
+        OpenPracticeRacePassType.Holeshot => "Whole shot",
+        OpenPracticeRacePassType.Lap => $"Lap {pass.LapNumber}",
+        OpenPracticeRacePassType.ExtraLap => $"Lap {pass.LapNumber} (extra)",
+        OpenPracticeRacePassType.Invalid => "Invalid",
+        OpenPracticeRacePassType.TooShort => "Too short · ignored",
+        OpenPracticeRacePassType.Held => "Held · after the race was done",
+        _ => string.Empty,
+    };
+
+    private static string GetPassClass(OpenPracticeRacePassType type) => type switch
+    {
+        OpenPracticeRacePassType.ExtraLap or OpenPracticeRacePassType.Held => "rt-warning",
+        OpenPracticeRacePassType.Invalid or OpenPracticeRacePassType.TooShort => "rt-ignored",
+        _ => string.Empty,
+    };
+
+    private string GetDotClass(OpenPracticeRacePass pass) => pass.Type switch
+    {
+        OpenPracticeRacePassType.Holeshot => "rt-dot-info",
+        OpenPracticeRacePassType.Lap => GetLapTimeClass(pass),
+        OpenPracticeRacePassType.ExtraLap or OpenPracticeRacePassType.Held => "rt-dot-warning",
+        _ => string.Empty,
+    };
+
+    /// <summary>Purple for the fastest lap of the race, green for the pilot's best.</summary>
+    private string GetLapTimeClass(OpenPracticeRacePass pass)
+    {
+        if (pass.Type != OpenPracticeRacePassType.Lap || !pass.LapTime.HasValue)
+        {
+            return string.Empty;
+        }
+        if (pass.LapTime == _raceBest)
+        {
+            return "timing-session-best";
+        }
+        return pass.LapTime == _personalBest ? "timing-personal-best" : string.Empty;
+    }
+
+    public void Dispose()
+    {
+        _clockTimer?.Dispose();
+        TimingService.Changed -= OnTimingChanged;
+    }
+}

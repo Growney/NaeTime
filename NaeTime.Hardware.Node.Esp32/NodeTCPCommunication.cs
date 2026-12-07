@@ -8,12 +8,14 @@ public class NodeTCPCommunication : INodeCommunication
     private TcpClient? _client = new();
     private readonly byte[] _rxBuffer = new byte[1024];
 
-    private readonly IPAddress _address;
+    // IP address or domain name. A domain name is looked up on every connect,
+    // so the node is found again if its DHCP address changes.
+    private readonly string _host;
     private readonly ushort _port;
 
-    public NodeTCPCommunication(IPAddress address, ushort port)
+    public NodeTCPCommunication(string host, ushort port)
     {
-        _address = address;
+        _host = host;
         _port = port;
     }
 
@@ -26,7 +28,7 @@ public class NodeTCPCommunication : INodeCommunication
             NoDelay = true
         };
         _client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
-        await _client.ConnectAsync(_address, _port, token).ConfigureAwait(false);
+        await _client.ConnectAsync(_host, _port, token).ConfigureAwait(false);
     }
     public Task DisconnectAsync(CancellationToken token)
     {

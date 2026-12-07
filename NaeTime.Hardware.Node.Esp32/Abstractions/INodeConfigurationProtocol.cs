@@ -20,4 +20,10 @@ public interface INodeConfigurationProtocol : INodeSubProtocol
     ValueTask<IEnumerable<NaeTimeNodeLaneConfiguration>> GetLaneConfiguration(IEnumerable<byte> laneIds);
     /// <returns>The node-wide configuration, or null if the node did not respond.</returns>
     ValueTask<NaeTimeNodeConfiguration?> GetNodeConfiguration(CancellationToken token = default);
+
+    /// <summary>
+    /// Reads how the node's RX5808 modules are shared between lanes, which gives the number of lanes the node has.
+    /// </summary>
+    /// <returns>The module configuration, or null if the node did not respond within <paramref name="timeout"/> (including firmware that predates shared modules).</returns>
+    ValueTask<NaeTimeNodeModuleConfiguration?> GetModuleConfiguration(TimeSpan timeout, CancellationToken token = default);
 }

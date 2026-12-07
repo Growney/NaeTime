@@ -3,9 +3,11 @@
 public record NaeTimeNodeSerialEsp32NodeRegistered(Guid TimerId, string Name, string Port, byte Lanes);
 public record NaeTimeNodeSerialEsp32NodeConfigurationChanged(Guid TimerId, string Port);
 
-public record NaeTimeNodeNetworkDeviceRegistered(Guid TimerId, string Name, string IPAddress, ushort Port, byte Lanes);
-public record NaeTimeNodeNetworkConfigurationChanged(Guid TimerId, string IPAddress, ushort Port);
+public record NaeTimeNodeNetworkDeviceRegistered(Guid TimerId, string Name, string Host, ushort Port, byte Lanes);
+public record NaeTimeNodeNetworkConfigurationChanged(Guid TimerId, string Host, ushort Port);
 public record NaeTimeNodeRFLaneCreated(Guid TimerId, byte LaneId);
+// The node reported a different number of lanes (its RX5808 modules can be shared between lanes)
+public record NaeTimeNodeLaneCountChanged(Guid TimerId, byte Lanes);
 
 public record NaeTimeNodeRenamed(Guid TimerId, string Name);
 

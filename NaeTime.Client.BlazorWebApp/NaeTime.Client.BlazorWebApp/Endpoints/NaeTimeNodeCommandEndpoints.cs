@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using NaeTime.Command.Abstractions;
+using NaeTime.Hardware.Abstractions;
 
 namespace NaeTime.Client.BlazorWebApp.Endpoints;
 
@@ -87,17 +88,26 @@ public static class NaeTimeNodeCommandEndpoints
             return Results.NoContent();
         });
 
-        app.MapPost("/api/node/register-network", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] string name, [FromQuery] string ipAddress, [FromQuery] ushort port, [FromQuery] int lanes) =>
+        app.MapPost("/api/node/register-network", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] string name, [FromQuery] string host, [FromQuery] ushort port, [FromQuery] int lanes) =>
         {
-            System.Net.IPAddress address = System.Net.IPAddress.Parse(ipAddress);
-            await handler.RegisterNetworkNode(id, name, address, port, (byte)lanes).ConfigureAwait(false);
+            // host can be an IP address or a domain name
+            string? hostError = NetworkHost.GetValidationError(host);
+            if (hostError != null)
+            {
+                return Results.BadRequest(hostError);
+            }
+            await handler.RegisterNetworkNode(id, name, host, port, (byte)lanes).ConfigureAwait(false);
             return Results.NoContent();
         });
 
-        app.MapPost("/api/node/reconfigure-network", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] string ipAddress, [FromQuery] ushort port) =>
+        app.MapPost("/api/node/reconfigure-network", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] string host, [FromQuery] ushort port) =>
         {
-            System.Net.IPAddress address = System.Net.IPAddress.Parse(ipAddress);
-            await handler.ReconfigureNetworkDevice(id, address, port).ConfigureAwait(false);
+            string? hostError = NetworkHost.GetValidationError(host);
+            if (hostError != null)
+            {
+                return Results.BadRequest(hostError);
+            }
+            await handler.ReconfigureNetworkDevice(id, host, port).ConfigureAwait(false);
             return Results.NoContent();
         });
 
@@ -164,6 +174,23 @@ public static class NaeTimeNodeCommandEndpoints
         {
             await handler.FailAdcAttenuationConfiguration(id, (byte)attenuation, reason).ConfigureAwait(false);
             return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/confirm-lane-count", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lanes) =>
+        {
+            if (lanes < 1 || lanes > 8)
+            {
+                return Results.BadRequest("Lanes must be between 1 and 8");
+            }
+            await handler.ConfirmLaneCount(id, (byte)lanes).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        // Connects to a node that hasn't been added yet and reads how many lanes it has
+        app.MapGet("/api/node/probe-network", async (INaeTimeNodeProbe probe, [FromQuery] string host, [FromQuery] ushort port, CancellationToken token) =>
+        {
+            NaeTimeNodeProbeResult result = await probe.ProbeNetworkNode(host, port, token).ConfigureAwait(false);
+            return Results.Ok(result);
         });
 
         app.MapPost("/api/node/mark-connected", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id) =>

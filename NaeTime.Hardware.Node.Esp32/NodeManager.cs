@@ -38,7 +38,7 @@ internal class NodeManager : BackgroundService
             {
                 INodeConnection connection = device switch
                 {
-                    Query.Abstractions.Models.NetworkNaeTimeNode ethernetDevice => _connectionFactory.CreateTcpConnection(device.Id, IPAddress.Parse(ethernetDevice.IPAddress), ethernetDevice.Port),
+                    Query.Abstractions.Models.NetworkNaeTimeNode ethernetDevice => _connectionFactory.CreateTcpConnection(device.Id, ethernetDevice.Host, ethernetDevice.Port),
                     _ => throw new NotSupportedException($"NaeTime node device type {device.GetType().FullName} is not supported.")
                 };
 
@@ -68,7 +68,8 @@ internal class NodeManager : BackgroundService
 
     private async Task HandleNodeConfigured(NaeTimeNodeInterfaceConfigured e)
     {
-        if (!IPAddress.TryParse(e.IPAddress, out IPAddress? address))
+        // Host is an IP address or a domain name; it is resolved each time the connection is made
+        if (string.IsNullOrWhiteSpace(e.Host))
         {
             return;
         }
@@ -79,7 +80,7 @@ internal class NodeManager : BackgroundService
             _nodeConnections.TryRemove(e.Id, out _);
         }
 
-        INodeConnection connection = _connectionFactory.CreateTcpConnection(e.Id, address, e.Port);
+        INodeConnection connection = _connectionFactory.CreateTcpConnection(e.Id, e.Host, e.Port);
 
         _connectionProvider.SetNodeConnection(e.Id, connection);
         _nodeConnections[e.Id] = connection;

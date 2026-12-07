@@ -27,6 +27,9 @@ public static class IServiceCollectionExtensions
         services.AddScoped<IELRSBackpackInterfaceCommandHandler, ELRSBackpackInterfaceCommandClient>();
         services.AddScoped<IDetectionCommandHandler, DetectionCommandClient>();
 
+        // Hardware
+        services.AddScoped<NaeTime.Hardware.Abstractions.INaeTimeNodeProbe, NaeTimeNodeProbeClient>();
+
         return services;
     }
 

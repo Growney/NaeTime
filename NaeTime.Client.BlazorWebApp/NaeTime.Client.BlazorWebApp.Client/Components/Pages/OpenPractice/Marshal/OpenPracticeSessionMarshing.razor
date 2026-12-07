@@ -99,6 +99,14 @@
                                          @onblur="SaveMaximumLapTime" />
                         @if (_session.IsActive)
                         {
+                            <MudTooltip Text="@(_isRaceInProgress ? "A race is already in progress" : "Start an impromptu race")">
+                                <MudButton Variant="@(_showRaceSetup ? Variant.Filled : Variant.Outlined)"
+                                           Color="Color.Primary"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.Flag"
+                                           Disabled="_isRaceInProgress"
+                                           OnClick="ToggleRaceSetup">Race</MudButton>
+                            </MudTooltip>
                             <MudTooltip Text="@(_showLanes ? "Hide lanes to give the timelines more room" : "Show lanes")">
                                 <MudIconButton Icon="@(_showLanes ? Icons.Material.Filled.UnfoldLess : Icons.Material.Filled.UnfoldMore)"
                                                Size="Size.Small"
@@ -111,6 +119,14 @@
                     </div>
                 </div>
             </MudPaper>
+        </div>
+        <div class="open-practice-race">
+            @if (_session.IsActive && _showRaceSetup && !_isRaceInProgress)
+            {
+                @* Keyed so switching between a new race and a rematch (or between rematches) starts the setup afresh. *@
+                <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Race.OpenPracticeRaceSetup @key="_rematchRace?.RaceId" Session="_session" Pilots="_pilots" RematchOf="_rematchRace" OnStarted="OnRaceStarted" OnClosed="CloseRaceSetup" />
+            }
+            <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Race.OpenPracticeRacePanel @ref="_raceStatus" SessionId="_session.Id" Pilots="_pilots" RaceInProgressChanged="OnRaceInProgressChanged" VisibleRaceChanged="OnVisibleRaceChanged" />
         </div>
         @if (_session.IsActive && _showLanes)
         {
@@ -127,12 +143,23 @@
 
         }
         <div class="open-practice-timelines timeline-container">
-            @foreach (Guid pilotId in GetVisiblePilots())
+            @* Pilots in the race on show come first, with their race timeline in place of their practice one. *@
+            @foreach (Guid pilotId in GetTimelinePilots())
             {
-                <div class="timeline-column">
+                NaeTime.Query.Abstractions.Models.OpenPracticeRace? pilotRace = GetPilotRaceView(pilotId);
+                <div class="timeline-column @(pilotRace != null ? "race-timeline-column" : string.Empty)" @key="@($"{pilotId}-{pilotRace?.RaceId}")">
                     <MudPaper Class="px-3 pb-3">
-                        <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments SessionId=_session.Id TrackId=_session.TrackId PilotId=pilotId PilotName="@GetPilotName(pilotId)" PilotColour="@GetPilotColour(pilotId)" PilotColourChanged="colour => ChangePilotColour(pilotId, colour)" SessionBests="_sessionBests" SplitCount="SplitCount">
-                        </NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments>
+                        @if (pilotRace != null)
+                        {
+                            <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Race.OpenPracticeRacePilotTimeline Race="pilotRace" PilotId="pilotId" PilotName="@GetPilotName(pilotId)" PilotColour="@GetPilotColour(pilotId)" SplitCount="SplitCount" OnShowOverall="() => ShowOverall(pilotId)"
+                                                                                                                         OnRematch="@(_session.IsActive ? EventCallback.Factory.Create(this, () => ShowRematch(pilotRace.RaceId)) : default)" CanRematch="!_isRaceInProgress" />
+                        }
+                        else
+                        {
+                            <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments SessionId=_session.Id TrackId=_session.TrackId PilotId=pilotId PilotName="@GetPilotName(pilotId)" PilotColour="@GetPilotColour(pilotId)" PilotColourChanged="colour => ChangePilotColour(pilotId, colour)" SessionBests="_sessionBests" SplitCount="SplitCount" RaceDetectionIds="GetRaceDetectionIds(pilotId)" OnViewRace="raceId => ShowRace(pilotId, raceId)"
+                                                                                                                OnRematchRace="@(_session.IsActive ? EventCallback.Factory.Create<Guid>(this, ShowRematch) : default)" CanRematch="!_isRaceInProgress">
+                            </NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticePilotTimingMoments>
+                        }
                     </MudPaper>
 
                 </div>
@@ -153,8 +180,6 @@
     [Inject]
     private ITimingQueryHandler OpenPracticeQueryHandler { get; set; } = null!;
     [Inject]
-    private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
-    [Inject]
     private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
     [Inject]
     private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
@@ -172,6 +197,79 @@
     private long? _maximumLapTimeMs;
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private SessionTimingBests _sessionBests = SessionTimingBests.Empty;
+    private bool _showRaceSetup;
+    private bool _isRaceInProgress;
+    private NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Race.OpenPracticeRacePanel? _raceStatus;
+
+    // The race being rematched while the race setup is open; null for a new race.
+    private NaeTime.Query.Abstractions.Models.OpenPracticeRace? _rematchRace;
+
+    private void ToggleRaceSetup()
+    {
+        // The Race button closes a rematch, or opens a new race's setup.
+        _showRaceSetup = !_showRaceSetup && _rematchRace == null;
+        _rematchRace = null;
+    }
+
+    private void CloseRaceSetup()
+    {
+        _showRaceSetup = false;
+        _rematchRace = null;
+    }
+
+    /// <summary>
+    /// Opens the race setup as a rematch of the race: its information is shown and only its pilots can be changed.
+    /// </summary>
+    private void ShowRematch(Guid raceId)
+    {
+        NaeTime.Query.Abstractions.Models.OpenPracticeRace? race = FindRace(raceId);
+        if (race == null)
+        {
+            // A race started since the races were last read.
+            ReadRaces();
+            race = FindRace(raceId);
+        }
+        if (race == null || _isRaceInProgress)
+        {
+            return;
+        }
+
+        _rematchRace = race;
+        _showRaceSetup = true;
+    }
+
+    private async Task OnRaceStarted()
+    {
+        _showRaceSetup = false;
+        _rematchRace = null;
+        if (_raceStatus != null)
+        {
+            await _raceStatus.Refresh();
+        }
+    }
+
+    private void OnRaceInProgressChanged(bool isInProgress)
+    {
+        _isRaceInProgress = isInProgress;
+        if (isInProgress)
+        {
+            _showRaceSetup = false;
+            _rematchRace = null;
+        }
+    }
+
+    /// <summary>
+    /// Setting up a race can change lane pilots and frequencies, so reload the lanes once it has been applied.
+    /// </summary>
+    private async Task ReloadSession()
+    {
+        Models.OpenPracticeSession? session = OpenPracticeSessionProjector.Project(await OpenPracticeQueryHandler.GetByIdAsync(Id));
+        if (session != null)
+        {
+            _session = session;
+            StateHasChanged();
+        }
+    }
 
     [Inject]
     private NaeTime.Events.Integration.Abstractions.IEventChannel EventChannel { get; set; } = null!;
@@ -179,18 +277,44 @@
     // A track with more than one detector is split into one section per detector (the last returns to the lap gate).
     private int SplitCount => _track == null || _track.Detectors.Length <= 1 ? 0 : _track.Detectors.Length;
 
-    private async Task RefreshSessionBests()
+    // Null until the timing service has loaded the session.
+    private void ReadSessionTiming()
     {
-        if (_session == null)
+        _track = TimingService.GetSessionTrack(Id);
+        NaeTime.Query.Abstractions.Models.SessionTimingInformation? timing = TimingService.GetSessionTiming(Id);
+        _sessionBests = timing == null ? SessionTimingBests.Empty : SessionTimingBests.Calculate(timing);
+    }
+
+    [Inject]
+    private TimingService TimingService { get; set; } = null!;
+
+    private void OnTimingChanged(TimingChange change)
+    {
+        // Any pilot's timing changing can change the session's fastest lap/splits.
+        bool timingChanged = change.Affects(Id, TimingData.PilotTiming);
+        bool racesChanged = change.Affects(Id, TimingData.Races);
+        if (!timingChanged && !racesChanged)
         {
             return;
         }
-        _sessionBests = SessionTimingBests.Calculate(await OpenPracticeQueryHandler.GetTimingInformation(_session.Id, _session.TrackId));
-        StateHasChanged();
+
+        _ = InvokeAsync(() =>
+        {
+            if (timingChanged)
+            {
+                ReadSessionTiming();
+            }
+            if (racesChanged)
+            {
+                ReadRaces();
+            }
+            StateHasChanged();
+        });
     }
 
     public void Dispose()
     {
+        TimingService.Changed -= OnTimingChanged;
         _cancellationTokenSource.Cancel();
         _cancellationTokenSource.Dispose();
     }
@@ -203,6 +327,85 @@
     private string HiddenPilotsStorageKey => $"naetime.open-practice.{Id}.hidden-pilots";
 
     private IEnumerable<Guid> GetVisiblePilots() => _session?.AttendingPilots.Where(x => !_hiddenPilots.Contains(x)) ?? Enumerable.Empty<Guid>();
+
+    // The race shown in the race panel (null once dismissed); its pilots are shown by their race timeline.
+    private NaeTime.Query.Abstractions.Models.OpenPracticeRace? _visibleRace;
+    // Every race in the session, for opening a past race's timeline and locking race passes in the practice timelines.
+    private IReadOnlyList<NaeTime.Query.Abstractions.Models.OpenPracticeRace> _sessionRaces = [];
+    // pilotId -> their race passes (detection ids), in races that count (running or completed).
+    private Dictionary<Guid, IReadOnlySet<Guid>> _raceDetectionIds = new();
+    // The view the marshal chose for a pilot's column: a race id, or null for their overall practice timeline.
+    // Pilots without a choice see the race on show if they're in it.
+    private readonly Dictionary<Guid, Guid?> _pilotViews = new();
+
+    private bool IsRacing(Guid pilotId) => _visibleRace != null
+        && _visibleRace.Status != NaeTime.Query.Abstractions.Models.OpenPracticeRaceStatus.Cancelled
+        && _visibleRace.Pilots.Any(x => x.PilotId == pilotId);
+
+    private void OnVisibleRaceChanged(NaeTime.Query.Abstractions.Models.OpenPracticeRace? race)
+    {
+        bool isNewRace = race?.RaceId != _visibleRace?.RaceId;
+        bool statusChanged = race?.Status != _visibleRace?.Status;
+        _visibleRace = race;
+
+        // A new race takes over its pilots' columns again, whatever they were switched to for the last one.
+        if (isNewRace && race != null)
+        {
+            _pilotViews.Clear();
+        }
+        if (isNewRace || statusChanged)
+        {
+            ReadRaces();
+        }
+    }
+
+    /// <summary>
+    /// The race to show in the pilot's column, or null for their overall practice timeline.
+    /// </summary>
+    private NaeTime.Query.Abstractions.Models.OpenPracticeRace? GetPilotRaceView(Guid pilotId)
+    {
+        if (_pilotViews.TryGetValue(pilotId, out Guid? chosenRaceId))
+        {
+            return chosenRaceId.HasValue ? FindRace(chosenRaceId.Value) : null;
+        }
+        return IsRacing(pilotId) ? _visibleRace : null;
+    }
+
+    // The race panel's copy of the race on show is the freshest.
+    private NaeTime.Query.Abstractions.Models.OpenPracticeRace? FindRace(Guid raceId)
+        => _visibleRace?.RaceId == raceId ? _visibleRace : _sessionRaces.FirstOrDefault(x => x.RaceId == raceId);
+
+    private void ShowRace(Guid pilotId, Guid raceId) => _pilotViews[pilotId] = raceId;
+
+    private void ShowOverall(Guid pilotId) => _pilotViews[pilotId] = null;
+
+    private IReadOnlySet<Guid> GetRaceDetectionIds(Guid pilotId) => _raceDetectionIds.TryGetValue(pilotId, out IReadOnlySet<Guid>? ids) ? ids : new HashSet<Guid>();
+
+    private void ReadRaces()
+    {
+        _sessionRaces = TimingService.GetSessionRaces(Id) ?? [];
+        _raceDetectionIds = _sessionRaces
+            .Where(race => race.Status is NaeTime.Query.Abstractions.Models.OpenPracticeRaceStatus.Running or NaeTime.Query.Abstractions.Models.OpenPracticeRaceStatus.Finished)
+            .SelectMany(race => race.Pilots)
+            .GroupBy(pilot => pilot.PilotId)
+            .ToDictionary(group => group.Key, group => (IReadOnlySet<Guid>)group.SelectMany(pilot => pilot.Passes).Select(pass => pass.Detection.Id).ToHashSet());
+    }
+
+    /// <summary>
+    /// The visible pilots' timelines in order: pilots in the race on show first, by lane, then everyone else.
+    /// </summary>
+    private IEnumerable<Guid> GetTimelinePilots()
+    {
+        List<Guid> visible = GetVisiblePilots().ToList();
+        if (_visibleRace == null || _visibleRace.Status == NaeTime.Query.Abstractions.Models.OpenPracticeRaceStatus.Cancelled)
+        {
+            return visible;
+        }
+
+        // Race pilots are shown even before the session's attending pilots have caught up with the race's lane changes.
+        List<Guid> racing = _visibleRace.Pilots.OrderBy(x => x.Lane).Select(x => x.PilotId).Where(x => !_hiddenPilots.Contains(x)).ToList();
+        return racing.Concat(visible.Where(x => !racing.Contains(x)));
+    }
 
     private async Task TogglePilotVisibility(Guid pilotId)
     {
@@ -266,18 +469,20 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // Timing comes from the timing service: read what it has now, then again whenever it says the session changed.
+        TimingService.Changed += OnTimingChanged;
+        ReadSessionTiming();
+        ReadRaces();
+
         await LoadHiddenPilots();
         _pilots = await PilotQueryHandler.GetAllPilots();
 
         _session = OpenPracticeSessionProjector.Project(await OpenPracticeQueryHandler.GetByIdAsync(Id));
         if (_session != null)
         {
-            _track = await TrackQueryHandler.GetTrack(_session.TrackId);
-
-            // Any pilot's timing changing can change the session's fastest lap/splits.
-            _ = EventChannel.On<NaeTime.Events.Integration.PilotsTimingChanged>(async _ => await InvokeAsync(RefreshSessionBests),
+            // Published once the race's lanes have been set up.
+            _ = EventChannel.On<NaeTime.Events.Integration.RaceCountdownStarted>(async _ => await InvokeAsync(ReloadSession),
                 x => x.SessionId == Id, _cancellationTokenSource.Token);
-            await RefreshSessionBests();
         }
         _minimumLapTimeMs = _session?.MinimumLapTime.HasValue == true ? (long?)_session.MinimumLapTime.Value.TotalMilliseconds : null;
         _maximumLapTimeMs = _session?.MaximumLapTime.HasValue == true ? (long?)_session.MaximumLapTime.Value.TotalMilliseconds : null;

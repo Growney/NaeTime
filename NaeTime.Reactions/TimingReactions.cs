@@ -69,7 +69,10 @@ public class TimingReactions
         }
 
         await _eventChannel.PublishAsync(new LiveDetectionAssignedToPilot(sessionId, eventSessionType, trackId, detectionId, lanePilot.Value));
-        await PublishLapProgress(_timingProjection.Object, sessionId, eventSessionType, trackId, detectionId, lanePilot.Value);
+        if (!await PublishRaceProgress(_timingProjection.Object, sessionId, eventSessionType, detectionId, lanePilot.Value, utcTime))
+        {
+            await PublishLapProgress(_timingProjection.Object, sessionId, eventSessionType, trackId, detectionId, lanePilot.Value);
+        }
         await _eventChannel.PublishAsync(new PilotsTimingChanged(sessionId, eventSessionType, trackId, lanePilot.Value));
 
         var lastDetection = _timingProjection.Object.GetLastPilotDetection(sessionId, trackId, lanePilot.Value);
@@ -205,11 +208,16 @@ public class TimingReactions
     {
         var previousTimingProjection = _timingProjection;
         var previousDetection = previousTimingProjection?.Object.GetDetection(detection.Id);
+        // Races are built on demand, so the race before the change has to be built before pulling updates the projection in place.
+        var previousRace = previousDetection?.SessionId is Guid previousSessionId ? previousTimingProjection?.Object.GetLatestRace(previousSessionId) : null;
 
         _timingProjection = await PullTimingProjection();
 
         var currentDetection = _timingProjection.Object.GetDetection(detection.Id);
-        if (previousDetection is null || currentDetection is null || previousDetection.IsValid == currentDetection.IsValid || !currentDetection.PilotId.HasValue)
+        // Marking a detection valid that already was (as automatically decided) still changes the timing: a race pass held after the race
+        // was done counts once its validity has been set.
+        if (previousDetection is null || currentDetection is null || !currentDetection.PilotId.HasValue
+            || (previousDetection.IsValid == currentDetection.IsValid && previousDetection.IsStatusSet == currentDetection.IsStatusSet))
         {
             return;
         }
@@ -221,6 +229,7 @@ public class TimingReactions
         }
 
         var sessionType = GetEventSessionType(context.Value.sessionType);
+        await PublishRaceDetectionValidityChanged(_timingProjection.Object, previousRace, context.Value.sessionId, sessionType, detection.Id, currentDetection.PilotId.Value, currentDetection.IsValid);
         await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value));
     }
 
@@ -304,6 +313,69 @@ public class TimingReactions
         }
     }
 
+    // Passes added by a marshal when reviewing a race are in the past; only call out passes as they happen.
+    private static readonly TimeSpan _liveRacePassAge = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// While a race is running its pilots' passes are called out as race progress rather than practice laps, so no lap times are announced.
+    /// Laps carry on being counted (and called out) past the race's lap count, so the marshal can hear when a false detection has
+    /// put a pilot ahead of where they really are. Pilots going down, and every pilot being done, are called out by the
+    /// <see cref="RaceTimeoutNotifier"/>. The race isn't finished here though: the marshal reviews it and completes it once they're happy with it.
+    /// </summary>
+    /// <returns>True when the detection belongs to a running race, so it mustn't also be published as practice lap progress.</returns>
+    private async Task<bool> PublishRaceProgress(ITimingProjection timing, Guid sessionId, NaeTime.Events.Integration.Models.SessionType sessionType, Guid detectionId, Guid pilotId, DateTime utcTime)
+    {
+        OpenPracticeRace? race = timing.GetLatestRace(sessionId);
+        if (race is null || race.Status != OpenPracticeRaceStatus.Running || utcTime < race.StartUtcTime)
+        {
+            return false;
+        }
+
+        OpenPracticeRacePilot? racePilot = race.Pilots.FirstOrDefault(x => x.PilotId == pilotId);
+        if (racePilot is null)
+        {
+            return false;
+        }
+
+        if (DateTime.UtcNow - utcTime > _liveRacePassAge)
+        {
+            return true;
+        }
+
+        if (racePilot.Holeshot?.Id == detectionId)
+        {
+            await _eventChannel.PublishAsync(new RaceHoleshot(sessionId, sessionType, race.RaceId, detectionId, pilotId, GetPilotName(pilotId)));
+        }
+        else if (racePilot.Laps.Concat(racePilot.ExtraLaps).FirstOrDefault(x => x.EndDetection.Id == detectionId) is OpenPracticeRaceLap lap)
+        {
+            await _eventChannel.PublishAsync(new RaceLapCompleted(sessionId, sessionType, race.RaceId, detectionId, pilotId, GetPilotName(pilotId), lap.LapNumber, race.LapCount, lap.Duration));
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Calls out a marshal invalidating (or restoring) a race pilot's lap gate pass while the race is running, with the laps the pilot
+    /// now has left. The <see cref="RaceTimeoutNotifier"/> calls out every pilot being done if the change leaves nothing left to race.
+    /// </summary>
+    /// <param name="previousRace">The race as it was before the change, built before the projection was pulled. Null when there's no earlier state to compare against (such as just after a restart), so nothing is called out.</param>
+    private async Task PublishRaceDetectionValidityChanged(ITimingProjection timing, OpenPracticeRace? previousRace, Guid sessionId, NaeTime.Events.Integration.Models.SessionType sessionType, Guid detectionId, Guid pilotId, bool isValid)
+    {
+        OpenPracticeRace? race = timing.GetLatestRace(sessionId);
+        if (race is null || previousRace is null || race.RaceId != previousRace.RaceId || race.Status != OpenPracticeRaceStatus.Running)
+        {
+            return;
+        }
+
+        OpenPracticeRacePilot? racePilot = race.Pilots.FirstOrDefault(x => x.PilotId == pilotId);
+        if (racePilot is null || !racePilot.Passes.Any(x => x.Detection.Id == detectionId))
+        {
+            return;
+        }
+
+        await _eventChannel.PublishAsync(new RaceDetectionValidityChanged(sessionId, sessionType, race.RaceId, detectionId, pilotId, GetPilotName(pilotId), isValid, (uint)racePilot.LapsCompleted, race.LapCount));
+    }
+
     private static List<LiveLapRecord> GetRecordsSetByDetection(SessionTimingInformation timingInfo, Guid pilotId, Guid detectionId)
     {
         List<LiveLapRecord> records = new();
@@ -332,10 +404,32 @@ public class TimingReactions
 
     private Task When(OpenPracticePilotPackEndAdded added) => PublishPilotsTimingChanged(added.SessionId, added.PilotId);
     private Task When(OpenPracticePilotPackEndRemoved removed) => PublishPilotsTimingChanged(removed.SessionId, removed.PilotId);
-    private Task When(OpenPracticeSessionPilotMinimumLapTimeSet set) => PublishPilotsTimingChanged(set.SessionId, set.PilotId);
-    private Task When(OpenPracticeSessionPilotMinimumLapTimeReset reset) => PublishPilotsTimingChanged(reset.SessionId, reset.PilotId);
-    private Task When(OpenPracticeSessionPilotMaximumLapTimeSet set) => PublishPilotsTimingChanged(set.SessionId, set.PilotId);
-    private Task When(OpenPracticeSessionPilotMaximumLapTimeReset reset) => PublishPilotsTimingChanged(reset.SessionId, reset.PilotId);
+
+    // A pilot's own lap limits are published so clients can keep their copy without querying for it, then the timing they change.
+    private Task When(OpenPracticeSessionPilotMinimumLapTimeSet set) => PublishPilotMinimumLapTimeChanged(set.SessionId, set.PilotId, set.MinimumLapTime);
+    private Task When(OpenPracticeSessionPilotMinimumLapTimeReset reset) => PublishPilotMinimumLapTimeChanged(reset.SessionId, reset.PilotId, null);
+    private Task When(OpenPracticeSessionPilotMaximumLapTimeSet set) => PublishPilotMaximumLapTimeChanged(set.SessionId, set.PilotId, set.MaximumLapTime);
+    private Task When(OpenPracticeSessionPilotMaximumLapTimeReset reset) => PublishPilotMaximumLapTimeChanged(reset.SessionId, reset.PilotId, null);
+
+    private async Task PublishPilotMinimumLapTimeChanged(Guid sessionId, Guid pilotId, TimeSpan? minimumLapTime)
+    {
+        var context = await ResolveSessionAndTrack(sessionId, null);
+        if (context.HasValue)
+        {
+            await _eventChannel.PublishAsync(new PilotMinimumLapTimeChanged(context.Value.sessionId, GetEventSessionType(context.Value.sessionType), pilotId, minimumLapTime));
+        }
+        await PublishPilotsTimingChanged(sessionId, pilotId);
+    }
+
+    private async Task PublishPilotMaximumLapTimeChanged(Guid sessionId, Guid pilotId, TimeSpan? maximumLapTime)
+    {
+        var context = await ResolveSessionAndTrack(sessionId, null);
+        if (context.HasValue)
+        {
+            await _eventChannel.PublishAsync(new PilotMaximumLapTimeChanged(context.Value.sessionId, GetEventSessionType(context.Value.sessionType), pilotId, maximumLapTime));
+        }
+        await PublishPilotsTimingChanged(sessionId, pilotId);
+    }
 
     // Session-wide lap time limits change the timing of every pilot in the session.
     private Task When(OpenPracticeSessionMinimumLapTimeSet set) => PublishAllPilotsTimingChanged(set.SessionId);

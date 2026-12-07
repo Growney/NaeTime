@@ -29,10 +29,10 @@ internal class NodeConnectionFactory : INodeConnectionFactory
         return new NodeConnection(timerId, _softwareTimer, communication, protocol, _detectionCommandHandler, _commandHandler, _rssiChannel);
     }
 
-    public NodeConnection CreateTcpConnection(Guid timerId, IPAddress ipAddress, ushort port)
+    public NodeConnection CreateTcpConnection(Guid timerId, string host, ushort port)
     {
         INodeTimingProtocol timingProtocol = new NodeTimingProtocol();
-        INodeCommunication communication = new NodeTCPCommunication(ipAddress, port);
+        INodeCommunication communication = new NodeTCPCommunication(host, port);
         INodeConfigurationProtocol configurationProtocol = new NodeConfigurationProtocol(communication);
         INodeProtocol protocol = new NodeProtocol(communication, timingProtocol, configurationProtocol);
         return new NodeConnection(timerId, _softwareTimer, communication, protocol, _detectionCommandHandler, _commandHandler, _rssiChannel);

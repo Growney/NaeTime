@@ -9,6 +9,7 @@ public static class IServiceCollectionExtensions
         services.AddHostedService<NodeManager>();
         services.AddTransient<INodeConnectionFactory, NodeConnectionFactory>();
         services.AddSingleton<INodeConnectionProvider, NodeConnectionProvider>();
+        services.AddTransient<NaeTime.Hardware.Abstractions.INaeTimeNodeProbe, NodeProbe>();
 
         services.AddHostedService<NaeTimeNodeLaneStatusBackgroundService>();
         services.AddHostedService<NaeTimeNodeLaneFrequencyBackgroundService>();

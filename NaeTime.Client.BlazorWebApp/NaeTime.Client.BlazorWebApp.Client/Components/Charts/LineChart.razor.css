@@ -19,7 +19,7 @@
     border-radius: 4px;
     color: var(--mud-palette-text-primary);
     font: inherit;
-    font-size: 0.85rem;
+    font-size: var(--nt-text-sm);
     cursor: pointer;
 }
 
@@ -152,7 +152,7 @@
     border: 1px solid var(--mud-palette-lines-default);
     border-radius: 6px;
     padding: 6px 10px;
-    font-size: 0.8rem;
+    font-size: var(--nt-text-xs);
     line-height: 1.4;
     white-space: nowrap;
     color: var(--mud-palette-text-primary);

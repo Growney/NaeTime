@@ -1,29 +1,37 @@
+/* Sizes come from the --nt-text-* scale in app.css and are shared with OpenPracticeSessionResults. */
 .pilot-page {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 16px 20px 32px;
+    gap: 12px;
+    padding: 12px 16px 24px;
     height: 100%;
     overflow-y: auto;
     box-sizing: border-box;
+    font-size: var(--nt-text-md);
 }
 
 .pilot-header {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
+}
+
+::deep .page-title {
+    font-size: var(--nt-text-title);
+    font-weight: 500;
+    line-height: 1.3;
 }
 
 .pilot-avatar {
     flex: none;
-    width: 64px;
-    height: 64px;
+    width: 48px;
+    height: 48px;
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.8rem;
+    font-size: var(--nt-text-xl);
     font-weight: 700;
     color: var(--mud-palette-text-primary);
     background: color-mix(in srgb, var(--pilot) 35%, transparent);
@@ -45,32 +53,44 @@
 
 .tile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 8px;
 }
 
 ::deep .section {
-    padding: 16px;
+    padding: 12px;
     border-radius: 8px;
     min-width: 0;
 }
 
 ::deep .section-title {
+    font-size: var(--nt-text-lg);
+    font-weight: 600;
+    line-height: 1.4;
     margin-bottom: 2px;
 }
 
 ::deep .section-caption {
     display: block;
+    font-size: var(--nt-text-xs);
     color: var(--mud-palette-text-secondary);
-    margin-bottom: 12px;
+    margin-bottom: 8px;
+}
+
+::deep .race-subtitle {
+    font-size: var(--nt-text-md);
+    font-weight: 600;
+    margin-top: 12px;
+    margin-bottom: 4px;
 }
 
 .chart-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 12px;
 }
 
+/* Tables */
 .table-scroll {
     overflow-x: auto;
 }
@@ -81,17 +101,28 @@
 }
 
 ::deep .stat-table td {
+    font-size: var(--nt-text-md);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
 ::deep .stat-table th {
+    font-size: var(--nt-text-sm);
     white-space: nowrap;
 }
 
 ::deep .lap-time {
     font-weight: 600;
 }
+
+.pilot-link {
+    color: var(--mud-palette-text-primary);
+    text-decoration: none;
+}
+
+    .pilot-link:hover {
+        text-decoration: underline;
+    }
 
 ::deep .is-quicker {
     color: var(--mud-palette-success);
@@ -107,15 +138,15 @@
 }
 
 .delta-track {
-    height: 8px;
-    border-radius: 4px;
+    height: 6px;
+    border-radius: 3px;
     background: var(--mud-palette-lines-default);
     overflow: hidden;
 }
 
 .delta-bar {
     height: 100%;
-    border-radius: 0 4px 4px 0;
+    border-radius: 0 3px 3px 0;
 }
 
 /* Split timing (purple = fastest of anyone, green = pilot's best, orange = slower than pilot's best) */
@@ -132,15 +163,10 @@
     width: 30%;
 }
 
-::deep .split-table .lap-time {
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-}
-
 .split-summary {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
     margin-bottom: 12px;
 }
 
@@ -154,14 +180,14 @@
 .split-summary-label {
     display: flex;
     flex-direction: column;
-    font-size: 0.75rem;
+    font-size: var(--nt-text-xs);
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--mud-palette-text-secondary);
 }
 
     .split-summary-label .lap-time {
-        font-size: 1.1rem;
+        font-size: var(--nt-text-md);
         text-transform: none;
         letter-spacing: 0;
         color: var(--mud-palette-text-primary);

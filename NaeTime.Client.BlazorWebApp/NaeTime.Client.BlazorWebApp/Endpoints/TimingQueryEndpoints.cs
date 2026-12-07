@@ -34,11 +34,39 @@ public static class TimingQueryEndpoints
             return detection is null ? Results.NotFound() : Results.Ok(detection);
         });
 
+        // GET /api/timing/race/{raceId:guid}
+        app.MapGet("/api/timing/race/{raceId:guid}", async (Guid raceId, ITimingQueryHandler handler) =>
+        {
+            var race = await handler.GetRace(raceId).ConfigureAwait(false);
+            return race is null ? Results.NotFound() : Results.Ok(race);
+        });
+
+        // GET /api/timing/session/{sessionId:guid}/race/latest
+        app.MapGet("/api/timing/session/{sessionId:guid}/race/latest", async (Guid sessionId, ITimingQueryHandler handler) =>
+        {
+            var race = await handler.GetLatestRace(sessionId).ConfigureAwait(false);
+            return race is null ? Results.NotFound() : Results.Ok(race);
+        });
+
+        // GET /api/timing/session/{sessionId:guid}/races
+        app.MapGet("/api/timing/session/{sessionId:guid}/races", async (Guid sessionId, ITimingQueryHandler handler) =>
+        {
+            var races = await handler.GetSessionRaces(sessionId).ConfigureAwait(false);
+            return Results.Ok(races);
+        });
+
         // GET /api/openpractice/session/{sessionId:guid}/pilot/{pilotId:guid}/lap-time-overrides
         app.MapGet("/api/timing/session/{sessionId:guid}/pilot/{pilotId:guid}/lap-time-overrides", async (Guid sessionId, Guid pilotId, ITimingQueryHandler handler) =>
         {
             var (min, max) = await handler.GetPilotLapTimeOverrides(sessionId, pilotId).ConfigureAwait(false);
             return Results.Ok(new { MinimumLapTimeMs = min?.TotalMilliseconds, MaximumLapTimeMs = max?.TotalMilliseconds });
+        });
+
+        // GET /api/timing/session/{sessionId:guid}/lap-time-overrides
+        app.MapGet("/api/timing/session/{sessionId:guid}/lap-time-overrides", async (Guid sessionId, ITimingQueryHandler handler) =>
+        {
+            var overrides = await handler.GetSessionLapTimeOverrides(sessionId).ConfigureAwait(false);
+            return Results.Ok(overrides);
         });
     }
 }

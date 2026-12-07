@@ -1,0 +1,49 @@
+.race-lanes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.race-lane-row {
+    flex-wrap: wrap;
+}
+
+.race-lane-unselected {
+    opacity: 0.55;
+}
+
+.race-lane-number {
+    min-width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    background-color: var(--mud-palette-action-default-hover);
+}
+
+::deep .race-lane-pilot {
+    width: 200px;
+    flex: 0 0 auto;
+}
+
+::deep .race-lane-band {
+    width: 110px;
+    flex: 0 0 auto;
+}
+
+::deep .race-lane-channel {
+    width: 150px;
+    flex: 0 0 auto;
+}
+
+::deep .race-number-field {
+    width: 120px;
+    flex: 0 0 auto;
+}
+
+::deep .race-lane-limit {
+    width: 120px;
+    flex: 0 0 auto;
+}

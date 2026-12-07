@@ -11,15 +11,29 @@ namespace NaeTime.Announcer;
 
 /// <summary>
 /// Announces when a timer connects or disconnects.
+/// A disconnection is only announced for timers that have been announced as connected since start up,
+/// so the initial "mark as disconnected" resets on application start don't produce announcements.
 /// </summary>
 public class TimerConnectionStatusAnnouncer(ILogger<TimerConnectionStatusAnnouncer> logger, IEventChannel eventChannel, Channel<Announcement> announcerChannel, IHardwareQueryHandler hardwareQueryHandler) : BackgroundService
 {
+    private readonly HashSet<Guid> _connectedTimers = [];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (TimerConnectionStatusChanged statusChanged in eventChannel.SubscribeAsync<TimerConnectionStatusChanged>(stoppingToken))
         {
             try
             {
+                if (statusChanged.IsConnected)
+                {
+                    _connectedTimers.Add(statusChanged.TimerId);
+                }
+                else if (!_connectedTimers.Remove(statusChanged.TimerId))
+                {
+                    // Timer was never connected (or already reported disconnected) - nothing to announce
+                    continue;
+                }
+
                 TimerDetails details = await hardwareQueryHandler.GetDetails(statusChanged.TimerId);
                 string status = statusChanged.IsConnected ? "connected" : "disconnected";
 

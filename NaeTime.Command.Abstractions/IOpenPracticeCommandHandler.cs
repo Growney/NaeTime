@@ -28,4 +28,21 @@ public interface IOpenPracticeCommandHandler
     public Task MarkEndOfPilotPackNow(Guid sessionId, Guid pilotId, Guid packEndId);
     public Task RemoveEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId);
 
+    /// <summary>
+    /// Sets up an impromptu race in the session and starts counting down to its start. Each lane is tuned and assigned its pilot as part of the setup.
+    /// </summary>
+    public Task StartRace(Guid sessionId, Guid raceId, IEnumerable<OpenPracticeRaceLaneSetup> lanes, uint lapCount, TimeSpan countdown);
+    /// <summary>
+    /// Ends the race now with the result as it stands. Ending a race that is still counting down cancels it.
+    /// </summary>
+    public Task FinishRace(Guid sessionId, Guid raceId);
+    /// <summary>
+    /// Abandons the race without a result.
+    /// </summary>
+    public Task CancelRace(Guid sessionId, Guid raceId);
+    /// <summary>
+    /// Adds a pass of the lap gate the timer missed, <paramref name="raceTime"/> after the race started, for a pilot in the race.
+    /// </summary>
+    public Task AddRacePass(Guid sessionId, Guid raceId, Guid pilotId, Guid detectionId, TimeSpan raceTime);
+
 }

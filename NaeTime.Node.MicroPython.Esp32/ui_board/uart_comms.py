@@ -7,12 +7,18 @@
 #
 # Command IDs used by this protocol (must match comms_board/comms.py):
 #   QUERY_NETWORK_STATUS    = 0x20  (UI -> comms, empty payload)
-#   NETWORK_STATUS_RESPONSE = 0x21  (comms -> UI, payload: connected(1B) dhcp(1B) ip(4B) subnet(4B) gateway(4B))
-#   CONFIGURE_NETWORK       = 0x22  (UI -> comms, payload: dhcp(1B) ip(4B) subnet(4B) gateway(4B))
+#   NETWORK_STATUS_RESPONSE = 0x21  (comms -> UI, payload: connected(1B) dhcp(1B) ip(4B) subnet(4B) gateway(4B)
+#                                    hostname_len(1B) hostname(nB))
+#   CONFIGURE_NETWORK       = 0x22  (UI -> comms, payload: dhcp(1B) ip(4B) subnet(4B) gateway(4B)
+#                                    [hostname_len(1B) hostname(nB)]; without the hostname it is unchanged)
 #   SET_LED_COLOUR          = 0x23  (comms -> UI, unsolicited, no reply,
 #                                    payload: r(1B) g(1B) b(1B) duration_ms(4B uint32);
 #                                    duration_ms 0 = hold, >0 = show then turn off)
 #   TRIGGER_TEST_DETECTION  = 0x24  (UI -> comms, payload: lane(1B); ACK/ERROR echo the lane)
+#   REQUEST_MODULE_CONFIGURATION = 0x0C (UI -> comms, empty payload; RESPONSE payload:
+#                                    lane_count(1B) module_count(1B) lanes_per_module(module_count B))
+#   CONFIGURE_MODULE_LANES  = 0x0D  (UI -> comms, payload: module_count(1B) lanes_per_module(module_count B);
+#                                    lane numbers are reassigned round robin over the fitted modules)
 #   ACK                     = 0xFF  (comms -> UI, inner payload starts with original cmd_id)
 #   ERROR                   = 0xFE  (comms -> UI, inner payload starts with original cmd_id)
 
@@ -29,6 +35,8 @@ SET_LED_COLOUR          = 0x23
 TRIGGER_TEST_DETECTION  = 0x24
 REQUEST_LANE_CONFIGURATIONS = 0x07
 TUNE_LANE               = 0x01
+REQUEST_MODULE_CONFIGURATION = 0x0C
+CONFIGURE_MODULE_LANES  = 0x0D
 
 RESPONSE = 0xFC
 STATUS = 0xFD
@@ -157,7 +165,8 @@ class UARTCommsClient:
 
         Returns a dict with keys:
             'connected' (bool), 'dhcp' (bool),
-            'ip' (str), 'subnet' (str), 'gateway' (str)
+            'ip' (str), 'subnet' (str), 'gateway' (str),
+            'hostname' (str, None if the comms board didn't send one)
         or None if no response arrives within timeout_ms.
         """
         packet = _build_packet(self._crc, QUERY_NETWORK_STATUS, b"")
@@ -181,7 +190,7 @@ class UARTCommsClient:
         print("uart_comms: timed out waiting for response")
         return None
 
-    def configure_network(self, dhcp, ip, subnet, gateway, timeout_ms=10000):
+    def configure_network(self, dhcp, ip, subnet, gateway, hostname=None, timeout_ms=10000):
         """Send a new IPv4 network configuration to the comms board.
 
         Args:
@@ -189,6 +198,7 @@ class UARTCommsClient:
             ip (str):       Static IP address string, e.g. '192.168.1.4'.
             subnet (str):   Subnet mask string, e.g. '255.255.255.0'.
             gateway (str):  Gateway address string, e.g. '192.168.1.1'.
+            hostname (str): Hostname, e.g. 'naetimenode-a1b2'; None leaves it unchanged.
             timeout_ms:     How long to wait for an ACK/ERROR (default 10 s).
 
         Returns:
@@ -200,6 +210,9 @@ class UARTCommsClient:
         subnet_bytes  = bytes(int(x) for x in subnet.split('.'))
         gateway_bytes = bytes(int(x) for x in gateway.split('.'))
         payload = struct.pack("<B4s4s4s", 1 if dhcp else 0, ip_bytes, subnet_bytes, gateway_bytes)
+        if hostname is not None:
+            hostname_bytes = hostname.encode()
+            payload += bytes([len(hostname_bytes)]) + hostname_bytes
         packet = _build_packet(self._crc, CONFIGURE_NETWORK, payload)
         self._uart.write(packet)
         print("uart_comms: sent configure_network:", [hex(b) for b in packet])
@@ -302,6 +315,62 @@ class UARTCommsClient:
             time.sleep_ms(5)
 
         print("uart_comms: timed out waiting for tune_lane response")
+        return None
+
+    def query_module_configuration(self, timeout_ms=5000):
+        """Ask the comms board how many lanes each RX5808 module serves.
+
+        Returns a dict with keys:
+            'lane_count'       (int) total lanes on the node,
+            'lanes_per_module' (list of int, one per module socket; 0 = not fitted)
+        or None if no response arrives within timeout_ms (or the comms board
+        firmware doesn't support modules).
+        """
+        packet = _build_packet(self._crc, REQUEST_MODULE_CONFIGURATION, b"")
+        self._uart.write(packet)
+        print("uart_comms: sent request_module_configuration")
+        result = self._wait_for(lambda r: r.get('type') == 'module_configuration', timeout_ms)
+        if result is None:
+            print("uart_comms: timed out waiting for module configuration")
+            return None
+        return result['data']
+
+    def configure_module_lanes(self, lanes_per_module, timeout_ms=5000):
+        """Set how many lanes each RX5808 module serves (0 = not fitted).
+
+        Lane numbers are reassigned round robin over the fitted modules.
+
+        Returns:
+            True   – applied and saved
+            False  – rejected (total lanes must be 1-8)
+            None   – no response within timeout_ms
+        """
+        payload = bytes([len(lanes_per_module)]) + bytes(lanes_per_module)
+        packet = _build_packet(self._crc, CONFIGURE_MODULE_LANES, payload)
+        self._uart.write(packet)
+        print("uart_comms: sent configure_module_lanes:", list(lanes_per_module))
+        result = self._wait_for(
+            lambda r: r.get('cmd') == CONFIGURE_MODULE_LANES and r.get('type') in ('ack', 'error'),
+            timeout_ms)
+        if result is None:
+            print("uart_comms: timed out waiting for configure_module_lanes response")
+            return None
+        return result['type'] == 'ack'
+
+    def _wait_for(self, matches, timeout_ms):
+        """Process incoming packets until one matches, returning its parsed result,
+        or None after timeout_ms."""
+        deadline = time.ticks_add(time.ticks_ms(), timeout_ms)
+        while time.ticks_diff(deadline, time.ticks_ms()) > 0:
+            waiting = self._uart.any()
+            if waiting > 0:
+                data = self._uart.read(waiting)
+                if data:
+                    for byte in data:
+                        result = self._process_byte(byte)
+                        if result is not None and matches(result):
+                            return result
+            time.sleep_ms(5)
         return None
 
     def trigger_test_detection(self, lane, timeout_ms=5000):
@@ -410,12 +479,20 @@ class UARTCommsClient:
                     ip      = '.'.join(str(b) for b in ip_b)
                     subnet  = '.'.join(str(b) for b in subnet_b)
                     gateway = '.'.join(str(b) for b in gateway_b)
+                    # Hostname follows as length + bytes (missing from older comms boards)
+                    hostname = None
+                    if len(inner_payload) > expected:
+                        hostname_len = inner_payload[expected]
+                        hostname_b = inner_payload[expected + 1:expected + 1 + hostname_len]
+                        if len(hostname_b) == hostname_len:
+                            hostname = hostname_b.decode()
                     status = {
                         'connected': connected != 0,
                         'dhcp':      dhcp != 0,
                         'ip':        ip,
                         'subnet':    subnet,
                         'gateway':   gateway,
+                        'hostname':  hostname,
                     }
                     print("uart_comms: network status =", status)
                     return {'type': 'network_status', 'data': status}
@@ -445,6 +522,22 @@ class UARTCommsClient:
                     }
                     print("uart_comms: lane configurations =", result)
                     return {'type': 'lane_configurations', 'data': result}
+                elif inner_cmd_id == REQUEST_MODULE_CONFIGURATION:
+                    if len(inner_payload) < 2:
+                        print("uart_comms: module configuration payload too short", len(inner_payload))
+                        return None
+                    lane_count = inner_payload[0]
+                    module_count = inner_payload[1]
+                    lanes_per_module = list(inner_payload[2:2 + module_count])
+                    if len(lanes_per_module) != module_count:
+                        print("uart_comms: module configuration payload too short", len(inner_payload))
+                        return None
+                    result = {
+                        'lane_count':       lane_count,
+                        'lanes_per_module': lanes_per_module,
+                    }
+                    print("uart_comms: module configuration =", result)
+                    return {'type': 'module_configuration', 'data': result}
                 else:
                     print("uart_comms: unhandled inner cmd 0x{:02x}".format(inner_cmd_id))
             elif command_id == SET_LED_COLOUR:

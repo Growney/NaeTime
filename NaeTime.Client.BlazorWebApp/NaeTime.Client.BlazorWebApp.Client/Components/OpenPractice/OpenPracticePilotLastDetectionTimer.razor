@@ -1,8 +1,5 @@
-﻿@using NaeTime.Events.Integration
-@using NaeTime.Events.Integration.Abstractions
-
-@implements IDisposable
-<TimerDisplay Start="_start" MaxTime="MaxTime" MinTime="MinTime"></TimerDisplay>
+﻿@implements IDisposable
+<TimerDisplay Start="CurrentLapStart" MaxTime="MaxTime" MinTime="MinTime"></TimerDisplay>
 <PilotCurrentSplitTimer SessionId="SessionId" TrackId="TrackId" PilotId="PilotId"></PilotCurrentSplitTimer>
 
 @code {
@@ -25,58 +22,62 @@
 
 
     [Inject]
-    private ITimingQueryHandler OpenPracticeQueryHandler { get; set; } = null!;
+    private TimingService TimingService { get; set; } = null!;
 
     private DateTime? _start;
+    // Laps started at or before this time were stopped by the pilot's pack ending.
+    private DateTime? _packEndCutoff;
 
+    private DateTime? CurrentLapStart => _start.HasValue && (!_packEndCutoff.HasValue || _start.Value > _packEndCutoff.Value) ? _start : null;
 
-    [Inject]
-    private IEventChannel EventChannel { get; set; } = null!;
-
-    private readonly CancellationTokenSource _cancellationTokenSource = new();
-
-    // Remember last seen pilot to avoid duplicate work when parent re-renders
-    private Guid? _previousPilotId;
+    // Remember what was last read to avoid duplicate work when the parent re-renders
+    private (Guid SessionId, Guid? PilotId)? _readFor;
 
     protected override void OnInitialized()
     {
-        _ = EventChannel.On<PilotsMostRecentDetectionChanged>(async changed =>
-        {
-            _start = changed.UtcTime;
-            await InvokeAsync(StateHasChanged);
-        }, x => x.SessionId == SessionId && x.TrackId == TrackId && x.PilotId == PilotId, _cancellationTokenSource.Token);
-        _ = EventChannel.On<PilotsMostRecentDetectionCleared>(async cleared =>
-        {
-            _start = null;
-            await InvokeAsync(StateHasChanged);
-        }, x => x.SessionId == SessionId && x.TrackId == TrackId && x.PilotId == PilotId, _cancellationTokenSource.Token);
+        TimingService.Changed += OnTimingChanged;
     }
 
-    protected override async Task OnParametersSetAsync()
+    protected override void OnParametersSet()
     {
-        // Avoid duplicate fetches when the parent re-renders without an actual PilotId change
-        if (_previousPilotId == PilotId)
+        if (_readFor == (SessionId, PilotId))
         {
             return;
         }
+        _readFor = (SessionId, PilotId);
 
-        _previousPilotId = PilotId;
+        ReadTiming();
+    }
 
-        Console.WriteLine($"PilotId: {PilotId}");
-        if (PilotId.HasValue)
+    private void OnTimingChanged(TimingChange change)
+    {
+        // Pack ends being added or removed come through as a timing change.
+        if (PilotId.HasValue && change.Affects(SessionId, TimingData.LastDetection | TimingData.PilotTiming, PilotId.Value))
         {
-            NaeTime.Query.Abstractions.Models.Detection? lastDetection = await OpenPracticeQueryHandler.GetPilotLastDetection(SessionId, TrackId, PilotId.Value);
-            _start = lastDetection?.UtcTime;
+            _ = InvokeAsync(() =>
+            {
+                ReadTiming();
+                StateHasChanged();
+            });
         }
-        else
+    }
+
+    private void ReadTiming()
+    {
+        if (!PilotId.HasValue)
         {
             _start = null;
+            _packEndCutoff = null;
+            return;
         }
+
+        _start = TimingService.GetPilotLastDetection(SessionId, PilotId.Value)?.UtcTime;
+        _packEndCutoff = TimingService.GetPilotTiming(SessionId, PilotId.Value)?.GetLastPackEndCutoff();
     }
 
     public void Dispose()
     {
-        _cancellationTokenSource.Cancel();
+        TimingService.Changed -= OnTimingChanged;
     }
 
 }

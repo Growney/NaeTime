@@ -1,0 +1,34 @@
+.race-clock {
+    font-variant-numeric: tabular-nums;
+    min-width: 110px;
+}
+
+.race-order-pilot {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 12px;
+    background-color: var(--mud-palette-action-default-hover);
+    font-variant-numeric: tabular-nums;
+}
+
+.race-order-position {
+    font-weight: 700;
+}
+
+.race-pilot-finished {
+    font-weight: 600;
+}
+
+.race-pilot-down {
+    opacity: 0.6;
+}
+
+.race-pilot-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background-color: var(--mud-palette-text-disabled);
+}

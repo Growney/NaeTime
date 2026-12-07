@@ -158,13 +158,14 @@
         </div>
     }
 
-    @foreach (Guid detectorId in _tuningTimers)
+    @* Show tuners in track order, not the order they were opened *@
+    @foreach (Guid detectorId in _trackDetectorIds.Where(_tuningTimers.Contains))
     {
         if (!_detectors.TryGetValue(detectorId, out NaeTime.Query.Abstractions.Models.Detector? detector))
         {
             continue;
         }
-        <MudPaper Outlined="true" Class="pa-2 mt-2">
+        <MudPaper @key="detectorId" Outlined="true" Class="pa-2 mt-2">
             <div class="d-flex align-center">
                 <MudText Typo="Typo.subtitle2" Class="flex-grow-1">@detector.Name</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => ToggleTuningTimer(detectorId)" />
@@ -209,8 +210,6 @@
     private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
     [Inject]
     private IDetectionCommandHandler DetectionCommandHandler { get; set; } = null!;
-    [Inject]
-    private ITimingQueryHandler OpenPracticeQueryHandler { get; set; } = null!;
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     [Inject]
     private IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;

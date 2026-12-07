@@ -1,0 +1,282 @@
+@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
+@using NaeTime.Query.Abstractions.Models
+@implements IDisposable
+
+@* The session's latest impromptu race: its status, clock, controls and running order. Each racing pilot's detail (their passes,
+   with the tools to correct them) is shown in their race timeline on the marshalling page. Shown until dismissed. *@
+@if (_race != null && _race.RaceId != _dismissedRaceId)
+{
+    <MudPaper Class="px-3 py-2 race-status">
+        <div class="d-flex align-center flex-wrap gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.Flag" Color="@StatusColour" />
+            <MudText Typo="Typo.h6">Race · @_race.LapCount @(_race.LapCount == 1 ? "lap" : "laps")</MudText>
+            <MudChip T="string" Size="Size.Small" Color="@StatusColour" Variant="Variant.Filled" Class="ma-0">@StatusText</MudChip>
+            <MudText Typo="Typo.h5" Class="race-clock">@ClockText</MudText>
+            <div class="ml-auto d-flex gap-2">
+                @switch (_race.Status)
+                {
+                    case OpenPracticeRaceStatus.CountingDown:
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Close" Disabled="_isBusy" OnClick="CancelRace">Cancel race</MudButton>
+                        break;
+                    case OpenPracticeRaceStatus.Running:
+                        <MudTooltip Text="Close the race with the result as it stands and announce it. Check each pilot's passes first.">
+                            <MudButton Size="Size.Small" Variant="@(AllPilotsDone ? Variant.Filled : Variant.Outlined)" Color="Color.Success" StartIcon="@Icons.Material.Filled.SportsScore" Disabled="_isBusy" OnClick="FinishRace">Complete race</MudButton>
+                        </MudTooltip>
+                        <MudTooltip Text="Abandon the race without a result">
+                            <MudIconButton Size="Size.Small" Color="Color.Error" Icon="@Icons.Material.Filled.Close" Disabled="_isBusy" OnClick="CancelRace" />
+                        </MudTooltip>
+                        break;
+                    default:
+                        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Close" OnClick="Dismiss">Dismiss</MudButton>
+                        break;
+                }
+            </div>
+        </div>
+
+        @if (_race.Status == OpenPracticeRaceStatus.Running && _race.AllPilotsFinished)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mt-1">
+                Every pilot has @_race.LapCount @(_race.LapCount == 1 ? "lap" : "laps"). Check their passes, then complete the race to announce the result.
+            </MudAlert>
+        }
+        else if (_race.Status == OpenPracticeRaceStatus.Running && AllPilotsDone)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mt-1">
+                No pilot is left in the air: every pilot has finished or is down. Check their passes (a missed pass can put a pilot down), then complete the race to announce the result.
+            </MudAlert>
+        }
+        @if (_race.Status is OpenPracticeRaceStatus.Running or OpenPracticeRaceStatus.Finished && _race.Pilots.Any(x => x.ExtraLaps.Count > 0))
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-1">
+                Some pilots have more laps than the race. A false detection may have cut a lap short; review their passes and invalidate it.
+            </MudAlert>
+        }
+
+        @* Each pilot's race detail is in their race timeline; this is the running order at a glance. *@
+        @if (_race.Status != OpenPracticeRaceStatus.CountingDown)
+        {
+            <div class="race-order d-flex align-center flex-wrap gap-2 mt-1">
+                @{
+                    IReadOnlyList<OpenPracticeRacePilot> standings = _race.GetStandings();
+                }
+                @for (int index = 0; index < standings.Count; index++)
+                {
+                    OpenPracticeRacePilot pilot = standings[index];
+                    bool isDown = IsPilotDown(pilot);
+                    <span class="race-order-pilot @(pilot.IsFinished ? "race-pilot-finished" : string.Empty) @(isDown ? "race-pilot-down" : string.Empty)">
+                        <span class="race-order-position">@(index + 1)</span>
+                        <span class="race-pilot-dot" style="@(GetPilotColour(pilot.PilotId) is string colour ? $"background-color: {colour};" : null)"></span>
+                        @PilotNames.Get(Pilots, pilot.PilotId)
+                        <span class="mud-text-secondary">@pilot.LapsCompleted/@_race.LapCount@(isDown ? " · down" : string.Empty)</span>
+                    </span>
+                }
+            </div>
+        }
+
+        @if (_error != null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_error</MudAlert>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public Guid SessionId { get; set; }
+    [Parameter]
+    [EditorRequired]
+    public IEnumerable<Pilot> Pilots { get; set; } = [];
+    /// <summary>Raised when a race starts counting down or stops being in progress.</summary>
+    [Parameter]
+    public EventCallback<bool> RaceInProgressChanged { get; set; }
+    /// <summary>
+    /// Raised with the race on show each time it's reloaded, so its pilots' race timelines can be shown; null once there's
+    /// none (no race yet, or it was dismissed).
+    /// </summary>
+    [Parameter]
+    public EventCallback<OpenPracticeRace?> VisibleRaceChanged { get; set; }
+
+    [Inject]
+    private TimingService TimingService { get; set; } = null!;
+    [Inject]
+    private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
+    [Inject]
+    private IJSRuntime JSRuntime { get; set; } = null!;
+
+    private OpenPracticeRace? _race;
+    private Guid? _dismissedRaceId;
+    private bool? _lastReportedInProgress;
+    private bool _isBusy;
+    private string? _error;
+    private Timer? _clockTimer;
+
+    private string DismissedRaceStorageKey => $"naetime.open-practice.{SessionId}.dismissed-race";
+
+    // Judged by the server's clock, so the countdown is right even if the clocks differ.
+    private DateTime ServerUtcNow => TimingService.ServerUtcNow;
+
+    // Pilots time out (go down) as the clock runs, without the race being reloaded, so a running race is judged by the clock.
+    private bool AllPilotsDone => _race?.Status == OpenPracticeRaceStatus.Running ? _race.AreAllPilotsDoneAt(ServerUtcNow) : _race?.AllPilotsDone == true;
+
+    private bool IsPilotDown(OpenPracticeRacePilot pilot) => _race?.Status == OpenPracticeRaceStatus.Running ? pilot.IsDownAt(ServerUtcNow) : pilot.IsDown;
+
+    private Color StatusColour => _race?.Status switch
+    {
+        OpenPracticeRaceStatus.CountingDown => Color.Warning,
+        OpenPracticeRaceStatus.Running => Color.Success,
+        OpenPracticeRaceStatus.Finished => Color.Primary,
+        _ => Color.Default,
+    };
+
+    private string StatusText => _race?.Status switch
+    {
+        // The start can pass before the server confirms it, so go by the clock.
+        OpenPracticeRaceStatus.CountingDown when ServerUtcNow >= _race.StartUtcTime => "Started",
+        OpenPracticeRaceStatus.CountingDown => "Starting in",
+        OpenPracticeRaceStatus.Running => "Racing",
+        OpenPracticeRaceStatus.Finished => "Finished",
+        _ => "Cancelled",
+    };
+
+    private string ClockText
+    {
+        get
+        {
+            if (_race == null)
+            {
+                return string.Empty;
+            }
+
+            if (_race.Status == OpenPracticeRaceStatus.CountingDown && ServerUtcNow < _race.StartUtcTime)
+            {
+                TimeSpan untilStart = _race.StartUtcTime - ServerUtcNow;
+                return $"{(int)untilStart.TotalMinutes}:{untilStart.Seconds:00}.{untilStart.Milliseconds / 100}";
+            }
+
+            if (_race.Status == OpenPracticeRaceStatus.Cancelled)
+            {
+                return string.Empty;
+            }
+
+            TimeSpan elapsed = (_race.EndUtcTime ?? ServerUtcNow) - _race.StartUtcTime;
+            if (_race.Status == OpenPracticeRaceStatus.Finished)
+            {
+                // A finished race is over when its last finisher crossed the line, if everyone finished.
+                elapsed = _race.Pilots.Where(x => x.RaceTime.HasValue).Select(x => x.RaceTime!.Value).DefaultIfEmpty(elapsed).Max();
+            }
+            return LapTimeFormat.Format(elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed);
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDismissedRace();
+
+        // The timing service keeps the session's races up to date; read them again whenever it says they changed.
+        TimingService.Changed += OnTimingChanged;
+
+        _clockTimer = new Timer(_ =>
+        {
+            if (_race?.IsInProgress == true)
+            {
+                _ = InvokeAsync(StateHasChanged);
+            }
+        }, null, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+
+        await Refresh();
+    }
+
+    private void OnTimingChanged(TimingChange change)
+    {
+        if (change.Affects(SessionId, TimingData.Races))
+        {
+            _ = InvokeAsync(Refresh);
+        }
+    }
+
+    /// <summary>
+    /// Reads the session's latest race from the timing service.
+    /// </summary>
+    public async Task Refresh()
+    {
+        OpenPracticeRace? race = TimingService.GetLatestRace(SessionId);
+        _race = race;
+
+        bool isInProgress = race?.IsInProgress == true;
+        if (_lastReportedInProgress != isInProgress)
+        {
+            _lastReportedInProgress = isInProgress;
+            await RaceInProgressChanged.InvokeAsync(isInProgress);
+        }
+        await VisibleRaceChanged.InvokeAsync(VisibleRace);
+        StateHasChanged();
+    }
+
+    private OpenPracticeRace? VisibleRace => _race != null && _race.RaceId != _dismissedRaceId ? _race : null;
+
+    private async Task CancelRace() => await RunCommand(() => OpenPracticeCommandHandler.CancelRace(SessionId, _race!.RaceId));
+
+    private async Task FinishRace() => await RunCommand(() => OpenPracticeCommandHandler.FinishRace(SessionId, _race!.RaceId));
+
+    private async Task RunCommand(Func<Task> command)
+    {
+        if (_race == null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            await command();
+            await Refresh();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+
+    private async Task Dismiss()
+    {
+        _dismissedRaceId = _race?.RaceId;
+        await VisibleRaceChanged.InvokeAsync(VisibleRace);
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", DismissedRaceStorageKey, _dismissedRaceId.ToString());
+        }
+        catch (JSException ex)
+        {
+            Console.WriteLine($"Unable to save dismissed race for session {SessionId}: {ex.Message}");
+        }
+    }
+
+    private async Task LoadDismissedRace()
+    {
+        try
+        {
+            string? stored = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", DismissedRaceStorageKey);
+            _dismissedRaceId = Guid.TryParse(stored, out Guid raceId) ? raceId : null;
+        }
+        catch (JSException ex)
+        {
+            Console.WriteLine($"Unable to load dismissed race for session {SessionId}: {ex.Message}");
+        }
+    }
+
+    private string? GetPilotColour(Guid pilotId) => Pilots.FirstOrDefault(x => x.Id == pilotId)?.Colour;
+
+    public void Dispose()
+    {
+        _clockTimer?.Dispose();
+        TimingService.Changed -= OnTimingChanged;
+    }
+}

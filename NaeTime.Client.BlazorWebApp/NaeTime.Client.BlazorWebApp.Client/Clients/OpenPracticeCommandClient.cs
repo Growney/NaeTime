@@ -104,6 +104,40 @@ public class OpenPracticeCommandClient : IOpenPracticeCommandHandler
         return PostNoContentAsync(url);
     }
 
+    private record StartRaceRequest(Guid SessionId, Guid RaceId, IReadOnlyList<OpenPracticeRaceLaneSetup> Lanes, uint LapCount, double CountdownInMs);
+    private record ProblemDetailsDto(string? Title, string? Detail);
+
+    public async Task StartRace(Guid sessionId, Guid raceId, IEnumerable<OpenPracticeRaceLaneSetup> lanes, uint lapCount, TimeSpan countdown)
+    {
+        StartRaceRequest request = new(sessionId, raceId, lanes.ToList(), lapCount, countdown.TotalMilliseconds);
+        using var res = await _http.PostAsJsonAsync("/api/openpractice/start-race", request).ConfigureAwait(false);
+        if (res.StatusCode == System.Net.HttpStatusCode.BadRequest)
+        {
+            // Surface why the race was refused (e.g. one already running) rather than a bare status code.
+            ProblemDetailsDto? problem = await res.Content.ReadFromJsonAsync<ProblemDetailsDto>().ConfigureAwait(false);
+            throw new InvalidOperationException(problem?.Detail ?? problem?.Title ?? "The race could not be started.");
+        }
+        res.EnsureSuccessStatusCode();
+    }
+
+    public Task FinishRace(Guid sessionId, Guid raceId)
+        => PostNoContentAsync($"/api/openpractice/finish-race?sessionId={sessionId}&raceId={raceId}");
+
+    public async Task AddRacePass(Guid sessionId, Guid raceId, Guid pilotId, Guid detectionId, TimeSpan raceTime)
+    {
+        string url = $"/api/openpractice/add-race-pass?sessionId={sessionId}&raceId={raceId}&pilotId={pilotId}&detectionId={detectionId}&raceTimeInMs={raceTime.TotalMilliseconds.ToString(CultureInfo.InvariantCulture)}";
+        using var res = await _http.PostAsync(url, null).ConfigureAwait(false);
+        if (res.StatusCode == System.Net.HttpStatusCode.BadRequest)
+        {
+            ProblemDetailsDto? problem = await res.Content.ReadFromJsonAsync<ProblemDetailsDto>().ConfigureAwait(false);
+            throw new InvalidOperationException(problem?.Detail ?? problem?.Title ?? "The pass could not be added.");
+        }
+        res.EnsureSuccessStatusCode();
+    }
+
+    public Task CancelRace(Guid sessionId, Guid raceId)
+        => PostNoContentAsync($"/api/openpractice/cancel-race?sessionId={sessionId}&raceId={raceId}");
+
     public Task SetMinimumLapTime(Guid sessionId, TimeSpan minimumLapTime)
     {
         var url = $"/api/openpractice/set-minimum-lap-time?sessionId={sessionId}&minimumLapTimeInMs={minimumLapTime.TotalMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)}";

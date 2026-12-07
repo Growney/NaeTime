@@ -29,7 +29,7 @@
 }
 
 .nt-split-segment-time {
-    font-size: 0.75rem;
+    font-size: var(--nt-text-xs);
     line-height: 1.3;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

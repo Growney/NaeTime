@@ -213,6 +213,107 @@ class MaskedStringMenuItem:
         return False
 
 
+class TextMenuItem(MaskedStringMenuItem):
+    """
+    A menu item for editing free text one character at a time (e.g. a hostname).
+
+    Each segment is one character from `charset`. A blank (shown as '_') marks
+    the end of the text, so setting a character to blank shortens it.
+    In edit mode (same controls as MaskedStringMenuItem):
+        up / down  — cycle the character under the cursor
+        right      — next character, or confirm when on a blank / the last position
+        left       — previous character, or cancel on the first
+    Editing starts on the last character, as names are usually changed at the end.
+    """
+
+    BLANK = " "
+
+    def __init__(self, label, text="", max_length=24,
+                 charset="abcdefghijklmnopqrstuvwxyz0123456789-",
+                 on_change=None, value_on_new_line=True, live_update=False,
+                 visible_chars=20):
+        """
+        Args:
+            label:             Display label.
+            text:              Starting text.
+            max_length:        Maximum number of characters.
+            charset:           Characters the user can pick from (blank is added first).
+            on_change:         Callable called with the confirmed text on exit.
+            value_on_new_line: Show value on a second row (default True).
+            live_update:       Fire on_change on every change, not just confirm.
+            visible_chars:     Characters shown while editing; longer text scrolls.
+        """
+        self._chars = self.BLANK + charset
+        self.max_length = max_length
+        self.visible_chars = visible_chars
+        super().__init__(label, segments=self._to_segments(text), separator="",
+                         seg_min=None, seg_max=None, on_change=on_change,
+                         value_on_new_line=value_on_new_line, live_update=live_update)
+
+    def _to_segments(self, text):
+        text = "".join(c for c in text if c in self._chars)[:self.max_length]
+        return list(text) + [self.BLANK] * (self.max_length - len(text))
+
+    def set_value(self, text):
+        """Replace the text (e.g. with a value read from the comms board)."""
+        self._segments = self._to_segments(text)
+
+    def get_value(self):
+        """Return the text up to the first blank."""
+        return "".join(self._segments).split(self.BLANK)[0]
+
+    def get_segment_display(self):
+        """Return the text with the character being edited shown in [brackets]."""
+        end = max(len(self.get_value()), self._segment_index + 1)
+        # Scroll so the cursor stays visible (2 characters are taken by the brackets)
+        width = self.visible_chars - 2
+        start = max(0, self._segment_index - width + 1)
+        parts = []
+        for i in range(start, min(end, start + width)):
+            c = self._segments[i]
+            c = "_" if c == self.BLANK else c
+            parts.append("[{}]".format(c) if i == self._segment_index else c)
+        return ("<" if start > 0 else "") + "".join(parts)
+
+    def get_display_value(self):
+        value = self.get_value()
+        if len(value) > self.visible_chars - 2:
+            value = value[:self.visible_chars - 3] + "~"
+        return value
+
+    def begin_edit(self):
+        """Snapshot the text and put the cursor on its last character."""
+        self._original_segments = list(self._segments)
+        self._segment_index = max(0, len(self.get_value()) - 1)
+
+    def confirm_edit(self):
+        """Drop anything after the first blank, then fire on_change."""
+        self.set_value(self.get_value())
+        super().confirm_edit()
+
+    def _step(self, direction):
+        # Characters after a blank are kept until the edit is confirmed, so
+        # cycling past blank doesn't lose the rest of the text
+        c = self._segments[self._segment_index]
+        i = self._chars.find(c)
+        self._segments[self._segment_index] = self._chars[(i + direction) % len(self._chars)]
+
+    def increment_segment(self):
+        self._step(1)
+
+    def decrement_segment(self):
+        self._step(-1)
+
+    def next_segment(self):
+        """Move right. Returns False (confirm) on a blank or the last position."""
+        if self._segments[self._segment_index] == self.BLANK:
+            return False
+        if self._segment_index < self.max_length - 1:
+            self._segment_index += 1
+            return True
+        return False
+
+
 class SpacerItem:
     """An empty row that cannot be selected."""
     selectable = False
@@ -435,6 +536,27 @@ class Menu:
                                            value_on_new_line=value_on_new_line,
                                            live_update=live_update)
 
+    def add_text_item(self, label, text="", max_length=24,
+                      charset="abcdefghijklmnopqrstuvwxyz0123456789-",
+                      on_change=None, value_on_new_line=True, live_update=False):
+        """
+        Add a free text editing item, edited one character at a time (see TextMenuItem).
+
+        Args:
+            label:             Display label.
+            text:              Starting text.
+            max_length:        Maximum number of characters.
+            charset:           Characters the user can pick from.
+            on_change:         Callable called with the confirmed text on exit.
+            value_on_new_line: Show value on a second row (default True).
+            live_update:       Fire on_change on every change, not just confirm.
+        """
+        item = TextMenuItem(label, text=text, max_length=max_length, charset=charset,
+                            on_change=on_change, value_on_new_line=value_on_new_line,
+                            live_update=live_update)
+        self.items.append(item)
+        return item
+
     def add_submenu(self, label, submenu):
         """Add a submenu item. The submenu's parent will be set to this menu."""
         submenu.parent_menu = self
@@ -652,7 +774,7 @@ class Menu:
         # Get the value display string (for value items)
         if isinstance(item, MaskedStringMenuItem):
             # Active segment is shown with [brackets] inside get_segment_display()
-            val_display = item.get_segment_display() if editing else "[{}]".format(item.get_value())
+            val_display = item.get_segment_display() if editing else "[{}]".format(item.get_display_value())
         elif isinstance(item, NumericMenuItem):
             raw = item.get_display_value()
             val_display = "<{}>".format(raw) if editing else "[{}]".format(raw)

@@ -1,0 +1,235 @@
+.race-timeline-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background-color: var(--mud-palette-surface);
+    padding-top: 12px;
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.race-pilot-dot {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background-color: var(--mud-palette-text-disabled);
+}
+
+.race-facts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    padding-top: 6px;
+}
+
+.race-fact {
+    display: flex;
+    flex-direction: column;
+    font-variant-numeric: tabular-nums;
+}
+
+.race-fact-label {
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.race-fact-value {
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
+.race-add-pass {
+    padding-bottom: 4px;
+}
+
+::deep .race-pass-time {
+    flex: 1 1 auto;
+}
+
+/* Formula 1 style timing colours, matching the practice timeline */
+.race-timeline {
+    --timing-session-best: #b54bff;
+    --timing-personal-best: #00c853;
+    --timing-slower: #ff9100;
+    --timing-none: var(--mud-palette-lines-default);
+    position: relative;
+    padding-top: 4px;
+}
+
+    .race-timeline::before {
+        content: '';
+        position: absolute;
+        left: 4px;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background-color: var(--mud-palette-lines-default);
+    }
+
+.rt-item {
+    position: relative;
+    padding: 3px 4px 3px 18px;
+    border-radius: 4px;
+}
+
+    .rt-item:hover {
+        background-color: var(--mud-palette-action-default-hover);
+    }
+
+.rt-dot {
+    position: absolute;
+    left: 0;
+    top: 8px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background-color: var(--mud-palette-text-disabled);
+    box-shadow: 0 0 0 2px var(--mud-palette-surface);
+}
+
+.rt-event .rt-dot {
+    left: 1px;
+    top: 7px;
+    width: 8px;
+    height: 8px;
+}
+
+.rt-dot-open {
+    background-color: var(--mud-palette-surface);
+    border: 2px solid var(--mud-palette-text-secondary);
+}
+
+.rt-dot-info { background-color: var(--mud-palette-info); }
+.rt-dot-warning { background-color: var(--mud-palette-warning); }
+.rt-dot.timing-session-best { background-color: var(--timing-session-best); }
+.rt-dot.timing-personal-best { background-color: var(--timing-personal-best); }
+
+.rt-header {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-height: 20px;
+    font-variant-numeric: tabular-nums;
+}
+
+.rt-label {
+    font-size: 0.8rem;
+    color: var(--mud-palette-text-secondary);
+    min-width: 52px;
+}
+
+.rt-lap .rt-label {
+    color: var(--mud-palette-text-primary);
+}
+
+.rt-time {
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+    .rt-time.timing-session-best { color: var(--timing-session-best); }
+    .rt-time.timing-personal-best { color: var(--timing-personal-best); }
+
+.rt-race-time {
+    margin-left: auto;
+    font-size: 0.75rem;
+}
+
+.rt-event-text {
+    font-size: 0.8rem;
+    line-height: 20px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.rt-warning .rt-label,
+.rt-warning .rt-time {
+    color: var(--mud-palette-warning);
+}
+
+.rt-ignored .rt-label,
+.rt-ignored .rt-race-time {
+    color: var(--mud-palette-text-disabled);
+    text-decoration: line-through;
+}
+
+/* Actions float over the right of the row on hover so they don't add height */
+.rt-actions {
+    position: absolute;
+    right: 2px;
+    top: 0;
+    display: flex;
+    align-items: center;
+    background-color: var(--mud-palette-surface);
+    border-radius: 4px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.hidden-hover-parent:hover .rt-actions {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.rt-actions ::deep .mud-icon-button {
+    padding: 2px;
+}
+
+/* Split segments under each lap, as on the practice timeline */
+.split-bar {
+    display: flex;
+    gap: 2px;
+    margin-top: 1px;
+}
+
+.race-timeline ::deep .split-segment-menu {
+    flex: 1 1 0;
+    min-width: 0;
+    display: block;
+}
+
+    .race-timeline ::deep .split-segment-menu > * {
+        width: 100%;
+    }
+
+.split-segment {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: default;
+}
+
+.race-timeline ::deep .mud-menu .split-segment {
+    cursor: pointer;
+}
+
+.split-segment-bar {
+    width: 100%;
+    height: 3px;
+    border-radius: 2px;
+    background-color: var(--timing-none);
+}
+
+.split-segment.timing-session-best .split-segment-bar { background-color: var(--timing-session-best); }
+.split-segment.timing-personal-best .split-segment-bar { background-color: var(--timing-personal-best); }
+.split-segment.timing-slower .split-segment-bar { background-color: var(--timing-slower); }
+
+/* Split times stay hidden (just the coloured bars) until the lap is hovered */
+.split-segment-time {
+    display: none;
+    font-size: 0.66rem;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    color: var(--mud-palette-text-secondary);
+    white-space: nowrap;
+}
+
+.rt-item:hover .split-segment-time {
+    display: block;
+}
+
+.split-segment.timing-session-best .split-segment-time { color: var(--timing-session-best); }
+.split-segment.timing-personal-best .split-segment-time { color: var(--timing-personal-best); }
+.split-segment.timing-slower .split-segment-time { color: var(--timing-slower); }

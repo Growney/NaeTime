@@ -240,6 +240,21 @@ public class OpenPracticeProjection : IOpenPracticeProjection
         return (min, max);
     }
 
+    public IReadOnlyList<PilotLapTimeOverrides> GetSessionLapTimeOverrides(Guid sessionId)
+    {
+        IEnumerable<Guid> minimumPilots = _sessionPilotMinimumLapTimes.TryGetValue(sessionId, out var minTimes) ? minTimes.Keys : [];
+        IEnumerable<Guid> maximumPilots = _sessionPilotMaximumLapTimes.TryGetValue(sessionId, out var maxTimes) ? maxTimes.Keys : [];
+
+        return minimumPilots.Union(maximumPilots)
+            .Select(pilotId =>
+            {
+                var (min, max) = GetPilotLapTimeOverrides(sessionId, pilotId);
+                return new PilotLapTimeOverrides(pilotId, min, max);
+            })
+            .Where(x => x.MinimumLapTime.HasValue || x.MaximumLapTime.HasValue)
+            .ToList();
+    }
+
     private ProjectionSnapshot Snapshot()
     {
         var snapshot = new ProjectionSnapshot();

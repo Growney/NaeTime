@@ -8,8 +8,15 @@ public static class IServiceCollectionExtensions
 {
     public static IServiceCollection AddAnnouncer<TSpeechProvider>(this IServiceCollection services)
         where TSpeechProvider : class, ISpeechProvider
+        => services.AddAnnouncer<TSpeechProvider, NullTonePlayer>();
+
+    public static IServiceCollection AddAnnouncer<TSpeechProvider, TTonePlayer>(this IServiceCollection services)
+        where TSpeechProvider : class, ISpeechProvider
+        where TTonePlayer : class, ITonePlayer
     {
         services.AddSingleton<ISpeechProvider, TSpeechProvider>();
+        services.AddSingleton<ITonePlayer, TTonePlayer>();
+        services.AddSingleton<AnnouncerQuietPeriod>();
         services.AddHostedService<Announcer>();
         services.AddSingleton<IAnnouncementFilter, AllowAllAnnouncementFilter>();
 
@@ -21,6 +28,7 @@ public static class IServiceCollectionExtensions
 
         services.AddHostedService<LiveLapAnnouncer>();
         services.AddHostedService<TimerConnectionStatusAnnouncer>();
+        services.AddHostedService<RaceAnnouncer>();
 
         return services;
     }

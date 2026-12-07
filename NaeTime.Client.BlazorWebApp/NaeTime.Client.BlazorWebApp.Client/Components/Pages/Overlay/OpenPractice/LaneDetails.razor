@@ -1,4 +1,5 @@
 ﻿@using NaeTime.Hardware.Frequency
+@implements IDisposable
 
 <div class="overlay-container h-100 w-100 text-white text-center">
     <div class="overlay-header bg-primary">
@@ -67,7 +68,7 @@
     [Inject]
     public IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
     [Inject]
-    public ITimingQueryHandler OpenPracticeQueryHandler { get; set; } = null!;
+    public TimingService TimingService { get; set; } = null!;
 
     private BandFrequency? BandFrequency 
     { 
@@ -123,15 +124,53 @@
         }
     }
 
+    private Guid? _loadedPilotId;
+
+    protected override void OnInitialized()
+    {
+        TimingService.Changed += OnTimingChanged;
+    }
+
+    private void OnTimingChanged(TimingChange change)
+    {
+        if (Details.PilotId.HasValue && change.Affects(SessionId, TimingData.PilotTiming, Details.PilotId.Value))
+        {
+            _ = InvokeAsync(() =>
+            {
+                ReadTiming();
+                StateHasChanged();
+            });
+        }
+    }
+
     protected override async Task OnParametersSetAsync()
     {
-        if (Details.PilotId.HasValue)
+        ReadTiming();
+
+        if (Details.PilotId.HasValue && _loadedPilotId != Details.PilotId)
         {
             _pilot = await PilotQueryHandler.GetPilotById(Details.PilotId.Value);
-
-            _pilotTimingInfo = await OpenPracticeQueryHandler.GetTimingInformation(SessionId, TrackId, Details.PilotId.Value);
-
-            _lastDetection = _pilotTimingInfo?.Detections.OrderByDescending(x => x.UtcTime).FirstOrDefault()?.UtcTime;
+            _loadedPilotId = Details.PilotId;
         }
+    }
+
+    private void ReadTiming()
+    {
+        // Null until the timing service has loaded the session.
+        _pilotTimingInfo = Details.PilotId.HasValue ? TimingService.GetPilotTiming(SessionId, Details.PilotId.Value) : null;
+
+        _lastDetection = _pilotTimingInfo?.Detections.OrderByDescending(x => x.UtcTime).FirstOrDefault()?.UtcTime;
+
+        // Once the pilot's pack has ended there's no lap being flown to time.
+        DateTime? packEndCutoff = _pilotTimingInfo?.GetLastPackEndCutoff();
+        if (_lastDetection.HasValue && packEndCutoff.HasValue && _lastDetection.Value <= packEndCutoff.Value)
+        {
+            _lastDetection = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        TimingService.Changed -= OnTimingChanged;
     }
 }

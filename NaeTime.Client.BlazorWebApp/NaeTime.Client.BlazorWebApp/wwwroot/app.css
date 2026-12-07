@@ -2,6 +2,17 @@ html, body {
     font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
 }
 
+/* Type scale for the open practice results pages and the chart components they use.
+   Sized for reading up close on a normal screen; tweak here to resize everything together. */
+:root {
+    --nt-text-xs: 0.75rem;    /* captions, labels, axis ticks, tooltips */
+    --nt-text-sm: 0.8125rem;  /* table headers, secondary values */
+    --nt-text-md: 0.875rem;   /* body text, table cells */
+    --nt-text-lg: 1rem;       /* section titles */
+    --nt-text-xl: 1.25rem;    /* stat tile values */
+    --nt-text-title: 1.5rem;  /* page title */
+}
+
 a, .btn-link {
     color: #006bb7;
 }
@@ -57,4 +68,19 @@ h1:focus {
 
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
+}
+
+/* Rematch (race again) on a race start: the arrows spin while the race start is hovered */
+.hidden-hover-parent:hover .rematch-button:not(.mud-disabled) .mud-icon-root {
+    animation: rematch-spin 1.5s linear infinite;
+}
+
+@keyframes rematch-spin {
+    from {
+        transform: rotate(0deg);
+    }
+
+    to {
+        transform: rotate(360deg);
+    }
 }

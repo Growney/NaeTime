@@ -30,3 +30,13 @@ public record LiveLapCompleted(Guid SessionId, SessionType SessionType, Guid Tra
 /// </summary>
 /// <param name="IsSessionRecord">True when no other pilot in the session has a faster time over the same number of laps.</param>
 public record LiveLapRecord(uint LapCount, TimeSpan Record, bool IsSessionRecord);
+
+/// <summary>
+/// A pilot's own minimum lap time in the session was set, or reset (<paramref name="MinimumLapTime"/> null) so the session's applies.
+/// </summary>
+public record PilotMinimumLapTimeChanged(Guid SessionId, SessionType SessionType, Guid PilotId, TimeSpan? MinimumLapTime);
+
+/// <summary>
+/// A pilot's own maximum lap time in the session was set, or reset (<paramref name="MaximumLapTime"/> null) so the session's applies.
+/// </summary>
+public record PilotMaximumLapTimeChanged(Guid SessionId, SessionType SessionType, Guid PilotId, TimeSpan? MaximumLapTime);

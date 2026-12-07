@@ -1,0 +1,449 @@
+@using NaeTime.Hardware.Frequency
+@using NaeTime.Query.Abstractions.Models
+
+@* Sets up an impromptu race in three steps: the lanes (pilot and frequency), the number of laps, then the countdown to the start.
+   A rematch skips the steps: it races again with an earlier race's laps, countdown, lanes and frequencies, and only the pilots can change. *@
+<MudPaper Class="px-3 py-2 race-setup">
+    <div class="d-flex align-center gap-2">
+        <MudIcon Icon="@(IsRematch ? Icons.Material.Filled.Autorenew : Icons.Material.Filled.Flag)" Color="Color.Primary" />
+        <MudText Typo="Typo.h6" Class="flex-grow-1">@(IsRematch ? "Rematch" : "Impromptu race")</MudText>
+        @if (!IsRematch)
+        {
+            @for (int step = 0; step < _stepNames.Length; step++)
+            {
+                int chipStep = step;
+                <MudChip T="string" Size="Size.Small" Class="ma-0"
+                         Variant="@(chipStep == _step ? Variant.Filled : Variant.Outlined)"
+                         Color="@(chipStep <= _step ? Color.Primary : Color.Default)">@(chipStep + 1). @_stepNames[chipStep]</MudChip>
+            }
+        }
+        <MudTooltip Text="Close without starting a race">
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="Close" />
+        </MudTooltip>
+    </div>
+
+    <div class="pt-2">
+        @if (RematchOf is OpenPracticeRace original)
+        {
+            IReadOnlyList<OpenPracticeRacePilot> originalStandings = original.GetStandings();
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Race again with the same laps, countdown, lanes and frequencies. Change who flies in a lane, untick a lane to leave it out, or tick one of the session's other lanes to bring in more pilots. A new pilot gets their own lap limits for this session; everyone else keeps the limits they raced with.</MudText>
+            <div class="d-flex align-center flex-wrap gap-2 pt-1">
+                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Class="ma-0">@_lapCount @(_lapCount == 1 ? "lap" : "laps")</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Class="ma-0">@FormatCountdown(_countdownSeconds) countdown</MudChip>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Rematch of the race started at @original.StartUtcTime.ToLocalTime().ToString("HH:mm:ss") · @GetStatusText(original.Status)</MudText>
+            </div>
+            <div class="race-lanes pt-2">
+                @foreach (RaceLaneSelection lane in _lanes)
+                {
+                    RaceLaneSelection rowLane = lane;
+                    OpenPracticeRacePilot? originalPilot = original.Pilots.FirstOrDefault(x => x.Lane == rowLane.Lane);
+                    int originalPosition = originalPilot == null ? -1 : originalStandings.ToList().IndexOf(originalPilot);
+                    <div class="race-lane-row d-flex align-center gap-2 @(rowLane.IsSelected ? string.Empty : "race-lane-unselected")">
+                        <MudCheckBox T="bool" Value="rowLane.IsSelected" ValueChanged="x => rowLane.IsSelected = x" Color="Color.Primary" Dense="true" />
+                        <div class="race-lane-number">@rowLane.Lane</div>
+                        @PilotSelect(rowLane)
+                        @if (originalPilot == null)
+                        {
+                            @* A lane that wasn't in the race has no frequency to keep, so it can be chosen to fit around the others. *@
+                            @FrequencySelect(rowLane)
+                            <MudText Typo="Typo.body2">@GetLimitsText(rowLane)</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Not in the last race</MudText>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2">@GetFrequencyName(rowLane) · @GetLimitsText(rowLane)</MudText>
+                        }
+                        @if (originalPilot != null)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                @(originalPilot.PilotId == rowLane.PilotId ? "Last time" : $"Was {PilotNames.Get(Pilots, originalPilot.PilotId)}"):
+                                @GetOriginalResultText(original, originalPilot, originalPosition)
+                            </MudText>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            switch (_step)
+            {
+                case 0:
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Choose the lanes to race in. Each lane's pilot and frequency start as they are now; changes are applied to the lanes when the race starts. The lap limits start at the pilot's limits for this session (or the session's) and are fixed for the race: changing practice limits later won't change its result. Leave a limit empty for none.</MudText>
+                    <div class="race-lanes pt-1">
+                        @foreach (RaceLaneSelection lane in _lanes)
+                        {
+                            RaceLaneSelection rowLane = lane;
+                            <div class="race-lane-row d-flex align-center gap-2 @(rowLane.IsSelected ? string.Empty : "race-lane-unselected")">
+                                <MudCheckBox T="bool" Value="rowLane.IsSelected" ValueChanged="x => rowLane.IsSelected = x" Color="Color.Primary" Dense="true" />
+                                <div class="race-lane-number">@rowLane.Lane</div>
+                                @PilotSelect(rowLane)
+                                @FrequencySelect(rowLane)
+                                <MudNumericField T="double?" Value="rowLane.MinimumLapSeconds" ValueChanged="x => rowLane.MinimumLapSeconds = x"
+                                                 Label="Min lap (s)" Placeholder="None" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"
+                                                 Disabled="!rowLane.IsSelected" Class="race-lane-limit" Clearable="true" />
+                                <MudNumericField T="double?" Value="rowLane.MaximumLapSeconds" ValueChanged="x => rowLane.MaximumLapSeconds = x"
+                                                 Label="Max lap (s)" Placeholder="None" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"
+                                                 Disabled="!rowLane.IsSelected" Class="race-lane-limit" Clearable="true" />
+                            </div>
+                        }
+                    </div>
+                    break;
+                case 1:
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">How many laps each pilot races. The first pass of the gate after the start is the whole shot; laps count from there.</MudText>
+                    <div class="d-flex align-center flex-wrap gap-2 pt-2">
+                        @foreach (int laps in _lapPresets)
+                        {
+                            int presetLaps = laps;
+                            <MudButton Size="Size.Small" Variant="@(_lapCount == presetLaps ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" OnClick="() => _lapCount = presetLaps">@presetLaps @(presetLaps == 1 ? "lap" : "laps")</MudButton>
+                        }
+                        <MudNumericField T="int" @bind-Value="_lapCount" Label="Laps" Min="1" Max="100" Variant="Variant.Outlined" Margin="Margin.Dense" Class="race-number-field" />
+                    </div>
+                    break;
+                default:
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">How long until the race starts. The line up and time to the start are called out, then a tone counts down the final five seconds and a higher tone starts the race.</MudText>
+                    <div class="d-flex align-center flex-wrap gap-2 pt-2">
+                        @foreach (int seconds in _countdownPresets)
+                        {
+                            int presetSeconds = seconds;
+                            <MudButton Size="Size.Small" Variant="@(_countdownSeconds == presetSeconds ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" OnClick="() => _countdownSeconds = presetSeconds">@FormatCountdown(presetSeconds)</MudButton>
+                        }
+                        <MudNumericField T="int" @bind-Value="_countdownSeconds" Label="Seconds" Min="@MinimumCountdownSeconds" Max="@MaximumCountdownSeconds" Variant="Variant.Outlined" Margin="Margin.Dense" Class="race-number-field" />
+                    </div>
+                    <div class="pt-2">
+                        <MudText Typo="Typo.subtitle2">@_lapCount @(_lapCount == 1 ? "lap" : "laps"), starting @FormatCountdown(_countdownSeconds) after you press start</MudText>
+                        @foreach (RaceLaneSelection lane in SelectedLanes)
+                        {
+                            <MudText Typo="Typo.body2">Lane @lane.Lane · @(lane.PilotId.HasValue ? PilotNames.Get(Pilots, lane.PilotId.Value) : "No pilot") · @GetFrequencyName(lane) · @GetLimitsText(lane)</MudText>
+                        }
+                    </div>
+                    break;
+            }
+        }
+    </div>
+
+    @if (GetStepError() is string stepError)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">@stepError</MudAlert>
+    }
+    @if (_startError != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_startError</MudAlert>
+    }
+
+    <div class="d-flex justify-end gap-2 pt-2">
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="Close">Cancel</MudButton>
+        @if (IsRematch)
+        {
+            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Autorenew" Disabled="@(GetStepError() != null || _isStarting)" OnClick="StartRace">Start rematch</MudButton>
+        }
+        else
+        {
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="_step == 0 || _isStarting" OnClick="() => _step--">Back</MudButton>
+            @if (_step < _stepNames.Length - 1)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="GetStepError() != null" OnClick="() => _step++">Next</MudButton>
+            }
+            else
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Flag" Disabled="@(GetStepError() != null || _isStarting)" OnClick="StartRace">Start race</MudButton>
+            }
+        }
+    </div>
+</MudPaper>
+
+@code {
+    private const int MinimumCountdownSeconds = 5;
+    private const int MaximumCountdownSeconds = 600;
+
+    private static readonly string[] _stepNames = ["Lanes", "Laps", "Start"];
+    private static readonly int[] _lapPresets = [1, 2, 3, 5];
+    private static readonly int[] _countdownPresets = [10, 20, 30, 60, 120];
+
+    [Parameter]
+    [EditorRequired]
+    public NaeTime.Client.Models.OpenPracticeSession Session { get; set; } = null!;
+    [Parameter]
+    [EditorRequired]
+    public IEnumerable<NaeTime.Query.Abstractions.Models.Pilot> Pilots { get; set; } = [];
+    /// <summary>Raised once the race has been started.</summary>
+    [Parameter]
+    public EventCallback OnStarted { get; set; }
+    /// <summary>Raised when the setup is closed without starting a race.</summary>
+    [Parameter]
+    public EventCallback OnClosed { get; set; }
+    /// <summary>
+    /// An earlier race to race again: its laps, countdown, lanes, frequencies and lap limits are kept and only the pilots can be
+    /// changed. Null to set up a new race. Read when the setup opens.
+    /// </summary>
+    [Parameter]
+    public OpenPracticeRace? RematchOf { get; set; }
+
+    [Inject]
+    private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
+    [Inject]
+    private TimingService TimingService { get; set; } = null!;
+
+    private class RaceLaneSelection
+    {
+        public byte Lane { get; set; }
+        public bool IsSelected { get; set; }
+        public Guid? PilotId { get; set; }
+        public byte? BandId { get; set; }
+        public int FrequencyInMHz { get; set; }
+        public double? MinimumLapSeconds { get; set; }
+        public double? MaximumLapSeconds { get; set; }
+    }
+
+    private List<RaceLaneSelection> _lanes = new();
+    private int _step;
+    private int _lapCount = 3;
+    private int _countdownSeconds = 30;
+    private bool _isStarting;
+    private string? _startError;
+
+    private IEnumerable<RaceLaneSelection> SelectedLanes => _lanes.Where(x => x.IsSelected);
+
+    private bool IsRematch => RematchOf != null;
+
+    protected override void OnInitialized()
+    {
+        if (RematchOf != null)
+        {
+            // The rematch runs the race again as it was set up; only the pilots change.
+            List<RaceLaneSelection> raceLanes = RematchOf.Pilots
+                .Select(x => new RaceLaneSelection
+                {
+                    Lane = x.Lane,
+                    IsSelected = true,
+                    PilotId = x.PilotId,
+                    BandId = x.BandId,
+                    FrequencyInMHz = x.FrequencyInMHz,
+                    MinimumLapSeconds = x.MinimumLapTime?.TotalSeconds,
+                    MaximumLapSeconds = x.MaximumLapTime?.TotalSeconds,
+                })
+                .ToList();
+            // The session's other lanes can bring in pilots who weren't in the race. They're left out until ticked.
+            List<RaceLaneSelection> otherLanes = Session.Lanes
+                .Where(x => raceLanes.All(raceLane => raceLane.Lane != x.Lane))
+                .Select(x => new RaceLaneSelection
+                {
+                    Lane = x.Lane,
+                    IsSelected = false,
+                    PilotId = x.PilotId,
+                    BandId = x.BandId,
+                    FrequencyInMHz = x.FrequencyInMHz,
+                })
+                .ToList();
+            _lanes = raceLanes.Concat(otherLanes).OrderBy(x => x.Lane).ToList();
+            _lapCount = (int)RematchOf.LapCount;
+            _countdownSeconds = Math.Clamp((int)Math.Round(RematchOf.Countdown.TotalSeconds), MinimumCountdownSeconds, MaximumCountdownSeconds);
+            otherLanes.ForEach(SetDefaultLapLimits);
+            return;
+        }
+
+        // Lanes in use (enabled with a pilot) are raced by default.
+        _lanes = Session.Lanes
+            .OrderBy(x => x.Lane)
+            .Select(x => new RaceLaneSelection
+            {
+                Lane = x.Lane,
+                IsSelected = x.IsEnabled && x.PilotId.HasValue,
+                PilotId = x.PilotId,
+                BandId = x.BandId,
+                FrequencyInMHz = x.FrequencyInMHz,
+            })
+            .ToList();
+
+        _lanes.ForEach(SetDefaultLapLimits);
+    }
+
+    private void ChangePilot(RaceLaneSelection lane, Guid? pilotId)
+    {
+        lane.PilotId = pilotId;
+
+        // In a rematch, a lane's original pilot keeps the limits they raced with.
+        if (RematchOf?.Pilots.FirstOrDefault(x => x.Lane == lane.Lane) is OpenPracticeRacePilot originalPilot && originalPilot.PilotId == pilotId)
+        {
+            lane.MinimumLapSeconds = originalPilot.MinimumLapTime?.TotalSeconds;
+            lane.MaximumLapSeconds = originalPilot.MaximumLapTime?.TotalSeconds;
+            return;
+        }
+        SetDefaultLapLimits(lane);
+    }
+
+    private RenderFragment PilotSelect(RaceLaneSelection lane) =>
+        @<MudSelect T="Guid?" Value="lane.PilotId" ValueChanged="x => ChangePilot(lane, x)"
+                    Label="Pilot" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="!lane.IsSelected" Class="race-lane-pilot">
+            @foreach (Pilot pilot in Pilots.OrderBy(x => PilotNames.Get(Pilots, x.Id)))
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)pilot.Id)">@PilotNames.Get(Pilots, pilot.Id)</MudSelectItem>
+            }
+        </MudSelect>;
+
+    private RenderFragment FrequencySelect(RaceLaneSelection lane) =>
+        @<text>
+            <MudSelect T="byte?" Value="lane.BandId" ValueChanged="x => ChangeBand(lane, x)"
+                       Label="Band" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="!lane.IsSelected" Class="race-lane-band">
+                <MudSelectItem T="byte?" Value="@((byte?)null)">Custom</MudSelectItem>
+                @foreach (Band band in Band.Bands)
+                {
+                    <MudSelectItem T="byte?" Value="@((byte?)band.Id)">@band.ShortName</MudSelectItem>
+                }
+            </MudSelect>
+            @if (FindBand(lane.BandId) is Band laneBand)
+            {
+                <MudSelect T="int" Value="lane.FrequencyInMHz" ValueChanged="x => lane.FrequencyInMHz = x"
+                           Label="Channel" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Disabled="!lane.IsSelected" Class="race-lane-channel">
+                    @foreach (BandFrequency frequency in laneBand.Frequencies)
+                    {
+                        <MudSelectItem T="int" Value="frequency.FrequencyInMhz">@frequency.Name · @frequency.FrequencyInMhz</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            else
+            {
+                <MudNumericField T="int" Value="lane.FrequencyInMHz" ValueChanged="x => lane.FrequencyInMHz = x"
+                                 Label="MHz" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" Disabled="!lane.IsSelected" Class="race-lane-channel" />
+            }
+        </text>;
+
+    private static string GetStatusText(OpenPracticeRaceStatus status) => status switch
+    {
+        OpenPracticeRaceStatus.Finished => "completed",
+        OpenPracticeRaceStatus.Cancelled => "cancelled",
+        OpenPracticeRaceStatus.Running => "racing",
+        _ => "counting down",
+    };
+
+    /// <summary>How the lane's pilot did in the original race: their place and race time, or how many laps they managed.</summary>
+    private static string GetOriginalResultText(OpenPracticeRace race, OpenPracticeRacePilot pilot, int position)
+    {
+        if (race.Status == OpenPracticeRaceStatus.Cancelled)
+        {
+            return $"{pilot.LapsCompleted}/{race.LapCount} laps before it was cancelled";
+        }
+        string place = position >= 0 && (pilot.Holeshot != null || pilot.IsFinished) ? $"P{position + 1} · " : string.Empty;
+        return pilot.IsFinished
+            ? $"{place}{LapTimeFormat.Format(pilot.RaceTime)}"
+            : $"{place}{pilot.LapsCompleted}/{race.LapCount} laps";
+    }
+
+    /// <summary>
+    /// The lane's pilot's lap limits for this session, falling back to the session's.
+    /// </summary>
+    private void SetDefaultLapLimits(RaceLaneSelection lane)
+    {
+        PilotLapTimeOverrides? pilotLimits = lane.PilotId.HasValue ? TimingService.GetPilotLapTimeOverrides(Session.Id, lane.PilotId.Value) : null;
+
+        lane.MinimumLapSeconds = (pilotLimits?.MinimumLapTime ?? Session.MinimumLapTime)?.TotalSeconds;
+        lane.MaximumLapSeconds = (pilotLimits?.MaximumLapTime ?? Session.MaximumLapTime)?.TotalSeconds;
+    }
+
+    private static TimeSpan? ToLapTime(double? seconds) => seconds is > 0 ? TimeSpan.FromSeconds(seconds.Value) : null;
+
+    private static string GetLimitsText(RaceLaneSelection lane)
+        => $"min {(lane.MinimumLapSeconds is > 0 ? $"{lane.MinimumLapSeconds:0.###}s" : "none")}, max {(lane.MaximumLapSeconds is > 0 ? $"{lane.MaximumLapSeconds:0.###}s" : "none")}";
+
+    private string? GetStepError()
+    {
+        List<RaceLaneSelection> selected = SelectedLanes.ToList();
+        if (selected.Count == 0)
+        {
+            return "Choose at least one lane to race in.";
+        }
+        if (selected.FirstOrDefault(x => !x.PilotId.HasValue) is RaceLaneSelection noPilot)
+        {
+            return $"Lane {noPilot.Lane} needs a pilot.";
+        }
+        if (selected.GroupBy(x => x.PilotId).FirstOrDefault(x => x.Count() > 1) is IGrouping<Guid?, RaceLaneSelection> samePilot)
+        {
+            return $"{PilotNames.Get(Pilots, samePilot.Key!.Value)} is in more than one lane.";
+        }
+        if (selected.GroupBy(x => x.FrequencyInMHz).FirstOrDefault(x => x.Count() > 1) is IGrouping<int, RaceLaneSelection> sameFrequency)
+        {
+            return $"Lanes {string.Join(" and ", sameFrequency.Select(x => x.Lane))} are on the same frequency.";
+        }
+        if (selected.FirstOrDefault(x => x.MinimumLapSeconds < 0 || x.MaximumLapSeconds < 0) is RaceLaneSelection negativeLimit)
+        {
+            return $"Lane {negativeLimit.Lane}'s lap limits can't be negative.";
+        }
+        if (selected.FirstOrDefault(x => x.MinimumLapSeconds > 0 && x.MaximumLapSeconds > 0 && x.MinimumLapSeconds >= x.MaximumLapSeconds) is RaceLaneSelection badLimits)
+        {
+            return $"Lane {badLimits.Lane}'s minimum lap must be less than its maximum.";
+        }
+        if (_step >= 1 && (_lapCount < 1 || _lapCount > 100))
+        {
+            return "Choose between 1 and 100 laps.";
+        }
+        if (_step >= 2 && (_countdownSeconds < MinimumCountdownSeconds || _countdownSeconds > MaximumCountdownSeconds))
+        {
+            return $"The countdown must be between {MinimumCountdownSeconds} seconds and {MaximumCountdownSeconds / 60} minutes.";
+        }
+        return null;
+    }
+
+    // Band is a struct so FirstOrDefault would return an empty band rather than null.
+    private static Band? FindBand(byte? bandId)
+        => Band.Bands.Any(x => x.Id == bandId) ? Band.Bands.First(x => x.Id == bandId) : null;
+
+    /// <summary>
+    /// Keeps the same channel number when moving between bands, e.g. R3 to F3.
+    /// </summary>
+    private static void ChangeBand(RaceLaneSelection lane, byte? bandId)
+    {
+        Band? oldBand = FindBand(lane.BandId);
+        lane.BandId = bandId;
+
+        if (FindBand(bandId) is not Band newBand || newBand.Frequencies.Any(x => x.FrequencyInMhz == lane.FrequencyInMHz))
+        {
+            return;
+        }
+
+        List<BandFrequency> oldFrequencies = oldBand?.Frequencies.ToList() ?? [];
+        List<BandFrequency> newFrequencies = newBand.Frequencies.ToList();
+        int channelIndex = oldFrequencies.FindIndex(x => x.FrequencyInMhz == lane.FrequencyInMHz);
+        lane.FrequencyInMHz = newFrequencies[channelIndex >= 0 && channelIndex < newFrequencies.Count ? channelIndex : 0].FrequencyInMhz;
+    }
+
+    private static string GetFrequencyName(RaceLaneSelection lane)
+        => lane.BandId.HasValue && Band.TryFindById(lane.BandId.Value, lane.FrequencyInMHz, out BandFrequency frequency)
+            ? $"{frequency.Name} ({lane.FrequencyInMHz} MHz)"
+            : $"{lane.FrequencyInMHz} MHz";
+
+    private static string FormatCountdown(int seconds) => seconds switch
+    {
+        < 60 => $"{seconds}s",
+        _ when seconds % 60 == 0 => $"{seconds / 60} min",
+        _ => $"{seconds / 60}m {seconds % 60}s",
+    };
+
+    private async Task StartRace()
+    {
+        if (GetStepError() != null)
+        {
+            return;
+        }
+
+        _isStarting = true;
+        _startError = null;
+        try
+        {
+            List<OpenPracticeRaceLaneSetup> lanes = SelectedLanes
+                .Select(x => new OpenPracticeRaceLaneSetup(x.Lane, x.PilotId!.Value, x.BandId, x.FrequencyInMHz, ToLapTime(x.MinimumLapSeconds), ToLapTime(x.MaximumLapSeconds)))
+                .ToList();
+            await OpenPracticeCommandHandler.StartRace(Session.Id, Guid.NewGuid(), lanes, (uint)_lapCount, TimeSpan.FromSeconds(_countdownSeconds));
+            await OnStarted.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            _startError = ex.Message;
+        }
+        finally
+        {
+            _isStarting = false;
+        }
+    }
+
+    private Task Close() => OnClosed.InvokeAsync();
+}

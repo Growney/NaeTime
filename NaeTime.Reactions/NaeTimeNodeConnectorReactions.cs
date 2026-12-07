@@ -24,7 +24,7 @@ public class NaeTimeNodeConnectorReactions
 
     private async Task When(NaeTimeNodeNetworkDeviceRegistered registered)
     {
-        await _eventChannel.PublishAsync(new NaeTimeNodeInterfaceConfigured(registered.TimerId, registered.Name, registered.IPAddress, registered.Port));
+        await _eventChannel.PublishAsync(new NaeTimeNodeInterfaceConfigured(registered.TimerId, registered.Name, registered.Host, registered.Port));
     }
     private async Task When(NaeTimeNodeNetworkConfigurationChanged reconfigured)
     {
@@ -32,7 +32,7 @@ public class NaeTimeNodeConnectorReactions
 
         var node = _nodeProjection.Object.GetNetworkNaeTimeNode(reconfigured.TimerId);
 
-        await _eventChannel.PublishAsync(new NaeTimeNodeInterfaceConfigured(reconfigured.TimerId, node?.Name ?? "Unknown", reconfigured.IPAddress, reconfigured.Port));
+        await _eventChannel.PublishAsync(new NaeTimeNodeInterfaceConfigured(reconfigured.TimerId, node?.Name ?? "Unknown", reconfigured.Host, reconfigured.Port));
     }
     private async Task When(NaeTimeNodeRenamed renamed)
     {
@@ -40,6 +40,6 @@ public class NaeTimeNodeConnectorReactions
 
         var node = _nodeProjection.Object.GetNetworkNaeTimeNode(renamed.TimerId);
 
-        await _eventChannel.PublishAsync(new NaeTimeNodeInterfaceConfigured(renamed.TimerId, renamed.Name, node?.IPAddress ?? string.Empty, node?.Port ?? 0));
+        await _eventChannel.PublishAsync(new NaeTimeNodeInterfaceConfigured(renamed.TimerId, renamed.Name, node?.Host ?? string.Empty, node?.Port ?? 0));
     }
 }

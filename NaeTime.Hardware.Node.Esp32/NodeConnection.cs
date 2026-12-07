@@ -46,6 +46,15 @@ internal class NodeConnection : INodeConnection
     }
     private async Task MaintainConnectionAsync(CancellationToken token)
     {
+        //Reset any connected state persisted from a previous run - the device isn't connected until we connect to it
+        try
+        {
+            await _commandHandler.MarkAsDisconnected(_timerId).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+
         while (!token.IsCancellationRequested)
         {
             try
@@ -202,6 +211,16 @@ internal class NodeConnection : INodeConnection
         }
 
         return await _protocol.ConfigurationProtocol.GetNodeConfiguration().ConfigureAwait(false);
+    }
+
+    public async Task<NaeTimeNodeModuleConfiguration?> GetModuleConfiguration()
+    {
+        if (!IsConnected)
+        {
+            return null;
+        }
+
+        return await _protocol.ConfigurationProtocol.GetModuleConfiguration(NodeProbe.ModuleConfigurationTimeout).ConfigureAwait(false);
     }
 
     public Task Stop()

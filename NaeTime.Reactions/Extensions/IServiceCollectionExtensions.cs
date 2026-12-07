@@ -8,6 +8,9 @@ public static class IServiceCollectionExtensions
         services.AddEventChannel();
 
         services.AddConstantReactionClass<OpenPracticeReactions>();
+        services.AddConstantReactionClass<OpenPracticeRaceReactions>();
+        services.AddHostedService<RaceStartNotifier>();
+        services.AddHostedService<RaceTimeoutNotifier>();
         // A singleton so its projections stay warm between events; reactions are handled one at a time so it's never used concurrently.
         services.AddSingleton<TimingReactions>();
         services.AddConstantReactionClass<TimingReactions>();

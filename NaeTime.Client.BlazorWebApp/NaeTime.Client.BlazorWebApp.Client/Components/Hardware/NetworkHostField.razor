@@ -1,0 +1,117 @@
+@* Host of a network device, entered as either an IP address or a domain name.
+   HostChanged is raised with the host when it is valid for the selected type,
+   or an empty string when it isn't (yet). Each type remembers its last value, so switching from a domain name back to
+   IP address restores the previous address. *@
+
+<MudRadioGroup T="bool" Value="_useDomainName" ValueChanged="AddressTypeChanged">
+    <MudRadio T="bool" Value="false" Color="Color.Primary">IP Address</MudRadio>
+    <MudRadio T="bool" Value="true" Color="Color.Primary">Domain Name</MudRadio>
+</MudRadioGroup>
+
+@if (_useDomainName)
+{
+    <MudTextField @key="@("domain")" T="string" Value="_domainName" ValueChanged="DomainNameChanged" Label="Domain Name" Required="true"
+                  Validation="@(new Func<string?, string?>(ValidateDomainName))"
+                  HelperText="The name set in the node's network menu, e.g. naetimenode-a1b2 (add .local if your network has no DNS for it)" />
+}
+else
+{
+    <MudTextField @key="@("ip")" T="string" Value="_ipAddress" ValueChanged="IpAddressChanged" Label="IP Address" Required="true"
+                  Validation="@(new Func<string?, string?>(ValidateIpAddress))" />
+}
+
+@code {
+    /// <summary>IP address or domain name.</summary>
+    [Parameter]
+    public string? Host { get; set; }
+
+    /// <summary>Raised with the new host, or an empty string if what was entered isn't valid.</summary>
+    [Parameter]
+    public EventCallback<string> HostChanged { get; set; }
+
+    private bool _useDomainName;
+    private string? _ipAddress;
+    private string? _domainName;
+    private string? _lastHost;
+    private bool _initialised;
+
+    protected override void OnParametersSet()
+    {
+        // Only take the parent's value when it actually changes, so the text the user is typing isn't overwritten
+        if (_initialised && Host == _lastHost)
+        {
+            return;
+        }
+        _initialised = true;
+        _lastHost = Host;
+
+        if (string.IsNullOrWhiteSpace(Host))
+        {
+            return;
+        }
+
+        _useDomainName = !IsIpAddress(Host);
+        if (_useDomainName)
+        {
+            _domainName = Host;
+        }
+        else
+        {
+            _ipAddress = Host;
+        }
+    }
+
+    private static bool IsIpAddress(string? value) => System.Net.IPAddress.TryParse(value?.Trim(), out _);
+
+    private static string? ValidateIpAddress(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "Enter an IP address";
+        }
+        return IsIpAddress(value) && NetworkHost.IsValid(value) ? null : "Not a valid IP address";
+    }
+
+    private static string? ValidateDomainName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "Enter a domain name";
+        }
+        if (IsIpAddress(value))
+        {
+            return "This is an IP address, select IP Address above";
+        }
+        return NetworkHost.GetValidationError(value);
+    }
+
+    // Switching back to a value entered earlier applies it straight away
+    private Task AddressTypeChanged(bool useDomainName)
+    {
+        _useDomainName = useDomainName;
+        return RaiseHostChanged();
+    }
+
+    private Task IpAddressChanged(string? value)
+    {
+        _ipAddress = value?.Trim();
+        return RaiseHostChanged();
+    }
+
+    private Task DomainNameChanged(string? value)
+    {
+        _domainName = NetworkHost.Normalize(value);
+        return RaiseHostChanged();
+    }
+
+    // Raises the host for the selected type, or an empty string if it isn't valid yet
+    private async Task RaiseHostChanged()
+    {
+        string? value = _useDomainName ? _domainName : _ipAddress;
+        string? error = _useDomainName ? ValidateDomainName(value) : ValidateIpAddress(value);
+        string host = error == null ? value! : string.Empty;
+
+        _lastHost = host;
+        await HostChanged.InvokeAsync(host);
+    }
+}

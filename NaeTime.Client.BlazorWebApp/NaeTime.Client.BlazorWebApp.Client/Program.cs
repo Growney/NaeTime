@@ -45,6 +45,8 @@ builder.Services.AddSingleton<TimingService>();
 WebAssemblyHost host = builder.Build();
 
 IntegrationEventClient integrationEventClient = host.Services.GetRequiredService<IntegrationEventClient>();
+// Created up front so it's listening before any events arrive, and starts loading the active session's timing straight away.
+host.Services.GetRequiredService<TimingService>();
 _ = integrationEventClient.StartAsync();
 
 await host.RunAsync();

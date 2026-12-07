@@ -107,9 +107,7 @@ else
     [Inject]
     private ISessionQueryHandler SessionQueryHandler { get; set; } = null!;
     [Inject]
-    private ITimingQueryHandler OpenPracticeQueryHandler { get; set; } = null!;
-    [Inject]
-    private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
+    private TimingService TimingService { get; set; } = null!;
     [Inject]
     private IEventChannel EventChannel { get; set; } = null!;
     [Inject]
@@ -118,11 +116,17 @@ else
     private string _errorMessage = string.Empty;
     private Query.Abstractions.Models.SessionTimingInformation? _timingInfo;
     private IEnumerable<Query.Abstractions.Models.Pilot> _pilots = Array.Empty<Query.Abstractions.Models.Pilot>();
+    // The active session the leaderboards are for, once found.
+    private Guid? _sessionId;
 
     private readonly CancellationTokenSource _cancellationTokenSource = new();
 
     private async Task Setup()
     {
+        _errorMessage = string.Empty;
+        _sessionId = null;
+        _timingInfo = null;
+
         if(!IncludedLapRecords.Any())
         {
             _errorMessage = "No lap records specified.";
@@ -143,34 +147,48 @@ else
             return;
         }
 
-        NaeTime.Query.Abstractions.Models.OpenPracticeSession? openPracticeSession = await OpenPracticeQueryHandler.GetByIdAsync(currentSession.Id);
-
-        if (openPracticeSession == null)
-        {
-            _errorMessage = "Open practice session details could not be found.";
-            return;
-        }
-
         _pilots = await PilotQueryHandler.GetAllPilots();
-        _timingInfo = await OpenPracticeQueryHandler.GetTimingInformation(openPracticeSession.Id,openPracticeSession.TrackId);
+        _sessionId = currentSession.Id;
+        // Null until the timing service has loaded the session.
+        _timingInfo = TimingService.GetSessionTiming(currentSession.Id);
     }
 
     protected override async Task OnInitializedAsync()
     {
+        TimingService.Changed += OnTimingChanged;
+
         await Setup();
 
-        _ = EventChannel.On<PilotsTimingChanged>(async x =>
+        // The leaderboards follow the active session.
+        _ = EventChannel.On<SessionActivated>(_ => InvokeAsync(SetupAndRender), _cancellationTokenSource.Token);
+        _ = EventChannel.On<SessionDeactivated>(_ => InvokeAsync(SetupAndRender), _cancellationTokenSource.Token);
+        // Pilots given a lane may be new to the session.
+        _ = EventChannel.On<SessionLanePilotChanged>(_ => InvokeAsync(SetupAndRender), x => x.SessionId == _sessionId, _cancellationTokenSource.Token);
+    }
+
+    private async Task SetupAndRender()
+    {
+        await Setup();
+        StateHasChanged();
+    }
+
+    private void OnTimingChanged(TimingChange change)
+    {
+        if (_sessionId is not Guid sessionId || !change.Affects(sessionId, TimingData.PilotTiming))
         {
-            await InvokeAsync(async () =>
-            {
-                await Setup();
-                StateHasChanged();
-            });
-        }, _cancellationTokenSource.Token);
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            _timingInfo = TimingService.GetSessionTiming(sessionId);
+            StateHasChanged();
+        });
     }
 
     public void Dispose()
     {
+        TimingService.Changed -= OnTimingChanged;
         _cancellationTokenSource.Cancel();
         _cancellationTokenSource.Dispose();
     }

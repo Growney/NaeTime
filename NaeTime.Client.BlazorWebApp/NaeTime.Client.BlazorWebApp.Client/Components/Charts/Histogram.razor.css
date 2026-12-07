@@ -11,7 +11,7 @@
     position: absolute;
     top: 0;
     left: 0;
-    font-size: 0.72rem;
+    font-size: var(--nt-text-xs);
     color: var(--mud-palette-text-secondary);
 }
 
@@ -46,7 +46,7 @@
     border: 1px solid var(--mud-palette-lines-default);
     border-radius: 6px;
     padding: 4px 8px;
-    font-size: 0.78rem;
+    font-size: var(--nt-text-xs);
     white-space: nowrap;
     color: var(--mud-palette-text-primary);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
@@ -63,7 +63,7 @@
     display: flex;
     justify-content: space-between;
     margin-top: 4px;
-    font-size: 0.75rem;
+    font-size: var(--nt-text-xs);
     color: var(--mud-palette-text-secondary);
     font-variant-numeric: tabular-nums;
 }

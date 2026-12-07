@@ -1,13 +1,13 @@
-﻿using System.Net;
-
-namespace NaeTime.Command.Abstractions;
+﻿namespace NaeTime.Command.Abstractions;
 public interface INaeTimeNodeCommandHandler
 {
     public Task RegisterSerialEsp32Node(Guid id, string name, string port, byte lanes);
     public Task ChangeSerialEsp32Configuration(Guid id, string port);
 
-    public Task RegisterNetworkNode(Guid id, string name, IPAddress address, ushort port, byte lanes);
-    public Task ReconfigureNetworkDevice(Guid id, IPAddress address, ushort port);
+    /// <param name="host">IP address or domain name of the node, see <see cref="NetworkHost"/>.</param>
+    public Task RegisterNetworkNode(Guid id, string name, string host, ushort port, byte lanes);
+    /// <param name="host">IP address or domain name of the node, see <see cref="NetworkHost"/>.</param>
+    public Task ReconfigureNetworkDevice(Guid id, string host, ushort port);
 
     public Task RenameDevice(Guid id, string name);
 
@@ -39,6 +39,11 @@ public interface INaeTimeNodeCommandHandler
     public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason);
     public Task FailLaneEntryThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason);
     public Task FailLaneExitThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason);
+
+    /// <summary>
+    /// Updates the node's lane count to what the hardware reported, adding any lanes that are new.
+    /// </summary>
+    public Task ConfirmLaneCount(Guid id, byte lanes);
 
     public Task MarkAsConnected(Guid id);
     public Task MarkAsDisconnected(Guid id);

@@ -1,7 +1,10 @@
 ﻿namespace NaeTime.Client.Models;
 public class EthernetNaeTimeNode : NaeTimeNode
 {
-    public string? IPAddress { get; set; }
+    /// <summary>
+    /// IP address or domain name of the node.
+    /// </summary>
+    public string? Host { get; set; }
     public ushort Port { get; set; }
 
     /// <summary>

@@ -22,7 +22,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    font-size: 0.9rem;
+    font-size: var(--nt-text-md);
 }
 
     .nt-box-label > a, .nt-box-label > span:last-child {
@@ -47,7 +47,7 @@
 
 .nt-box-track {
     position: relative;
-    height: 26px;
+    height: 22px;
     margin-right: 12px;
 }
 
@@ -116,7 +116,7 @@
 .nt-box-tick {
     position: absolute;
     transform: translateX(-50%);
-    font-size: 0.75rem;
+    font-size: var(--nt-text-xs);
     color: var(--mud-palette-text-secondary);
     font-variant-numeric: tabular-nums;
 }
@@ -130,7 +130,7 @@
     border: 1px solid var(--mud-palette-lines-default);
     border-radius: 6px;
     padding: 4px 8px;
-    font-size: 0.78rem;
+    font-size: var(--nt-text-xs);
     white-space: pre;
     color: var(--mud-palette-text-primary);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
@@ -147,7 +147,7 @@
     flex-wrap: wrap;
     gap: 4px 16px;
     margin-top: 8px;
-    font-size: 0.78rem;
+    font-size: var(--nt-text-xs);
     color: var(--mud-palette-text-secondary);
 }
 

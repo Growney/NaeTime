@@ -172,6 +172,7 @@ public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol 
                     case RecordType.REQUEST_LANE_CONFIGURATIONS:
                     case RecordType.CONFIGURE_ADC_ATTENUATION:
                     case RecordType.REQUEST_NODE_CONFIGURATION:
+                    case RecordType.REQUEST_MODULE_CONFIGURATION:
                         ConfigurationProtocol.HandleResponseData(recordHeader.RecordType,responseCommand, recordReader);
                         break;
                     default:

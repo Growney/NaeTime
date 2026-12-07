@@ -25,47 +25,72 @@ public class NaeTimeNodeProjection : INaeTimeNodeProjection
         return node as NetworkNaeTimeNode;
     }
 
+    // Lane events can name a lane past the node's current lane count (its
+    // modules were reconfigured with fewer lanes); those are ignored
+    private bool TryGetLane(Guid timerId, byte laneId, out NaeTimeNode node, out NaeTimeNodeLane lane)
+    {
+        if (_nodes.TryGetValue(timerId, out NaeTimeNode? found) && laneId < found.Lanes.Length)
+        {
+            node = found;
+            lane = found.Lanes[laneId];
+            return true;
+        }
+        node = null!;
+        lane = null!;
+        return false;
+    }
+
+    private static NaeTimeNodeLane NewLane(byte laneId) => new(laneId,
+        new(null, null, false),
+        new(null, null, false),
+        new(null, null, false),
+        new(null, null, false),
+        new(null, null, false)
+    );
+
+    private static NaeTimeNodeLane[] NewLanes(byte count)
+    {
+        NaeTimeNodeLane[] lanes = new NaeTimeNodeLane[count];
+        for (byte i = 0; i < count; i++)
+        {
+            lanes[i] = NewLane(i);
+        }
+        return lanes;
+    }
+
     private void When(NaeTimeNodeSerialEsp32NodeRegistered e)
     {
-        NaeTimeNodeLane[] lanes = new NaeTimeNodeLane[e.Lanes];
-        for (byte i = 0; i < e.Lanes; i++)
-        {
-            lanes[i] = new NaeTimeNodeLane(i,
-                new(null, null, false),
-                new(null, null, false),
-                new(null, null, false),
-                new(null, null, false),
-                new(null, null, false)
-            );
-        }
-
-        var node = new NaeTimeNode(e.TimerId, e.Name, lanes);
+        var node = new NaeTimeNode(e.TimerId, e.Name, NewLanes(e.Lanes));
         _nodes[e.TimerId] = node;
     }
 
     private void When(NaeTimeNodeNetworkDeviceRegistered e)
     {
+        var node = new NetworkNaeTimeNode(e.TimerId, e.Name, false, NewLanes(e.Lanes), e.Host, e.Port);
+        _nodes[e.TimerId] = node;
+    }
+
+    private void When(NaeTimeNodeLaneCountChanged e)
+    {
+        if (!_nodes.TryGetValue(e.TimerId, out var node))
+        {
+            return;
+        }
+
+        // Keep the state of the lanes that are still there
         NaeTimeNodeLane[] lanes = new NaeTimeNodeLane[e.Lanes];
         for (byte i = 0; i < e.Lanes; i++)
         {
-            lanes[i] = new NaeTimeNodeLane(i,
-                new(null, null, false),
-                new(null, null, false),
-                new(null, null, false),
-                new(null, null, false),
-                new(null, null, false)
-            );
+            lanes[i] = i < node.Lanes.Length ? node.Lanes[i] : NewLane(i);
         }
-
-        var node = new NetworkNaeTimeNode(e.TimerId, e.Name, false, lanes, e.IPAddress, e.Port);
-        _nodes[e.TimerId] = node;
+        _nodes[e.TimerId] = node with { Lanes = lanes };
     }
 
     private void When(NaeTimeNodeNetworkConfigurationChanged e)
     {
         if (_nodes.TryGetValue(e.TimerId, out var node) && node is NetworkNaeTimeNode net)
         {
-            _nodes[e.TimerId] = net with { IPAddress = e.IPAddress, Port = e.Port };
+            _nodes[e.TimerId] = net with { Host = e.Host, Port = e.Port };
         }
     }
 
@@ -79,43 +104,37 @@ public class NaeTimeNodeProjection : INaeTimeNodeProjection
 
     private void When(NaeTimeNodeLaneEnableRequested e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { Requested = true } };
     }
 
     private void When(NaeTimeNodeLaneDisableRequested e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { Requested = false } };
     }
 
     private void When(NaeTimeNodeLaneEnabled e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { Confirmed = true } };
     }
 
     private void When(NaeTimeNodeLaneDisabled e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { Confirmed = false } };
     }
 
     private void When(NaeTimeNodeLaneStatusMismatch e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { ConfirmedMismatch = true } };
     }
 
     private void When(NaeTimeNodeLaneFrequencyRequested e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with
         {
             BandId = lane.BandId with { Requested = e.BandId },
@@ -125,8 +144,7 @@ public class NaeTimeNodeProjection : INaeTimeNodeProjection
 
     private void When(NaeTimeNodeLaneFrequencyTuned e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with
         {
             BandId = lane.BandId with { Confirmed = e.BandId },
@@ -136,8 +154,7 @@ public class NaeTimeNodeProjection : INaeTimeNodeProjection
 
     private void When(NaeTimeNodeLaneFrequencyMismatch e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with
         {
             BandId = lane.BandId with { ConfirmedMismatch = true },
@@ -147,43 +164,37 @@ public class NaeTimeNodeProjection : INaeTimeNodeProjection
 
     private void When(NaeTimeNodeLaneEntryThresholdRequested e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { EntryThreshold = lane.EntryThreshold with { Requested = e.Threshold } };
     }
 
     private void When(NaeTimeNodeLaneEntryThresholdConfigured e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { EntryThreshold = lane.EntryThreshold with { Confirmed = e.Threshold } };
     }
 
     private void When(NaeTimeNodeLaneEntryThresholdMismatch e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { EntryThreshold = lane.EntryThreshold with { ConfirmedMismatch = true } };
     }
 
     private void When(NaeTimeNodeLaneExitThresholdRequested e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { ExitThreshold = lane.ExitThreshold with { Requested = e.Threshold } };
     }
 
     private void When(NaeTimeNodeLaneExitThresholdConfigured e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { ExitThreshold = lane.ExitThreshold with { Confirmed = e.Threshold } };
     }
 
     private void When(NaeTimeNodeLaneExitThresholdMismatch e)
     {
-        var node = _nodes[e.TimerId];
-        var lane = node.Lanes[e.Lane];
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
         node.Lanes[e.Lane] = lane with { ExitThreshold = lane.ExitThreshold with { ConfirmedMismatch = true } };
     }
 

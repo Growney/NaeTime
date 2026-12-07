@@ -1,7 +1,6 @@
 ﻿using EventDbLite.Aggregates;
+using NaeTime.Command.Abstractions;
 using NaeTime.Events.Domain;
-
-using System.Net;
 
 namespace NaeTime.Command.Aggregates;
 public class NaeTimeNode : AggregateRoot<Guid>
@@ -31,9 +30,9 @@ public class NaeTimeNode : AggregateRoot<Guid>
         Raise(new NaeTimeNodeSerialEsp32NodeRegistered(id, name, port, lanes));
     }
 
-    public NaeTimeNode(Guid id, string name, IPAddress address, ushort port, byte lanes)
+    public NaeTimeNode(Guid id, string name, string host, ushort port, byte lanes)
     {
-        Raise(new NaeTimeNodeNetworkDeviceRegistered(id, name, address.ToString(), port, lanes));
+        Raise(new NaeTimeNodeNetworkDeviceRegistered(id, name, ValidHost(host), port, lanes));
         Raise(new TimerRenamed(id, name));
     }
 
@@ -52,7 +51,7 @@ public class NaeTimeNode : AggregateRoot<Guid>
     {
         Id = e.TimerId;
         _name = e.Name;
-        _port = $"{e.IPAddress}:{e.Port}";
+        _port = $"{e.Host}:{e.Port}";
         _type = Type.Network;
         _lanes = e.Lanes;
     }
@@ -85,12 +84,31 @@ public class NaeTimeNode : AggregateRoot<Guid>
 
     private void When(NaeTimeNodeNetworkConfigurationChanged e)
     {
-        _port = $"{e.IPAddress}:{e.Port}";
+        _port = $"{e.Host}:{e.Port}";
     }
 
     private void When(NaeTimeNodeConfigurationUnconfirmed e)
     {
         _confirmedAdcAttenuation = null;
+    }
+
+    private void When(NaeTimeNodeLaneCountChanged e)
+    {
+        _lanes = e.Lanes;
+    }
+
+    /// <summary>
+    /// Records the number of lanes the node reported. Returns true if it changed.
+    /// </summary>
+    public bool ConfirmLaneCount(byte lanes)
+    {
+        if (lanes == 0 || lanes == _lanes)
+        {
+            return false;
+        }
+
+        Raise(new NaeTimeNodeLaneCountChanged(Id, lanes));
+        return true;
     }
 
     private void When(NaeTimeNodeAdcAttenuationRequested e)
@@ -137,10 +155,22 @@ public class NaeTimeNode : AggregateRoot<Guid>
         if (_port == port) return;
         Raise(new NaeTimeNodeSerialEsp32ConfigurationChanged(Id, port));
     }
-    public void ReconfigureNetworkNode(IPAddress address, ushort port)
+    public void ReconfigureNetworkNode(string host, ushort port)
     {
-        string combined = $"{address}:{port}";
+        host = ValidHost(host);
+        string combined = $"{host}:{port}";
         if (_port == combined) return;
-        Raise(new NaeTimeNodeNetworkConfigurationChanged(Id, address.ToString(), port));
+        Raise(new NaeTimeNodeNetworkConfigurationChanged(Id, host, port));
+    }
+
+    // The host can be an IP address or a domain name
+    private static string ValidHost(string host)
+    {
+        string? error = NetworkHost.GetValidationError(host);
+        if (error != null)
+        {
+            throw new ArgumentException(error, nameof(host));
+        }
+        return NetworkHost.Normalize(host);
     }
 }

@@ -10,7 +10,8 @@ public class Detection : AggregateRoot<Guid>
 {
     private Guid? _overriddenSessionId;
     private Guid? _overriddenPilotId;
-    private bool _isValid;
+    // Unknown until first set: the projection decides a new detection's validity (e.g. from its lane being enabled), so the first change must always be raised.
+    private bool? _isValid;
     private bool _canBeMoved = false;
     public Detection()
     {

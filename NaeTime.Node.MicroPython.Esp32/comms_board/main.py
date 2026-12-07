@@ -377,10 +377,15 @@ async def rssi_loop():
 
     total_time_us = 0
     previous_time_us = time.ticks_us()
+    stats_start_ms = time.ticks_ms()
+    stats_count = 0
+    stats_total_us = 0
+    stats_max_us = 0
     while running:
         try:
             lane_pointer = 0
             loop_start = time.ticks_ms()
+            loop_start_us = time.ticks_us()
             while(lane_pointer < len(lane_timings)):
 
                 if(not lane_configurations[lane_pointer].is_enabled):
@@ -408,7 +413,21 @@ async def rssi_loop():
                 lane_pointer += 1
             loop_end = time.ticks_ms()
             elapsed = time.ticks_diff(loop_end, loop_start)
-            
+
+            loop_us = time.ticks_diff(time.ticks_us(), loop_start_us)
+            stats_count += 1
+            stats_total_us += loop_us
+            if loop_us > stats_max_us:
+                stats_max_us = loop_us
+            if time.ticks_diff(loop_end, stats_start_ms) >= 5000:
+                print("rssi loop: avg " + str(stats_total_us // stats_count) + "us, max "
+                      + str(stats_max_us) + "us, " + str(stats_count) + " loops in "
+                      + str(time.ticks_diff(loop_end, stats_start_ms)) + "ms")
+                stats_start_ms = loop_end
+                stats_count = 0
+                stats_total_us = 0
+                stats_max_us = 0
+
             calculated_delay = polling_delay_ms - elapsed
             if(calculated_delay > 0):
                 await asyncio.sleep_ms(calculated_delay)
@@ -535,7 +554,7 @@ node_comms = comms.NodeCommunication(radio)
 running = True
 node_id = 1
 transmit_delay_ms = 100 #10hz
-polling_delay_ms = 100 #100hz
+polling_delay_ms = 0 #100hz
 filter_cutoff_frequency = 200
 
 

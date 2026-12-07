@@ -26,6 +26,14 @@ public class TimingQueryHandler : ITimingQueryHandler
         _projectionProvider.ClonePullReadPushAsync<SessionPilotTimingInfo,ITimingProjection>(x => x.GetSessionPilotTimingInfo(sessionId, trackId, pilotId));
     public Task<Detection?> GetPilotLastDetection(Guid sessionId, Guid trackId, Guid pilotId) => 
         _projectionProvider.ClonePullReadPushAsync<Detection?,ITimingProjection>(x => x.GetLastPilotDetection(sessionId, trackId, pilotId));
-    public Task<(TimeSpan? MinimumLapTime, TimeSpan? MaximumLapTime)> GetPilotLapTimeOverrides(Guid sessionId, Guid pilotId) => 
+    public Task<OpenPracticeRace?> GetRace(Guid raceId) =>
+        _projectionProvider.ClonePullReadPushAsync<OpenPracticeRace?, ITimingProjection>(x => x.GetRace(raceId));
+    public Task<OpenPracticeRace?> GetLatestRace(Guid sessionId) =>
+        _projectionProvider.ClonePullReadPushAsync<OpenPracticeRace?, ITimingProjection>(x => x.GetLatestRace(sessionId));
+    public Task<IReadOnlyList<OpenPracticeRace>> GetSessionRaces(Guid sessionId) =>
+        _projectionProvider.ClonePullReadPushAsync<IReadOnlyList<OpenPracticeRace>, ITimingProjection>(x => x.GetSessionRaces(sessionId));
+    public Task<(TimeSpan? MinimumLapTime, TimeSpan? MaximumLapTime)> GetPilotLapTimeOverrides(Guid sessionId, Guid pilotId) =>
         _projectionProvider.ClonePullReadPushAsync<(TimeSpan? MinimumLapTime, TimeSpan? MaximumLapTime),IOpenPracticeProjection>(x => x.GetPilotLapTimeOverrides(sessionId, pilotId));
+    public Task<IReadOnlyList<PilotLapTimeOverrides>> GetSessionLapTimeOverrides(Guid sessionId) =>
+        _projectionProvider.ClonePullReadPushAsync<IReadOnlyList<PilotLapTimeOverrides>, IOpenPracticeProjection>(x => x.GetSessionLapTimeOverrides(sessionId));
 }

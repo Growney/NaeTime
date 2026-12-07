@@ -1,4 +1,5 @@
 ﻿@page "/hardware/naetimenode/network/{id:guid}"
+@using NaeTime.Client.BlazorWebApp.Client.Components.Hardware
 
 @if(_naeTimeNode != null)
 {
@@ -9,7 +10,7 @@
             <MudPaper Class="p-4">
                 <MudForm @bind-IsValid="_isValid">
                     <MudTextField T=string Value="_naeTimeNode.Name" ValueChanged=NameChanged Label="Name" Required="true"></MudTextField>
-                    <MudTextField T=string Value="_naeTimeNode.IPAddress" ValueChanged=IPAddressChanged Label="IP Address" Required="true"></MudTextField>
+                    <NetworkHostField Host="@_enteredHost" HostChanged="HostChanged" />
                     <MudNumericField T=ushort Value="_naeTimeNode.Port" ValueChanged=PortChanged Label="Port" Required="true" Min="1" Max="65535"></MudNumericField>
                     <MudSelect T="byte?" Value="_naeTimeNode.AdcAttenuation" ValueChanged="AdcAttenuationChanged" Label="RSSI ADC Attenuation"
                                HelperText="@AdcAttenuationHelperText" Placeholder="Not set">
@@ -40,6 +41,9 @@
 
     private bool _isValid;
 
+    // What the host field currently holds (empty while invalid); _naeTimeNode.Host is the saved host
+    private string? _enteredHost;
+
     // Higher attenuation widens the ADC input range so a strong RSSI signal doesn't saturate, at the cost of resolution
     private static readonly (byte Value, string Label)[] _adcAttenuations =
     [
@@ -67,7 +71,9 @@
         if (_naeTimeNode == null)
         {
             NavigationManager.NavigateTo("/hardware/list");
+            return;
         }
+        _enteredHost = _naeTimeNode.Host;
     }
     private async Task NameChanged(string name)
     {
@@ -82,20 +88,22 @@
         await NaeTimeNodeCommandHandler.RenameDevice(_naeTimeNode.Id, name);
         _naeTimeNode.Name = name;
     }
-    private async Task IPAddressChanged(string? ipAddress)
+    // host is an IP address or a domain name
+    private async Task HostChanged(string host)
     {
+        _enteredHost = host;
         if (_naeTimeNode == null)
         {
             return;
         }
 
-        if(!System.Net.IPAddress.TryParse(ipAddress, out var address))
+        if (!NetworkHost.IsValid(host) || host == _naeTimeNode.Host)
         {
             return;
         }
 
-        await NaeTimeNodeCommandHandler.ReconfigureNetworkDevice(_naeTimeNode.Id, address, _naeTimeNode.Port);
-        _naeTimeNode.IPAddress = ipAddress;
+        await NaeTimeNodeCommandHandler.ReconfigureNetworkDevice(_naeTimeNode.Id, host, _naeTimeNode.Port);
+        _naeTimeNode.Host = host;
     }
     private async Task AdcAttenuationChanged(byte? attenuation)
     {
@@ -120,12 +128,12 @@
             return;
         }
 
-        if (!System.Net.IPAddress.TryParse(_naeTimeNode.IPAddress, out var address))
+        if (!NetworkHost.IsValid(_naeTimeNode.Host))
         {
             return;
         }
 
-        await NaeTimeNodeCommandHandler.ReconfigureNetworkDevice(_naeTimeNode.Id, address, port);
+        await NaeTimeNodeCommandHandler.ReconfigureNetworkDevice(_naeTimeNode.Id, _naeTimeNode.Host!, port);
         _naeTimeNode.Port = port;
     }
 }

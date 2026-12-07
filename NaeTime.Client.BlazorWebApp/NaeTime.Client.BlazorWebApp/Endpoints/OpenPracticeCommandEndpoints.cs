@@ -135,5 +135,45 @@ public static class OpenPracticeCommandEndpoints
             await handler.RemoveEndOfPilotPack(sessionId, pilotId, packEndId).ConfigureAwait(false);
             return Results.NoContent();
         });
+
+        app.MapPost("/api/openpractice/start-race", async (IOpenPracticeCommandHandler handler, [FromBody] StartRaceRequest request) =>
+        {
+            try
+            {
+                await handler.StartRace(request.SessionId, request.RaceId, request.Lanes, request.LapCount, TimeSpan.FromMilliseconds(request.CountdownInMs)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.DataAnnotations.ValidationException or InvalidOperationException or ArgumentException)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/openpractice/finish-race", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid raceId) =>
+        {
+            await handler.FinishRace(sessionId, raceId).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/openpractice/add-race-pass", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid raceId, [FromQuery] Guid pilotId, [FromQuery] Guid detectionId, [FromQuery] double raceTimeInMs) =>
+        {
+            try
+            {
+                await handler.AddRacePass(sessionId, raceId, pilotId, detectionId, TimeSpan.FromMilliseconds(raceTimeInMs)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.DataAnnotations.ValidationException or InvalidOperationException or ArgumentException)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/openpractice/cancel-race",async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid raceId) =>
+        {
+            await handler.CancelRace(sessionId, raceId).ConfigureAwait(false);
+            return Results.NoContent();
+        });
     }
 }
+
+public record StartRaceRequest(Guid SessionId, Guid RaceId, IReadOnlyList<OpenPracticeRaceLaneSetup> Lanes, uint LapCount, double CountdownInMs);

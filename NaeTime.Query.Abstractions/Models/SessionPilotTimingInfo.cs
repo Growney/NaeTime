@@ -1,11 +1,47 @@
 ﻿namespace NaeTime.Query.Abstractions.Models;
+/// <param name="LastLapGateDetectionId">
+/// The pilot's most recent lap gate detection (valid or not); null when they have none. Split detections are left out as they
+/// neither start nor end a lap.
+/// </param>
 public record SessionPilotTimingInfo(
     IEnumerable<TimingMoment> Moments,
     IDictionary<Guid, Detection> IndexedDetections,
     IEnumerable<IEnumerable<OpenPracticeLap>> LapGroups,
-    IDictionary<uint, OpenPracticeLapRecord> LapRecords)
+    IDictionary<uint, OpenPracticeLapRecord> LapRecords,
+    Guid? LastLapGateDetectionId = null)
 {
     public IEnumerable<Detection> Detections => IndexedDetections.Values;
+
+    /// <summary>The pilot's most recent lap gate detection, or null when they have none.</summary>
+    public Detection? GetLastLapGateDetection()
+        => LastLapGateDetectionId.HasValue && IndexedDetections.TryGetValue(LastLapGateDetectionId.Value, out Detection? detection) ? detection : null;
+
+    /// <summary>
+    /// The time of the latest detection made before the pilot's most recent end of pack, or null when they have no pack end.
+    /// A lap that started at or before this time was stopped by the pack ending, so it is no longer being timed.
+    /// </summary>
+    public DateTime? GetLastPackEndCutoff()
+    {
+        DateTime? cutoff = null;
+        DateTime latestDetection = DateTime.MinValue;
+
+        // Moments are in time order, so the detections seen before a pack end moment are the ones made before it.
+        foreach (TimingMoment moment in Moments)
+        {
+            if (moment.Type is TimingMoment.TimingMomentType.EndOfPack or TimingMoment.TimingMomentType.LapStoppedByEndOfPack)
+            {
+                cutoff = latestDetection;
+                continue;
+            }
+
+            if (moment.MomentId.HasValue && IndexedDetections.TryGetValue(moment.MomentId.Value, out Detection? detection) && detection.UtcTime > latestDetection)
+            {
+                latestDetection = detection.UtcTime;
+            }
+        }
+
+        return cutoff;
+    }
 
     public TimeSpan GetAverageLapDuration()
     {

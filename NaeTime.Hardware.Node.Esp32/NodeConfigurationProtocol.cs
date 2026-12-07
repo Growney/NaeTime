@@ -128,6 +128,48 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
         return new NaeTimeNodeConfiguration(responseReader.ReadByte());
     }
 
+    public async ValueTask<NaeTimeNodeModuleConfiguration?> GetModuleConfiguration(TimeSpan timeout, CancellationToken token = default)
+    {
+        using MemoryStream memoryStream = new();
+        using BinaryWriter writer = new(memoryStream);
+
+        writer.Write(NodeProtocol.START_OF_RECORD);
+        writer.WriteRecordType(RecordType.REQUEST_MODULE_CONFIGURATION);
+        writer.Write(NodeProtocol.END_OF_RECORD);
+        byte[] finalisedData = memoryStream.FinalisePacketData();
+
+        // Firmware that predates shared modules never replies, so don't wait the full command timeout
+        using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeoutSource.CancelAfter(timeout);
+
+        byte[] responseData;
+        try
+        {
+            responseData = await SendWait(RecordType.REQUEST_MODULE_CONFIGURATION, finalisedData, timeoutSource.Token, Array.Empty<byte>(), _commandDataWaiting).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return null;
+        }
+
+        // lane_count(1) module_count(1) lanes_per_module(module_count)
+        if (responseData.Length < 2 || responseData.Length < 2 + responseData[1])
+        {
+            return null;
+        }
+
+        ReadOnlySpanReader<byte> responseReader = new(responseData);
+        byte laneCount = responseReader.ReadByte();
+        byte moduleCount = responseReader.ReadByte();
+        byte[] lanesPerModule = new byte[moduleCount];
+        for (int module = 0; module < moduleCount; module++)
+        {
+            lanesPerModule[module] = responseReader.ReadByte();
+        }
+
+        return new NaeTimeNodeModuleConfiguration(laneCount, lanesPerModule);
+    }
+
     public async ValueTask<IEnumerable<NaeTimeNodeLaneConfiguration>> GetLaneConfiguration(IEnumerable<byte> laneIds)
     {
         using MemoryStream memoryStream = new();

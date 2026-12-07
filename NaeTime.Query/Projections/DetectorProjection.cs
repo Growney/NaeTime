@@ -30,6 +30,12 @@ public class DetectorProjection : IDetectorProjection
         _detectors[e.TimerId] = new Detector(e.TimerId, e.Name, DetectorType.NaeTimeEthernet, e.Lanes);
     }
 
+    private void When(NaeTimeNodeLaneCountChanged e)
+    {
+        if (_detectors.TryGetValue(e.TimerId, out var detector))
+            _detectors[e.TimerId] = detector with { SupportedLanes = e.Lanes };
+    }
+
     private void When(NaeTimeNodeRenamed e)
     {
         if (_detectors.TryGetValue(e.TimerId, out var detector))

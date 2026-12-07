@@ -24,9 +24,9 @@ public class NaeTimeNodeCommandHandler(IAggregateRepository repository) : INaeTi
         await _repository.Save<NaeTimeNode, Guid>(aggregate).ConfigureAwait(false);
     });
 
-    public Task RegisterNetworkNode(Guid id, string name, System.Net.IPAddress address, ushort port, byte lanes) => ConcurrencyException.Retry(async () =>
+    public Task RegisterNetworkNode(Guid id, string name, string host, ushort port, byte lanes) => ConcurrencyException.Retry(async () =>
     {
-        NaeTimeNode aggregate = _repository.CreateNew<NaeTimeNode>(() => new NaeTimeNode(id, name,address, port, lanes));
+        NaeTimeNode aggregate = _repository.CreateNew<NaeTimeNode>(() => new NaeTimeNode(id, name, host, port, lanes));
 
         await _repository.Save<NaeTimeNode, Guid>(aggregate).ConfigureAwait(false);
 
@@ -37,10 +37,10 @@ public class NaeTimeNodeCommandHandler(IAggregateRepository repository) : INaeTi
         }
     });
 
-    public Task ReconfigureNetworkDevice(Guid id, System.Net.IPAddress address, ushort port) => ConcurrencyException.Retry(async () =>
+    public Task ReconfigureNetworkDevice(Guid id, string host, ushort port) => ConcurrencyException.Retry(async () =>
     {
         NaeTimeNode aggregate = await _repository.Get<NaeTimeNode, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.ReconfigureNetworkNode(address,port);
+        aggregate.ReconfigureNetworkNode(host, port);
         await _repository.Save<NaeTimeNode, Guid>(aggregate).ConfigureAwait(false);
     });
 
@@ -174,6 +174,34 @@ public class NaeTimeNodeCommandHandler(IAggregateRepository repository) : INaeTi
         aggregate.FailAdcAttenuationConfiguration(attenuation, reason);
         await _repository.Save<NaeTimeNode, Guid>(aggregate).ConfigureAwait(false);
     });
+
+    public Task ConfirmLaneCount(Guid id, byte lanes) => ConcurrencyException.Retry(async () =>
+    {
+        NaeTimeNode aggregate = await _repository.Get<NaeTimeNode, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        if (aggregate.ConfirmLaneCount(lanes))
+        {
+            await _repository.Save<NaeTimeNode, Guid>(aggregate).ConfigureAwait(false);
+        }
+
+        // Checked every time, so lanes are still created if an earlier attempt stopped part way.
+        // Lanes that were removed keep their state, so it's still there if they come back.
+        await EnsureLanesExist(id, lanes).ConfigureAwait(false);
+    });
+
+    private async Task EnsureLanesExist(Guid id, byte lanes)
+    {
+        for (byte i = 0; i < lanes; i++)
+        {
+            NaeTimeNodeLane.NaeTimeNodeLaneId laneId = new(id, i);
+            if (await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneId).ConfigureAwait(false) != null)
+            {
+                continue;
+            }
+
+            NaeTimeNodeLane laneAggregate = _repository.CreateNew<NaeTimeNodeLane>(() => new NaeTimeNodeLane(id, i));
+            await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
+        }
+    }
 
     public Task MarkAsConnected(Guid id) => ConcurrencyException.Retry(async () =>
     {
