@@ -19,6 +19,79 @@ public class TimingProjection : ITimingProjection
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<Guid, TimeSpan>> _sessionPilotMinimumLapTimes = new();
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<Guid, TimeSpan>> _sessionPilotMaximumLap = new();
 
+    private class TimingProjectionSnapshot
+    {
+        public Dictionary<Guid, Guid> SessionTracks { get; set; } = new();
+        public Dictionary<Guid, Dictionary<Guid, byte>> TrackDetectors { get; set; } = new();
+        public Dictionary<Guid, OpenPracticePilotPackEnd> PackEnds { get; set; } = new();
+        public Dictionary<Guid, Detection> Detections { get; set; } = new();
+        public Guid? ActiveSession { get; set; }
+        public Dictionary<Guid, Dictionary<byte, Guid>> PilotLanes { get; set; } = new();
+        public Dictionary<Guid, Dictionary<byte, bool>> LaneStatus { get; set; } = new();
+        public Dictionary<Guid, TimeSpan> MinimumLapTimes { get; set; } = new();
+        public Dictionary<Guid, TimeSpan> MaximumLapTimes { get; set; } = new();
+        public Dictionary<Guid, Dictionary<Guid, TimeSpan>> SessionPilotMinimumLapTimes { get; set; } = new();
+        public Dictionary<Guid, Dictionary<Guid, TimeSpan>> SessionPilotMaximumLapTimes { get; set; } = new();
+    }
+
+    // The snapshot is a copy so the projection can keep changing after it's taken. Restore copies again because
+    // the in-memory snapshot repository hands the same snapshot object to every projection restored from it.
+    private TimingProjectionSnapshot Snapshot() => new()
+    {
+        SessionTracks = new(_sessionTracks),
+        TrackDetectors = CopyNested(_trackDetectors),
+        PackEnds = new(_packEnds),
+        Detections = new(_detections),
+        ActiveSession = _activeSession,
+        PilotLanes = CopyNested(_pilotLanes),
+        LaneStatus = CopyNested(_laneStatus),
+        MinimumLapTimes = new(_minimumLapTimes),
+        MaximumLapTimes = new(_maximumLapTimes),
+        SessionPilotMinimumLapTimes = CopyNested(_sessionPilotMinimumLapTimes),
+        SessionPilotMaximumLapTimes = CopyNested(_sessionPilotMaximumLap),
+    };
+
+    private void Restore(TimingProjectionSnapshot snapshot)
+    {
+        RestoreInto(_sessionTracks, snapshot.SessionTracks);
+        RestoreNestedInto(_trackDetectors, snapshot.TrackDetectors);
+        RestoreInto(_packEnds, snapshot.PackEnds);
+        RestoreInto(_detections, snapshot.Detections);
+        _activeSession = snapshot.ActiveSession;
+        RestoreNestedInto(_pilotLanes, snapshot.PilotLanes);
+        RestoreNestedInto(_laneStatus, snapshot.LaneStatus);
+        RestoreInto(_minimumLapTimes, snapshot.MinimumLapTimes);
+        RestoreInto(_maximumLapTimes, snapshot.MaximumLapTimes);
+        RestoreNestedInto(_sessionPilotMinimumLapTimes, snapshot.SessionPilotMinimumLapTimes);
+        RestoreNestedInto(_sessionPilotMaximumLap, snapshot.SessionPilotMaximumLapTimes);
+    }
+
+    private static Dictionary<TKey, Dictionary<TInnerKey, TValue>> CopyNested<TKey, TInnerKey, TValue>(ConcurrentDictionary<TKey, ConcurrentDictionary<TInnerKey, TValue>> source)
+        where TKey : notnull
+        where TInnerKey : notnull
+        => source.ToDictionary(x => x.Key, x => new Dictionary<TInnerKey, TValue>(x.Value));
+
+    private static void RestoreInto<TKey, TValue>(ConcurrentDictionary<TKey, TValue> target, Dictionary<TKey, TValue> source)
+        where TKey : notnull
+    {
+        target.Clear();
+        foreach (var (key, value) in source)
+        {
+            target[key] = value;
+        }
+    }
+
+    private static void RestoreNestedInto<TKey, TInnerKey, TValue>(ConcurrentDictionary<TKey, ConcurrentDictionary<TInnerKey, TValue>> target, Dictionary<TKey, Dictionary<TInnerKey, TValue>> source)
+        where TKey : notnull
+        where TInnerKey : notnull
+    {
+        target.Clear();
+        foreach (var (key, value) in source)
+        {
+            target[key] = new ConcurrentDictionary<TInnerKey, TValue>(value);
+        }
+    }
+
     private void When(TrackDesigned designed)
     {
         ConcurrentDictionary<Guid, byte> detectors = new();

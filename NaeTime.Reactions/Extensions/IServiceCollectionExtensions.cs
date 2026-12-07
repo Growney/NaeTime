@@ -8,6 +8,8 @@ public static class IServiceCollectionExtensions
         services.AddEventChannel();
 
         services.AddConstantReactionClass<OpenPracticeReactions>();
+        // A singleton so its projections stay warm between events; reactions are handled one at a time so it's never used concurrently.
+        services.AddSingleton<TimingReactions>();
         services.AddConstantReactionClass<TimingReactions>();
         services.AddConstantReactionClass<TimerStatusReactions>();
         services.AddConstantReactionClass<SessionLaneReactions>();

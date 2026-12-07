@@ -11,3 +11,22 @@ public record LiveDetectionAssignedToPilot(Guid SessionId, SessionType SessionTy
 public record PilotsMostRecentDetectionChanged(Guid SessionId, SessionType SessionType, Guid TrackId, Guid DetectionId, Guid PilotId, DateTime UtcTime);
 public record PilotsMostRecentDetectionCleared(Guid SessionId, SessionType SessionType, Guid TrackId, Guid PilotId);
 public record PilotsTimingChanged(Guid SessionId, SessionType SessionType, Guid TrackId, Guid PilotId);
+
+/// <summary>
+/// A pilot started a lap with a live detection at the lap gate: either no lap was in progress or the previous one ran over the maximum lap time.
+/// </summary>
+/// <param name="PilotName">The pilot's callsign, falling back to their first then last name.</param>
+public record LiveLapStarted(Guid SessionId, SessionType SessionType, Guid TrackId, Guid DetectionId, Guid PilotId, string? PilotName);
+
+/// <summary>
+/// A pilot completed a lap with a live detection at the lap gate.
+/// </summary>
+/// <param name="PilotName">The pilot's callsign, falling back to their first then last name.</param>
+/// <param name="Records">The pilot's consecutive lap records (personal bests) that this lap completed, ordered by lap count. Empty when it set none.</param>
+public record LiveLapCompleted(Guid SessionId, SessionType SessionType, Guid TrackId, Guid DetectionId, Guid PilotId, string? PilotName, TimeSpan Duration, IReadOnlyList<LiveLapRecord> Records);
+
+/// <summary>
+/// A pilot's best time over <paramref name="LapCount"/> consecutive laps.
+/// </summary>
+/// <param name="IsSessionRecord">True when no other pilot in the session has a faster time over the same number of laps.</param>
+public record LiveLapRecord(uint LapCount, TimeSpan Record, bool IsSessionRecord);
