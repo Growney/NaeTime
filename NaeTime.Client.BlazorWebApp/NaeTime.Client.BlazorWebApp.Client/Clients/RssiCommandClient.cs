@@ -16,4 +16,10 @@ public class RssiCommandClient : IRssiCommandHandler
         using HttpResponseMessage res = await _http.PostAsync($"/api/rssi/delete-race?raceId={raceId}", null).ConfigureAwait(false);
         res.EnsureSuccessStatusCode();
     }
+
+    public async Task SetRssiPracticeBufferLength(TimeSpan length)
+    {
+        using HttpResponseMessage res = await _http.PostAsync($"/api/rssi/practice-buffer?seconds={(long)length.TotalSeconds}", null).ConfigureAwait(false);
+        res.EnsureSuccessStatusCode();
+    }
 }

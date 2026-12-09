@@ -4,10 +4,10 @@
    scroll bar. What a click does (select a detection, place a new one) is up to the page. *@
 <div class="review-controls">
     <MudTooltip Text="Previous detection">
-        <MudIconButton Icon="@Icons.Material.Filled.SkipPrevious" Size="Size.Small" Disabled="@(PreviousDetection() == null)" OnClick="() => GoToAsync(PreviousDetection())" />
+        <MudIconButton Icon="@Icons.Material.Filled.SkipPrevious" Size="Size.Small" Disabled="@(IsPinned || PreviousDetection() == null)" OnClick="() => GoToAsync(PreviousDetection())" />
     </MudTooltip>
     <MudTooltip Text="Next detection">
-        <MudIconButton Icon="@Icons.Material.Filled.SkipNext" Size="Size.Small" Disabled="@(NextDetection() == null)" OnClick="() => GoToAsync(NextDetection())" />
+        <MudIconButton Icon="@Icons.Material.Filled.SkipNext" Size="Size.Small" Disabled="@(IsPinned || NextDetection() == null)" OnClick="() => GoToAsync(NextDetection())" />
     </MudTooltip>
     <MudDivider Vertical="true" FlexItem="true" />
     <MudTooltip Text="Zoom in">
@@ -27,6 +27,14 @@
             <MudToggleItem Value="false" Text="Separate" />
         </MudToggleGroup>
     </MudTooltip>
+    @if (HasDetection)
+    {
+        <MudDivider Vertical="true" FlexItem="true" />
+        <MudTooltip Text="@(_showLevels ? "Hide the timers' pass detection levels, activity and the peaks they found" : "Show the timers' pass detection levels, activity and the peaks they found")">
+            <MudToggleIconButton @bind-Toggled="_showLevels" Icon="@Icons.Material.Filled.StackedLineChart" ToggledIcon="@Icons.Material.Filled.StackedLineChart"
+                                 Color="Color.Default" ToggledColor="Color.Primary" Size="Size.Small" ToggledSize="Size.Small" />
+        </MudTooltip>
+    }
     <MudDivider Vertical="true" FlexItem="true" />
     <MudTooltip Text="@ClockDescription(Timeline.Clock)">
         <MudToggleGroup T="RssiClock" Value="Timeline.Clock" ValueChanged="ClockChanged" SelectionMode="SelectionMode.SingleSelection"
@@ -42,6 +50,20 @@
             @($"{(Timeline.Clock == RssiClock.Synchronised ? string.Empty : "≈ ")}{_viewStart.Value.ToLocalTime():HH:mm:ss.fff} – {_viewEnd.Value.ToLocalTime():HH:mm:ss.fff}")
         }
     </MudText>
+    @if (IsLive)
+    {
+        <MudDivider Vertical="true" FlexItem="true" />
+        <MudTooltip Text="@(_following ? "Pause: stop scrolling with now, so the charts can be scrolled about. New readings are still added." : "Play: jump to now and scroll on with it again")">
+            <MudIconButton Icon="@(_following ? Icons.Material.Filled.Pause : Icons.Material.Filled.PlayArrow)" Size="Size.Small"
+                           Color="@(_following ? Color.Default : Color.Primary)" OnClick="ToggleFollowingAsync" />
+        </MudTooltip>
+        <MudTooltip Text="@(_following
+                                ? "New readings, levels and peaks scroll into view as they arrive, half a second behind now. Pause to scroll back through them."
+                                : "Not following now: new readings are still added off to the right. Play to follow them again.")">
+            <MudChip T="string" Size="Size.Small" Color="@(_following ? Color.Error : Color.Default)" Variant="Variant.Outlined"
+                     Icon="@(_following ? Icons.Material.Filled.FiberManualRecord : Icons.Material.Filled.Pause)">@(_following ? "Live" : "Paused")</MudChip>
+        </MudTooltip>
+    }
     <div class="flex-grow-1"></div>
     <div class="legend">
         <span><span class="legend-line valid"></span>Valid</span>
@@ -57,6 +79,25 @@
         }
     </div>
 </div>
+@if (_showLevels && HasDetection)
+{
+    <div class="legend levels-legend">
+        <MudTooltip Text="RSSI with nothing on the frequency"><span><span class="legend-level" style="border-top: 2px dotted #9e9e9e"></span>Empty</span></MudTooltip>
+        <MudTooltip Text="The background RSSI, without passes"><span><span class="legend-level" style="border-top: 2px solid #1e88e5"></span>Floor</span></MudTooltip>
+        <MudTooltip Text="A pass starts when RSSI rises above this"><span><span class="legend-level" style="border-top: 2px dashed #66bb6a"></span>Entry</span></MudTooltip>
+        <MudTooltip Text="A pass ends when RSSI falls below this (automatic: only during a pass)"><span><span class="legend-level" style="border-top: 2px dashed #ef5350"></span>Exit</span></MudTooltip>
+        <MudTooltip Text="A peak the timer counted as a pass"><span><span class="legend-mark" style="color:#66bb6a">○</span>Pass</span></MudTooltip>
+        <MudTooltip Text="A peak the timer didn't count, labelled with why"><span><span class="legend-mark" style="color:#ff7043">✕</span>Rejected peak</span></MudTooltip>
+        <MudTooltip Text="The strip along the bottom: what the timer thought was on the lane"><span>Activity:</span></MudTooltip>
+        <span><span class="legend-swatch" style="background:rgba(41,182,246,0.85)"></span>Drone on</span>
+        <span><span class="legend-swatch" style="background:rgba(253,216,53,0.9)"></span>Flying</span>
+        <span><span class="legend-swatch" style="background:rgba(102,187,106,0.95)"></span>Over gate</span>
+        @if (_stacked && Timers.Count > 1)
+        {
+            <span class="mud-text-secondary">Stacked, levels are in each timer's colour</span>
+        }
+    </div>
+}
 
 @* Laid out afresh when the layout changes, keeping what was in view. *@
 <RssiReviewCharts @ref="_charts" @key="_stacked"
@@ -71,16 +112,31 @@
                   Regions="Regions"
                   SelectedDetectionId="SelectedDetectionId"
                   Pending="Pending"
+                  Detection="Detection"
+                  ShowLevels="_showLevels"
+                  IsLive="IsLive"
+                  InitialFollowing="_following"
+                  ServerClockOffset="ServerClockOffset"
                   DetectionClicked="DetectionClicked"
                   TimeClicked="TimeClicked"
-                  ViewChanged="OnViewChanged" />
+                  ViewChanged="OnViewChanged"
+                  FollowingChanged="x => _following = x" />
 
 <MudSlider T="double" Min="RssiReviewCharts.ToMs(RangeStart)" Max="@Math.Max(RssiReviewCharts.ToMs(RangeEnd), RssiReviewCharts.ToMs(RangeStart) + 1)" Step="100"
-           Value="ViewCentreMs()" ValueChanged="x => _charts!.CentreOnAsync(RssiReviewCharts.FromMs(x))" Immediate="true" Size="Size.Small" />
+           Value="ViewCentreMs()" ValueChanged="x => _charts!.CentreOnAsync(RssiReviewCharts.FromMs(x))" Immediate="true" Size="Size.Small"
+           Disabled="IsPinned" />
 
 <MudText Typo="Typo.caption" Class="mud-text-secondary">
-    Drag a chart to scroll and use the mouse wheel to zoom (shift + wheel scrolls). Click a detection to select it, or click
-    @(_stacked ? "anywhere else, nearest a timer's line, to add a detection on that timer there." : "anywhere else on a timer's chart to add a detection there.")
+    @if (IsReadOnly)
+    {
+        @("Drag a chart to scroll and use the mouse wheel to zoom (shift + wheel scrolls). Hover to see each timer's reading and levels.")
+        @(IsLive ? " While live, pause to scroll." : string.Empty)
+    }
+    else
+    {
+        @("Drag a chart to scroll and use the mouse wheel to zoom (shift + wheel scrolls). Click a detection to select it, or click ")
+        @(_stacked ? "anywhere else, nearest a timer's line, to add a detection on that timer there." : "anywhere else on a timer's chart to add a detection there.")
+    }
 </MudText>
 
 @code {
@@ -112,8 +168,49 @@
     public EventCallback<Guid> DetectionClicked { get; set; }
     [Parameter]
     public EventCallback<RssiReviewCharts.PendingDetection> TimeClicked { get; set; }
+    /// <summary>The timers' pass detection levels and the peaks they found (see <see cref="RssiReviewCharts.Detection"/>).</summary>
+    [Parameter]
+    public LaneDetectionHistory Detection { get; set; } = LaneDetectionHistory.Empty;
+    /// <summary>What's being reviewed is still being recorded, and the page is adding to it as it arrives.</summary>
+    [Parameter]
+    public bool IsLive { get; set; }
+    /// <inheritdoc cref="RssiReviewCharts.ServerClockOffset"/>
+    [Parameter]
+    public TimeSpan ServerClockOffset { get; set; }
+    /// <summary>Only to look at: clicks don't select or add detections, and the help says so.</summary>
+    [Parameter]
+    public bool IsReadOnly { get; set; }
+
+    // Detection levels and peaks are shown (with their controls) only where there are some, or they're arriving live
+    private bool HasDetection => IsLive || Detection.Levels.Count > 0 || Detection.Peaks.Count > 0;
 
     private RssiReviewCharts? _charts;
+    private bool _showLevels = true;
+    // Live, whether the charts are scrolling on with now (they start out following it)
+    private bool _following = true;
+    // Live and playing, the charts stay at now: only zooming works until paused
+    private bool IsPinned => IsLive && _following;
+
+    private async Task ToggleFollowingAsync()
+    {
+        if (_charts == null)
+        {
+            return;
+        }
+        // Shown straight away; the charts confirm it (FollowingChanged)
+        _following = !_following;
+        await _charts.SetFollowingAsync(_following);
+    }
+
+    /// <inheritdoc cref="RssiReviewCharts.AppendLiveAsync"/>
+    public Task AppendLiveAsync(IReadOnlyList<(RssiValue Reading, double Time)> readings, IReadOnlyList<LaneDetectionStatus> levels, IReadOnlyList<LanePeakDetected> peaks)
+        => _charts?.AppendLiveAsync(readings, levels, peaks) ?? Task.CompletedTask;
+
+    /// <summary>Scrolls the point on the charts into the middle of the view.</summary>
+    public Task CentreOnAsync(DateTime chartTime) => _charts?.CentreOnAsync(chartTime) ?? Task.CompletedTask;
+
+    /// <inheritdoc cref="RssiReviewCharts.TrimBeforeAsync"/>
+    public Task TrimBeforeAsync(DateTime utcTime) => _charts?.TrimBeforeAsync(utcTime) ?? Task.CompletedTask;
     private DateTime? _viewStart;
     private DateTime? _viewEnd;
     // Every timer on one chart by default, so passes can be compared across the timers at a glance.

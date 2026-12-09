@@ -126,6 +126,55 @@ constexpr int SHARED_RSSI_MEDIAN_WINDOW = 15;
 // sends. When false, it reports the latest value, like the MicroPython node.
 constexpr bool REPORT_PEAK_SINCE_LAST_SEND = true;
 
+// --- Pass detection (PeakDetector) ----------------------------------------------
+// The per-lane settings (automatic or manual thresholds, percentages, margins)
+// come from the server and are saved in NVS; these are their defaults and the
+// fixed time constants behind them. See PeakDetector.h for how they are used.
+//
+// Tuned on a bench recording (drone powered next to the timer, then moved over
+// it five times) replayed through a copy of PeakDetector: these give exactly the
+// five passes, with the power up rejected as too long, and keep doing so with
+// any one value a step either way. Its signal also showed on the other lanes
+// (crosstalk) at up to ~14000 above their floor, which these settings don't
+// filter out: that would need a lane's peak compared with the others'.
+constexpr uint8_t DEFAULT_DETECTION_AUTOMATIC = 1;
+constexpr uint8_t DEFAULT_ENTRY_PERCENT = 65;     // of a typical pass height above the floor
+constexpr uint8_t DEFAULT_EXIT_PERCENT = 40;      // of the way from the peak back down to the floor
+constexpr uint8_t DEFAULT_ACCEPT_PERCENT = 50;    // of a typical pass height
+constexpr uint8_t DEFAULT_TIMING_PERCENT = 10;    // of the pass height below the peak
+constexpr uint16_t DEFAULT_MIN_PEAK_HEIGHT = 5000;
+constexpr uint16_t DEFAULT_POWERED_MARGIN = 1000;
+constexpr uint16_t DEFAULT_FLYING_MOVEMENT = 400;
+constexpr uint16_t DEFAULT_MERGE_MS = 250;
+
+// Smoothed level the movement is measured around
+constexpr uint32_t DETECTION_LEVEL_TAU_MS = 300;
+// Movement (average distance of RSSI from the smoothed level)
+constexpr uint32_t DETECTION_MOVEMENT_TAU_MS = 1000;
+// Noise: the same measure, averaged over longer and only while the drone isn't flying
+constexpr uint32_t DETECTION_NOISE_TAU_MS = 5000;
+// The floor drops quickly and rises slowly, so a pass barely moves it
+constexpr uint32_t DETECTION_FLOOR_DOWN_TAU_MS = 100;
+constexpr uint32_t DETECTION_FLOOR_UP_TAU_MS = 3000;
+// A pass must rise at least this many times the noise above the floor
+constexpr uint32_t DETECTION_NOISE_FACTOR = 6;
+// Movement must be at least this many times the noise to count as flying
+constexpr uint32_t DETECTION_FLYING_NOISE_FACTOR = 3;
+// Once seen flying, the lane stays "flying" this long after movement stops
+constexpr uint32_t DETECTION_FLYING_HOLD_MS = 3000;
+// ... and this long after an accepted pass
+constexpr uint32_t DETECTION_PASS_FLYING_HOLD_MS = 5000;
+// A pass still going after this long is a drone parked by the gate: it is
+// dropped and the floor jumps to the current level
+constexpr uint32_t DETECTION_MAX_PASS_MS = 4000;
+// Typical pass height = median of this many recent accepted passes
+constexpr int DETECTION_TYPICAL_PASSES = 5;
+// This many peaks in a row that were big enough but well below typical (the
+// pilot turned their VTX power down, say) and the node starts learning again
+constexpr uint8_t DETECTION_RESET_AFTER_REJECTS = 3;
+// Samples kept per pass for timing. A longer pass keeps every 2nd, 4th, ... sample.
+constexpr int DETECTION_PASS_BUFFER = 512;
+
 // ADC attenuation index sent over the protocol: 0 = 0 dB, 1 = 2.5 dB, 2 = 6 dB, 3 = 12 dB
 constexpr uint8_t ADC_ATTENUATION_COUNT = 4;
 constexpr uint8_t DEFAULT_ADC_ATTENUATION = 3;

@@ -45,6 +45,15 @@ public record NaeTimeNodeLanePassColourConfigured(Guid TimerId, byte Lane, uint 
 public record NaeTimeNodeLanePassColourMismatch(Guid TimerId, byte Lane, uint DesiredColour, uint ActualColour);
 public record NaeTimeNodeLanePassColourConfigurationFailed(Guid TimerId, byte Lane, uint Colour, string Reason);
 
+// How the node finds passes on a lane; see NodeDetectionSettings in NaeTime.Command.Abstractions for what each value means
+public record NaeTimeNodeLaneDetectionSettings(bool IsAutomatic, byte EntryPercent, byte ExitPercent, byte AcceptPercent, byte TimingPercent, ushort MinimumPeakHeight, ushort PoweredMargin, ushort FlyingMovement, ushort MergeMilliseconds);
+public record NaeTimeNodeLaneDetectionRequested(Guid TimerId, byte Lane, NaeTimeNodeLaneDetectionSettings Settings);
+public record NaeTimeNodeLaneDetectionConfigured(Guid TimerId, byte Lane, NaeTimeNodeLaneDetectionSettings Settings);
+public record NaeTimeNodeLaneDetectionMismatch(Guid TimerId, byte Lane, NaeTimeNodeLaneDetectionSettings Desired, NaeTimeNodeLaneDetectionSettings Actual);
+public record NaeTimeNodeLaneDetectionConfigurationFailed(Guid TimerId, byte Lane, NaeTimeNodeLaneDetectionSettings Settings, string Reason);
+// The node is asked to forget what it learned about the lane (empty channel level, floor, typical pass height)
+public record NaeTimeNodeLaneLearningResetRequested(Guid TimerId, byte Lane);
+
 // ADC attenuation applies to every lane's RSSI ADC: 0 = 0dB, 1 = 2.5dB, 2 = 6dB, 3 = 11dB
 public record NaeTimeNodeAdcAttenuationRequested(Guid TimerId, byte Attenuation);
 public record NaeTimeNodeAdcAttenuationConfigured(Guid TimerId, byte Attenuation);

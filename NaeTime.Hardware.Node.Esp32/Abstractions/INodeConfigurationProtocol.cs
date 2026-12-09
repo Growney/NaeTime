@@ -18,6 +18,12 @@ public interface INodeConfigurationProtocol : INodeSubProtocol
     ValueTask<bool> SetAdcAttenuation(byte attenuation, CancellationToken token = default);
 
     ValueTask<IEnumerable<NaeTimeNodeLaneConfiguration>> GetLaneConfiguration(IEnumerable<byte> laneIds);
+
+    ValueTask<bool> SetLaneDetection(byte lane, NaeTime.Command.Abstractions.NodeDetectionSettings settings, CancellationToken token = default);
+    /// <summary>Asks the node to forget what it has learned about the lane (empty channel level, floor, typical pass height).</summary>
+    ValueTask<bool> ResetLaneDetection(byte lane, CancellationToken token = default);
+    /// <returns>The lanes' detection settings, or null if the node didn't reply within <paramref name="timeout"/> (firmware that predates automatic detection).</returns>
+    ValueTask<IReadOnlyList<NaeTimeNodeLaneDetection>?> GetLaneDetection(IEnumerable<byte> laneIds, TimeSpan timeout, CancellationToken token = default);
     /// <returns>The node-wide configuration, or null if the node did not respond.</returns>
     ValueTask<NaeTimeNodeConfiguration?> GetNodeConfiguration(CancellationToken token = default);
 

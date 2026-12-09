@@ -48,7 +48,7 @@ internal class NodeConnection : INodeConnection
         _clockSyncMonitor.Register(_timerId, _protocol.TimingProtocol.ClockSynchroniser);
 
         CancellationToken token = _cancellationTokenSource.Token;
-        _runningTasks = [MaintainConnectionAsync(token), WaitForRSSIAsync(token), WaitForPassAsync(token), SynchroniseClockAsync(token)];
+        _runningTasks = [MaintainConnectionAsync(token), WaitForRSSIAsync(token), WaitForPassAsync(token), WaitForPeakAsync(token), WaitForDetectionStatusAsync(token), SynchroniseClockAsync(token)];
         return Task.CompletedTask;
     }
 
@@ -196,6 +196,83 @@ internal class NodeConnection : INodeConnection
             }
         }
     }
+    private async Task WaitForPeakAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                NodePeak? peak = await _protocol.TimingProtocol.WaitForNextPeakAsync(token).ConfigureAwait(false);
+                if (peak is null)
+                {
+                    continue;
+                }
+
+                ResolvedTime time = _protocol.TimingProtocol.ClockSynchroniser.Resolve(peak.PassTime, peak.ReceivedUtcTime, peak.BootId);
+                TimeSpan duration = TimeSpan.FromMicroseconds(peak.EndTime > peak.StartTime ? peak.EndTime - peak.StartTime : 0);
+                _rssiChannel.AppendLanePeak(new LanePeak(_timerId, peak.Lane, (LanePeakVerdict)peak.Verdict, time.UtcTime, duration, peak.Peak, peak.Floor, peak.Typical, peak.PassTime, time.ClockEpoch));
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private async Task WaitForDetectionStatusAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                NodeLaneDetectionStatus status = await _protocol.TimingProtocol.WaitForNextDetectionStatusAsync(token).ConfigureAwait(false);
+                if (status.ReceivedUtcTime == default)
+                {
+                    // Nothing dequeued (cancelled)
+                    continue;
+                }
+
+                LaneActivity activity = status.Activity <= (byte)LaneActivity.Passing ? (LaneActivity)status.Activity : LaneActivity.Empty;
+                ResolvedTime time = _protocol.TimingProtocol.ClockSynchroniser.Resolve(status.Time, status.ReceivedUtcTime, status.BootId);
+                _rssiChannel.AppendLaneDetection(new LaneDetectionState(_timerId, status.Lane, activity,
+                    IsLearning: (status.Flags & 0x01) != 0,
+                    IsManual: (status.Flags & 0x02) != 0,
+                    IsTesting: (status.Flags & 0x04) != 0,
+                    status.Empty, status.Floor, status.Noise, status.Movement, status.Typical, status.Entry, status.Exit, status.Peak,
+                    status.Time, time.ClockEpoch, time.UtcTime));
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    public ValueTask<bool> SetLaneDetection(byte lane, NodeDetectionSettings settings)
+    {
+        if (!IsConnected)
+        {
+            return ValueTask.FromResult(false);
+        }
+        return _protocol.ConfigurationProtocol.SetLaneDetection(lane, settings);
+    }
+
+    public ValueTask<bool> ResetLaneDetection(byte lane)
+    {
+        if (!IsConnected)
+        {
+            return ValueTask.FromResult(false);
+        }
+        return _protocol.ConfigurationProtocol.ResetLaneDetection(lane);
+    }
+
+    public async Task<IReadOnlyList<NaeTimeNodeLaneDetection>?> GetLaneDetections()
+    {
+        if (!IsConnected)
+        {
+            return null;
+        }
+        return await _protocol.ConfigurationProtocol.GetLaneDetection(allLanes, NodeProbe.ModuleConfigurationTimeout).ConfigureAwait(false);
+    }
+
     public ValueTask<bool> SetLaneRadioFrequency(byte Lane,byte? bandId, int frequencyInMhz)
     {
         if (!IsConnected)

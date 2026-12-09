@@ -16,6 +16,7 @@ constexpr const char* KEY_ATTENUATION = "adc_atten";
 constexpr const char* KEY_HOSTNAME = "hostname";
 constexpr const char* KEY_MODULE_LANES = "module_lanes";
 constexpr const char* KEY_BOOT_COUNT = "boot_count";
+constexpr const char* KEY_DETECTION = "lane_detect";
 
 // Bump when LaneSettings or NetworkSettings change layout so old blobs are ignored
 constexpr uint8_t BLOB_VERSION = 1;
@@ -58,6 +59,10 @@ struct ModuleLanes {
     uint8_t lanes[node::MODULE_COUNT];
 };
 
+struct DetectionArray {
+    DetectionSettings lanes[node::LANE_COUNT];
+};
+
 }  // namespace
 
 void defaultLanes(LaneSettings lanes[node::LANE_COUNT]) {
@@ -83,6 +88,21 @@ bool saveLanes(const LaneSettings lanes[node::LANE_COUNT]) {
     LaneArray array;
     for (int i = 0; i < node::LANE_COUNT; ++i) array.lanes[i] = lanes[i];
     return saveBlob(KEY_LANES, array);
+}
+
+bool loadDetection(DetectionSettings detection[node::LANE_COUNT]) {
+    DetectionArray array;
+    if (!loadBlob(KEY_DETECTION, array)) return false;
+    for (int i = 0; i < node::LANE_COUNT; ++i) {
+        detection[i] = array.lanes[i].isValid() ? array.lanes[i] : DetectionSettings::defaults();
+    }
+    return true;
+}
+
+bool saveDetection(const DetectionSettings detection[node::LANE_COUNT]) {
+    DetectionArray array;
+    for (int i = 0; i < node::LANE_COUNT; ++i) array.lanes[i] = detection[i];
+    return saveBlob(KEY_DETECTION, array);
 }
 
 bool loadNetwork(NetworkSettings& network) { return loadBlob(KEY_NETWORK, network); }

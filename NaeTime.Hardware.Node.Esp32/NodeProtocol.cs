@@ -178,6 +178,9 @@ public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol 
                     case RecordType.CONFIGURE_ADC_ATTENUATION:
                     case RecordType.REQUEST_NODE_CONFIGURATION:
                     case RecordType.REQUEST_MODULE_CONFIGURATION:
+                    case RecordType.CONFIGURE_LANE_DETECTION:
+                    case RecordType.REQUEST_LANE_DETECTION:
+                    case RecordType.RESET_LANE_DETECTION:
                         ConfigurationProtocol.HandleResponseData(recordHeader.RecordType,responseCommand, recordReader);
                         break;
                     case RecordType.TIME_SYNC:
@@ -189,6 +192,8 @@ public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol 
                 break;
             case RecordType.NODE_STATUS:
             case RecordType.LANE_PASS_EVENT:
+            case RecordType.LANE_DETECTION_STATUS:
+            case RecordType.LANE_PEAK_REJECTED:
                 TimingProtocol.HandleRecordData(recordHeader.RecordType, recordReader, _receivedUtcTime);
                 break;
             default:

@@ -98,6 +98,36 @@
     [Parameter]
     public PendingDetection? Pending { get; set; }
 
+    /// <summary>
+    /// The timers' pass detection levels and the peaks they found, drawn over their readings. Placed by <see cref="Timeline"/>, so
+    /// drawn again when it changes.
+    /// </summary>
+    [Parameter]
+    public LaneDetectionHistory Detection { get; set; } = LaneDetectionHistory.Empty;
+
+    /// <summary>Whether the detection levels, activity strips and peaks are drawn.</summary>
+    [Parameter]
+    public bool ShowLevels { get; set; } = true;
+
+    /// <summary>
+    /// What's shown is arriving live (see <see cref="AppendLiveAsync"/>): while the view is at now it scrolls on with the server's
+    /// clock every frame, <see cref="LiveDelay"/> behind it, so what arrives slides smoothly into view.
+    /// </summary>
+    [Parameter]
+    public bool IsLive { get; set; }
+
+    /// <summary>Live, whether to start out playing (following now) rather than paused, such as when the layout changes.</summary>
+    [Parameter]
+    public bool InitialFollowing { get; set; } = true;
+
+    /// <summary>The server's clock less this browser's, so live follows the server's clock (which readings are placed by).</summary>
+    [Parameter]
+    public TimeSpan ServerClockOffset { get; set; }
+
+    /// <summary>How far behind now live is shown, so readings have arrived before they scroll into view.</summary>
+    [Parameter]
+    public TimeSpan LiveDelay { get; set; } = TimeSpan.FromMilliseconds(500);
+
     /// <summary>The height of each timer's chart.</summary>
     [Parameter]
     public int ChartHeight { get; set; } = 180;
@@ -118,6 +148,10 @@
     [Parameter]
     public EventCallback<(DateTime StartUtcTime, DateTime EndUtcTime)> ViewChanged { get; set; }
 
+    /// <summary>Live, the view started or stopped following now: paused or played, or scrolled back from now or on to it.</summary>
+    [Parameter]
+    public EventCallback<bool> FollowingChanged { get; set; }
+
     [Inject]
     private IJSRuntime JSRuntime { get; set; } = null!;
 
@@ -134,6 +168,11 @@
     private IReadOnlyList<ReviewRegion>? _shownRegions;
     private Guid? _shownSelectedId;
     private PendingDetection? _shownPending;
+    private LaneDetectionHistory? _shownDetection;
+    private bool? _shownShowLevels;
+    private (bool IsLive, TimeSpan Offset, TimeSpan Delay)? _shownLive;
+    // How many runs of each timer's clock the chart was last given, so it's only given them again when a new one starts
+    private readonly Dictionary<Guid, int> _shownSegmentCounts = new();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -159,10 +198,27 @@
             return;
         }
 
-        if (!ReferenceEquals(Timeline, _shownTimeline))
+        if (_shownLive != (IsLive, ServerClockOffset, LiveDelay))
+        {
+            _shownLive = (IsLive, ServerClockOffset, LiveDelay);
+            await JSRuntime.InvokeVoidAsync("rssiReview.setLive", _review, IsLive, ServerClockOffset.TotalMilliseconds, LiveDelay.TotalMilliseconds, InitialFollowing);
+        }
+        if (_shownShowLevels != ShowLevels)
+        {
+            _shownShowLevels = ShowLevels;
+            await JSRuntime.InvokeVoidAsync("rssiReview.setShowLevels", _review, ShowLevels);
+        }
+        bool timelineChanged = !ReferenceEquals(Timeline, _shownTimeline);
+        if (timelineChanged)
         {
             _shownTimeline = Timeline;
             await PushReadingsAsync();
+        }
+        // Placed by the timeline, so placed again when it changes
+        if (timelineChanged || !ReferenceEquals(Detection, _shownDetection))
+        {
+            _shownDetection = Detection;
+            await PushDetectionAsync();
         }
         if (_shownRange != (RangeStart, RangeEnd))
         {
@@ -232,6 +288,21 @@
         }
     }
 
+    /// <summary>
+    /// Live, pauses scrolling on with now (the view stays put while what arrives is still added), or plays: jumps to now, at the
+    /// same zoom, and follows it again.
+    /// </summary>
+    public async Task SetFollowingAsync(bool follow)
+    {
+        if (_review != null)
+        {
+            await JSRuntime.InvokeVoidAsync("rssiReview.setFollowing", _review, follow);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnFollowingChanged(bool following) => FollowingChanged.InvokeAsync(following);
+
     [JSInvokable]
     public Task OnDetectionClicked(string detectionId)
         => Guid.TryParse(detectionId, out Guid id) ? DetectionClicked.InvokeAsync(id) : Task.CompletedTask;
@@ -262,9 +333,103 @@
             await JSRuntime.InvokeVoidAsync("rssiReview.setReadings", _review, timer.Id.ToString(),
                 values.Select(x => x.Time).ToArray(),
                 values.Select(x => x.Rssi).ToArray());
-            await JSRuntime.InvokeVoidAsync("rssiReview.setClock", _review, timer.Id.ToString(),
-                Timeline.Clock == RssiClock.Synchronised ? "utc" : "hardware",
-                Timeline.GetSegments(timer.Id).Select(x => new { start = x.StartChartMs, end = x.EndChartMs, offset = x.OffsetMs }).ToArray());
+            await SendClockAsync(timer.Id);
+        }
+    }
+
+    private async Task SendClockAsync(Guid timerId)
+    {
+        IReadOnlyList<RssiTimeline.ClockSegment> segments = Timeline.GetSegments(timerId);
+        _shownSegmentCounts[timerId] = segments.Count;
+        await JSRuntime.InvokeVoidAsync("rssiReview.setClock", _review, timerId.ToString(),
+            Timeline.Clock == RssiClock.Synchronised ? "utc" : "hardware",
+            segments.Select(x => new { start = x.StartChartMs, end = x.EndChartMs, offset = x.OffsetMs }).ToArray());
+    }
+
+    private async Task PushDetectionAsync()
+    {
+        foreach (Detector timer in Timers)
+        {
+            List<LaneDetectionStatus> levels = Detection.Levels.Where(x => x.TimerId == timer.Id).ToList();
+            await SendLevelsAsync("rssiReview.setLevels", timer.Id, levels);
+            await JSRuntime.InvokeVoidAsync("rssiReview.setPeaks", _review, timer.Id.ToString(),
+                Detection.Peaks.Where(x => x.TimerId == timer.Id).Select(ChartPeak).ToArray());
+        }
+    }
+
+    // Levels go to the chart as parallel arrays, as there are about as many of them as readings.
+    private async Task SendLevelsAsync(string function, Guid timerId, IReadOnlyList<LaneDetectionStatus> levels)
+    {
+        // The chart needs them in time order, which placing them by another clock might not quite keep.
+        var placed = levels.Select(x => (Time: Timeline.Place(x.TimerId, x.HardwareTime, x.ClockEpoch, x.UtcTime), Level: x)).OrderBy(x => x.Time).ToList();
+        await JSRuntime.InvokeVoidAsync(function, _review, timerId.ToString(),
+            placed.Select(x => x.Time).ToArray(),
+            placed.Select(x => (int)x.Level.Empty).ToArray(),
+            placed.Select(x => (int)x.Level.Floor).ToArray(),
+            placed.Select(x => (int)x.Level.Entry).ToArray(),
+            placed.Select(x => (int)x.Level.Exit).ToArray(),
+            placed.Select(x => (int)x.Level.Activity).ToArray(),
+            placed.Select(x => (x.Level.IsLearning ? 1 : 0) | (x.Level.IsManual ? 2 : 0) | (x.Level.IsTesting ? 4 : 0)).ToArray(),
+            placed.Select(x => (int)x.Level.Noise).ToArray(),
+            placed.Select(x => (int)x.Level.Movement).ToArray(),
+            placed.Select(x => (int)x.Level.Typical).ToArray());
+    }
+
+    private object ChartPeak(LanePeakDetected peak) => new
+    {
+        time = Timeline.Place(peak.TimerId, peak.HardwareTime, peak.ClockEpoch, peak.PassUtcTime),
+        verdict = (int)peak.Verdict,
+        peak = (int)peak.Peak,
+        floor = (int)peak.Floor,
+        typical = (int)peak.Typical,
+        height = peak.Height,
+        durationMs = peak.Duration.TotalMilliseconds,
+    };
+
+    /// <summary>
+    /// Adds what has just arrived to the charts, after what they show: readings already appended to <see cref="Timeline"/> (with
+    /// where it placed them), and levels and peaks already added to <see cref="Detection"/>.
+    /// </summary>
+    public async Task AppendLiveAsync(IReadOnlyList<(RssiValue Reading, double Time)> readings, IReadOnlyList<LaneDetectionStatus> levels, IReadOnlyList<LanePeakDetected> peaks)
+    {
+        if (_review == null)
+        {
+            return;
+        }
+        foreach (Detector timer in Timers)
+        {
+            List<(RssiValue Reading, double Time)> timerReadings = readings.Where(x => x.Reading.TimerId == timer.Id).ToList();
+            if (timerReadings.Count > 0)
+            {
+                await JSRuntime.InvokeVoidAsync("rssiReview.appendReadings", _review, timer.Id.ToString(),
+                    timerReadings.Select(x => x.Time).ToArray(),
+                    timerReadings.Select(x => x.Reading.Rssi).ToArray());
+                // The chart stretches the timer's clock to new readings itself; a new run of the clock (the timer restarted) it's given
+                IReadOnlyList<RssiTimeline.ClockSegment> segments = Timeline.GetSegments(timer.Id);
+                if (_shownSegmentCounts.GetValueOrDefault(timer.Id) != segments.Count)
+                {
+                    await SendClockAsync(timer.Id);
+                }
+            }
+            List<LaneDetectionStatus> timerLevels = levels.Where(x => x.TimerId == timer.Id).ToList();
+            if (timerLevels.Count > 0)
+            {
+                await SendLevelsAsync("rssiReview.appendLevels", timer.Id, timerLevels);
+            }
+            object[] timerPeaks = peaks.Where(x => x.TimerId == timer.Id).Select(ChartPeak).ToArray();
+            if (timerPeaks.Length > 0)
+            {
+                await JSRuntime.InvokeVoidAsync("rssiReview.addPeaks", _review, timer.Id.ToString(), timerPeaks);
+            }
+        }
+    }
+
+    /// <summary>Drops everything drawn before the time, such as what has fallen out of a rolling buffer.</summary>
+    public async Task TrimBeforeAsync(DateTime utcTime)
+    {
+        if (_review != null)
+        {
+            await JSRuntime.InvokeVoidAsync("rssiReview.trimBefore", _review, ToMs(utcTime));
         }
     }
 

@@ -6,6 +6,8 @@ public record NaeTimeNodeLaneEntryThresholdChangeRequested(Guid TimerId, byte La
 public record NaeTimeNodeLaneExitThresholdChangeRequested(Guid TimerId, byte Lane, ushort Threshold);
 public record NaeTimeNodeLanePassColourChangeRequested(Guid TimerId, byte Lane, uint Colour);
 public record NaeTimeNodeLaneConfigurationResyncRequested(Guid TimerId);
+public record NaeTimeNodeLaneDetectionChangeRequested(Guid TimerId, byte Lane, bool IsAutomatic, byte EntryPercent, byte ExitPercent, byte AcceptPercent, byte TimingPercent, ushort MinimumPeakHeight, ushort PoweredMargin, ushort FlyingMovement, ushort MergeMilliseconds);
+public record NaeTimeNodeLaneDetectionResetRequested(Guid TimerId, byte Lane);
 
 public record NaeTimeNodeLaneConfigured(Guid TimerId, byte Lane, bool IsEnabled, byte? BandId, int FrequencyInMHz, ushort EntryThreshold, ushort ExitThreshold);
 

@@ -8,6 +8,24 @@ public static class RssiEndpoints
 {
     public static void MapRssiEndpoints(this WebApplication app)
     {
+        // GET /api/rssi/storage
+        app.MapGet("/api/rssi/storage", async (IRssiQueryHandler handler) =>
+            Results.Ok(await handler.GetRssiStorage().ConfigureAwait(false)));
+
+        // POST /api/rssi/practice-buffer?seconds=180
+        app.MapPost("/api/rssi/practice-buffer", async (IRssiCommandHandler handler, [FromQuery] long seconds) =>
+        {
+            try
+            {
+                await handler.SetRssiPracticeBufferLength(TimeSpan.FromSeconds(seconds)).ConfigureAwait(false);
+                return Results.NoContent();
+            }
+            catch (ArgumentOutOfRangeException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
+        });
+
         // GET /api/rssi/session/{sessionId}/races
         app.MapGet("/api/rssi/session/{sessionId:guid}/races", async (Guid sessionId, IRssiQueryHandler handler) =>
             Results.Ok(await handler.GetSessionRaceRssi(sessionId).ConfigureAwait(false)));
@@ -19,6 +37,12 @@ public static class RssiEndpoints
         // GET /api/rssi/session/{sessionId}/lane/{lane}?fromMs=...&toMs=... (milliseconds since the Unix epoch)
         app.MapGet("/api/rssi/session/{sessionId:guid}/lane/{lane:int}", async (Guid sessionId, int lane, [FromQuery] long fromMs, [FromQuery] long toMs, IRssiQueryHandler handler) =>
             Results.Ok(await handler.GetSessionLaneRssi(sessionId, (byte)lane,
+                DateTimeOffset.FromUnixTimeMilliseconds(fromMs).UtcDateTime,
+                DateTimeOffset.FromUnixTimeMilliseconds(toMs).UtcDateTime).ConfigureAwait(false)));
+
+        // GET /api/rssi/session/{sessionId}/lane/{lane}/detection?fromMs=...&toMs=... (milliseconds since the Unix epoch)
+        app.MapGet("/api/rssi/session/{sessionId:guid}/lane/{lane:int}/detection", async (Guid sessionId, int lane, [FromQuery] long fromMs, [FromQuery] long toMs, IRssiQueryHandler handler) =>
+            Results.Ok(await handler.GetSessionLaneDetection(sessionId, (byte)lane,
                 DateTimeOffset.FromUnixTimeMilliseconds(fromMs).UtcDateTime,
                 DateTimeOffset.FromUnixTimeMilliseconds(toMs).UtcDateTime).ConfigureAwait(false)));
 

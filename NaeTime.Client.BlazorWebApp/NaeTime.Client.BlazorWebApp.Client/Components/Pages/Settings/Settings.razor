@@ -1,0 +1,176 @@
+@page "/settings"
+@using NaeTime.Query.Abstractions.Models
+
+<MudText Typo="Typo.h5" Class="mb-4">Settings</MudText>
+
+<MudPaper Class="pa-4" Elevation="0" Outlined="true">
+    <MudText Typo="Typo.h6">RSSI storage</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+        While an open practice session is active, the RSSI from its enabled lanes on every timer on its track is kept for review for
+        the time set here; older readings are deleted as new ones arrive. Every reading from a race's lanes is kept until the race's
+        readings are deleted from the session's marshalling page.
+    </MudText>
+
+    @if (_error != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="() => _error = null">@_error</MudAlert>
+    }
+
+    @if (_storage is null)
+    {
+        @if (_error is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+    }
+    else
+    {
+        <div class="d-flex align-center flex-wrap gap-4 mb-2">
+            <MudNumericField T="int" @bind-Value="_minutes" Label="Keep open practice RSSI for (minutes)"
+                             Min="MinimumMinutes" Max="MaximumMinutes" Variant="Variant.Outlined" Margin="Margin.Dense"
+                             HelperText="@($"Between {MinimumMinutes} and {MaximumMinutes} ({FormatDuration(RssiStorage.MaximumPracticeBufferLength)})")"
+                             Style="max-width:320px" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="!CanSave" OnClick="SaveAsync">Save</MudButton>
+            @if (IsChanged)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Currently @FormatDuration(_storage.PracticeBufferLength)</MudText>
+            }
+        </div>
+
+        <MudText Typo="Typo.body2" Class="mb-4">
+            The RSSI database currently takes up <b>@FormatBytes(_storage.DatabaseSizeBytes)</b> on disk.
+        </MudText>
+
+        <MudText Typo="Typo.subtitle1">Estimated disk usage</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+            Based on NaeTime nodes, which send @ReadingsPerSecondPerLane readings a second for each lane along with their pass detection
+            levels (about @BytesPerLaneReading bytes on disk for each). Timers that don't send detection levels, such as LapRF, store about half as much for each reading.
+            Space freed as old readings are deleted is reused, so the database grows to about the open practice buffer's size plus the
+            races being kept, and stays there. Shortening the buffer gives its space back straight away.
+        </MudText>
+
+        <MudNumericField T="int" @bind-Value="_lanes" Label="Enabled lanes" Min="1" Max="8" Variant="Variant.Outlined"
+                         Margin="Margin.Dense" Style="max-width:160px" Class="mb-2" />
+
+        <MudSimpleTable Dense="true" Elevation="0">
+            <thead>
+                <tr>
+                    <th>Timers on the track</th>
+                    <th>Open practice buffer (@FormatDuration(SelectedLength))</th>
+                    <th>Each minute of racing</th>
+                    <th>Each hour of racing</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (int timers in _timerCounts)
+                {
+                    <tr>
+                        <td>@timers</td>
+                        <td>@FormatBytes(EstimateBytes(timers, SelectedLength))</td>
+                        <td>@FormatBytes(EstimateBytes(timers, TimeSpan.FromMinutes(1)))</td>
+                        <td>@FormatBytes(EstimateBytes(timers, TimeSpan.FromHours(1)))</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    }
+</MudPaper>
+
+@code {
+    // Measured from a NaeTime node: 10 readings a second per lane, each stored with its pass detection levels. A reading takes about
+    // 135 bytes and its detection levels about 150, including their indexes.
+    private const int ReadingsPerSecondPerLane = 10;
+    private const int BytesPerLaneReading = 285;
+
+    private static readonly int MinimumMinutes = (int)RssiStorage.MinimumPracticeBufferLength.TotalMinutes;
+    private static readonly int MaximumMinutes = (int)RssiStorage.MaximumPracticeBufferLength.TotalMinutes;
+    private static readonly int[] _timerCounts = [1, 2, 3, 4, 6, 8];
+
+    [Inject]
+    private IRssiQueryHandler RssiQueryHandler { get; set; } = null!;
+    [Inject]
+    private IRssiCommandHandler RssiCommandHandler { get; set; } = null!;
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = null!;
+
+    private RssiStorage? _storage;
+    private int _minutes;
+    private int _lanes = 8;
+    private bool _saving;
+    private string? _error;
+
+    private TimeSpan SelectedLength => TimeSpan.FromMinutes(Math.Clamp(_minutes, MinimumMinutes, MaximumMinutes));
+    private bool IsValid => _minutes >= MinimumMinutes && _minutes <= MaximumMinutes;
+    private bool IsChanged => _storage != null && SelectedLength != _storage.PracticeBufferLength;
+    private bool CanSave => !_saving && IsValid && IsChanged;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (_storage != null)
+        {
+            _minutes = (int)Math.Round(_storage.PracticeBufferLength.TotalMinutes);
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _storage = await RssiQueryHandler.GetRssiStorage();
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't load the RSSI storage settings: {ex.Message}";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        try
+        {
+            await RssiCommandHandler.SetRssiPracticeBufferLength(SelectedLength);
+            _error = null;
+            Snackbar.Add($"Open practice RSSI is now kept for {FormatDuration(SelectedLength)}", Severity.Success);
+            await LoadAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't save the RSSI storage settings: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private long EstimateBytes(int timers, TimeSpan length)
+        => (long)(timers * Math.Clamp(_lanes, 1, 8) * ReadingsPerSecondPerLane * length.TotalSeconds * BytesPerLaneReading);
+
+    private static string FormatBytes(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double value = bytes;
+        int unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return unit == 0 ? $"{bytes} B" : $"{value:0.#} {units[unit]}";
+    }
+
+    private static string FormatDuration(TimeSpan length)
+    {
+        int hours = (int)length.TotalHours;
+        int minutes = length.Minutes;
+        string Plural(int count, string name) => $"{count} {name}{(count == 1 ? "" : "s")}";
+        return (hours, minutes) switch
+        {
+            (0, _) => Plural(minutes, "minute"),
+            (_, 0) => Plural(hours, "hour"),
+            _ => $"{Plural(hours, "hour")} {Plural(minutes, "minute")}",
+        };
+    }
+}

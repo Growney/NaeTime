@@ -45,8 +45,30 @@ public class NaeTimeNodeProjection : INaeTimeNodeProjection
         new(null, null, false),
         new(null, null, false),
         new(null, null, false),
+        new(null, null, false),
         new(null, null, false)
     );
+
+    private static NaeTimeNodeDetectionSettings ToQuery(NaeTimeNodeLaneDetectionSettings s)
+        => new(s.IsAutomatic, s.EntryPercent, s.ExitPercent, s.AcceptPercent, s.TimingPercent, s.MinimumPeakHeight, s.PoweredMargin, s.FlyingMovement, s.MergeMilliseconds);
+
+    private void When(NaeTimeNodeLaneDetectionRequested e)
+    {
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
+        node.Lanes[e.Lane] = lane with { Detection = lane.Detection with { Requested = ToQuery(e.Settings), ConfirmedMismatch = false } };
+    }
+
+    private void When(NaeTimeNodeLaneDetectionConfigured e)
+    {
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
+        node.Lanes[e.Lane] = lane with { Detection = lane.Detection with { Confirmed = ToQuery(e.Settings) } };
+    }
+
+    private void When(NaeTimeNodeLaneDetectionMismatch e)
+    {
+        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
+        node.Lanes[e.Lane] = lane with { Detection = lane.Detection with { ConfirmedMismatch = true } };
+    }
 
     private static NaeTimeNodeLane[] NewLanes(byte count)
     {

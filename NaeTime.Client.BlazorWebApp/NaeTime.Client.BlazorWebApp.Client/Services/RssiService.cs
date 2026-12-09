@@ -6,6 +6,10 @@ namespace NaeTime.Client.BlazorWebApp.Client.Services;
 public class RssiService : IAsyncDisposable
 {
     public event Action<RssiValue>? OnRssiReceived;
+    /// <summary>What a timer's pass detection sees on a lane, about 10 times a second (NaeTime nodes only).</summary>
+    public event Action<LaneDetectionStatus>? OnLaneDetectionReceived;
+    /// <summary>A peak a timer found on a lane, counted as a pass or rejected (NaeTime nodes only).</summary>
+    public event Action<LanePeakDetected>? OnLanePeakReceived;
 
     public HubConnection Connection { get; }
     public RssiService(string baseAddress)
@@ -20,6 +24,8 @@ public class RssiService : IAsyncDisposable
         {
             OnRssiReceived?.Invoke(rssiValue);
         });
+        Connection.On<LaneDetectionStatus>("ReceiveLaneDetection", status => OnLaneDetectionReceived?.Invoke(status));
+        Connection.On<LanePeakDetected>("ReceiveLanePeak", peak => OnLanePeakReceived?.Invoke(peak));
     }
 
     private Task? _startTask;

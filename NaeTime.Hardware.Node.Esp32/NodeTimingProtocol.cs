@@ -14,6 +14,8 @@ public class NodeTimingProtocol(INodeCommunication communication, IReferenceCloc
 {
     private readonly AwaitableQueue<ReceivedSignalStrengthIndicator?> _receivedSignalStrengthIndicators = new(5000);
     private readonly AwaitableQueue<Pass> _passQueue = new(5000);
+    private readonly AwaitableQueue<NodePeak> _peakQueue = new(1000);
+    private readonly AwaitableQueue<NodeLaneDetectionStatus> _detectionStatusQueue = new(5000);
     private readonly ConcurrentDictionary<uint, TaskCompletionSource<TimeSyncResponse>> _timeSyncWaiting = new();
     private int _timeSyncSequence;
 
@@ -23,6 +25,8 @@ public class NodeTimingProtocol(INodeCommunication communication, IReferenceCloc
 
     public Task<ReceivedSignalStrengthIndicator?> WaitForNextReceivedSignalStrengthIndicatorAsync(CancellationToken cancellationToken) => _receivedSignalStrengthIndicators.WaitForDequeueAsync(cancellationToken);
     public Task<Pass> WaitForNextPassAsync(CancellationToken cancellationToken) => _passQueue.WaitForDequeueAsync(cancellationToken);
+    public Task<NodePeak?> WaitForNextPeakAsync(CancellationToken cancellationToken) => _peakQueue.WaitForDequeueAsync(cancellationToken);
+    public Task<NodeLaneDetectionStatus> WaitForNextDetectionStatusAsync(CancellationToken cancellationToken) => _detectionStatusQueue.WaitForDequeueAsync(cancellationToken);
 
     public async Task<bool> SynchroniseClockAsync(TimeSpan timeout, CancellationToken token)
     {
@@ -69,6 +73,12 @@ public class NodeTimingProtocol(INodeCommunication communication, IReferenceCloc
             case RecordType.NODE_STATUS:
                 HandleStatus(recordReader, receivedUtcTime);
                 break;
+            case RecordType.LANE_DETECTION_STATUS:
+                HandleDetectionStatus(recordReader, receivedUtcTime);
+                break;
+            case RecordType.LANE_PEAK_REJECTED:
+                HandlePeakRejected(recordReader, receivedUtcTime);
+                break;
         }
     }
 
@@ -91,7 +101,7 @@ public class NodeTimingProtocol(INodeCommunication communication, IReferenceCloc
         }
     }
 
-    // lane(1) pass_count(2) start_us(8) end_us(8) boot_id(4)
+    // lane(1) pass_count(2) start_us(8) end_us(8) boot_id(4) [pass_us(8) peak_us(8) peak(2) floor(2) typical(2)]
     private void HandlePassEvent(ReadOnlySpanReader<byte> recordReader, DateTime receivedUtcTime)
     {
         byte lane = recordReader.ReadByte();
@@ -100,9 +110,62 @@ public class NodeTimingProtocol(INodeCommunication communication, IReferenceCloc
         ulong passEnd = recordReader.ReadUInt64();
         uint bootId = recordReader.ReadUInt32();
 
-        ulong passMiddle = passStart + ((passEnd - passStart) / 2);
+        if (!recordReader.HasData())
+        {
+            // Firmware that predates automatic detection: the middle of the time above the thresholds
+            ulong passMiddle = passStart + ((passEnd - passStart) / 2);
+            _passQueue.Enqueue(new Pass(lane, passMiddle, bootId, receivedUtcTime));
+            return;
+        }
 
-        _passQueue.Enqueue(new Pass(lane, passMiddle, bootId, receivedUtcTime));
+        NodePeak peak = ReadPeakDetails(ref recordReader, lane, NodePeakVerdict.Accepted, passStart, passEnd, bootId, receivedUtcTime);
+        _passQueue.Enqueue(new Pass(lane, peak.PassTime, bootId, receivedUtcTime));
+        _peakQueue.Enqueue(peak);
+    }
+
+    // lane(1) verdict(1) start_us(8) end_us(8) boot_id(4) pass_us(8) peak_us(8) peak(2) floor(2) typical(2)
+    private void HandlePeakRejected(ReadOnlySpanReader<byte> recordReader, DateTime receivedUtcTime)
+    {
+        byte lane = recordReader.ReadByte();
+        NodePeakVerdict verdict = (NodePeakVerdict)recordReader.ReadByte();
+        ulong start = recordReader.ReadUInt64();
+        ulong end = recordReader.ReadUInt64();
+        uint bootId = recordReader.ReadUInt32();
+        _peakQueue.Enqueue(ReadPeakDetails(ref recordReader, lane, verdict, start, end, bootId, receivedUtcTime));
+    }
+
+    private static NodePeak ReadPeakDetails(ref ReadOnlySpanReader<byte> recordReader, byte lane, NodePeakVerdict verdict, ulong start, ulong end, uint bootId, DateTime receivedUtcTime)
+    {
+        ulong passTime = recordReader.ReadUInt64();
+        ulong peakTime = recordReader.ReadUInt64();
+        ushort peak = recordReader.ReadUInt16();
+        ushort floor = recordReader.ReadUInt16();
+        ushort typical = recordReader.ReadUInt16();
+        return new NodePeak(lane, verdict, start, end, passTime, peakTime, peak, floor, typical, bootId, receivedUtcTime);
+    }
+
+    // current_us(8) boot_id(4) lane_count(1) then for each enabled lane:
+    // lane(1) activity(1) flags(1) empty(2) floor(2) noise(2) movement(2) typical(2) entry(2) exit(2) peak(2)
+    private void HandleDetectionStatus(ReadOnlySpanReader<byte> recordReader, DateTime receivedUtcTime)
+    {
+        ulong time = recordReader.ReadUInt64();
+        uint bootId = recordReader.ReadUInt32();
+        _ = recordReader.ReadByte();
+        while (recordReader.HasData())
+        {
+            byte lane = recordReader.ReadByte();
+            byte activity = recordReader.ReadByte();
+            byte flags = recordReader.ReadByte();
+            ushort empty = recordReader.ReadUInt16();
+            ushort floor = recordReader.ReadUInt16();
+            ushort noise = recordReader.ReadUInt16();
+            ushort movement = recordReader.ReadUInt16();
+            ushort typical = recordReader.ReadUInt16();
+            ushort entry = recordReader.ReadUInt16();
+            ushort exit = recordReader.ReadUInt16();
+            ushort peak = recordReader.ReadUInt16();
+            _detectionStatusQueue.Enqueue(new NodeLaneDetectionStatus(lane, activity, flags, empty, floor, noise, movement, typical, entry, exit, peak, time, bootId, receivedUtcTime));
+        }
     }
 
     // current_us(8) boot_id(4) lane_count(1) enabled_lanes(1) then for each enabled lane: lane(1) read_us(8) rssi(2)

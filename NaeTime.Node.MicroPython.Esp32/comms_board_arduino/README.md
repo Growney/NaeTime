@@ -41,7 +41,10 @@ clock.
 - `NODE_STATUS`: `current_us(8) boot_id(4) lane_count(1) enabled_mask(1)`, then
   for each enabled lane `lane(1) read_us(8) rssi(2)`. `current_us` is taken as
   the status is sent, so it's also used as a one way sample.
-- `LANE_PASS_EVENT`: `lane(1) pass_count(2) start_us(8) end_us(8) boot_id(4)`.
+- `LANE_PASS_EVENT`: `lane(1) pass_count(2) start_us(8) end_us(8) boot_id(4)
+  pass_us(8) peak_us(8) peak(2) floor(2) typical(2)`. `pass_us` is the pass time
+  (see Pass detection); servers that predate it read up to `boot_id` and use the
+  middle of `start_us` and `end_us`.
 
 The server's Hardware page shows each timer's synchronisation and recent passes.
 To check two nodes agree, tune a lane on each to the same frequency and fly
@@ -70,6 +73,58 @@ slightly differently from one-shot reads, so check them on the first run.
 Every 5 seconds the serial monitor prints the sampler stats: per-lane sample rate,
 DMA frames processed, CPU busy %, the longest frame time and any dropped data
 (`overflows`).
+
+## Pass detection
+
+Each lane runs a `PeakDetector` (`src/PeakDetector.*`) on its filtered RSSI. It
+learns, per lane:
+
+- **empty**: RSSI with nothing on the frequency (the lowest the floor has been)
+- **floor**: the background level, which drops quickly and rises slowly, so a pass barely moves it
+- **noise** and **movement**: how much RSSI jitters while steady, and over the last second
+- **typical**: the median height above the floor of the last 5 passes ("learning" until there is one)
+
+and from those what is on the lane: **empty**, **drone powered** (floor more than
+the powered margin above empty), **flying** (a best guess: movement above the
+flying level, or a pass in the last few seconds) or **passing**.
+
+In **automatic** mode (the default) a pass starts when RSSI rises `entry %` of a
+typical pass (or the minimum peak height, while learning) above the floor, and
+ends when it falls `exit %` of the way back from its peak. In both modes a pass
+only ends once RSSI is also below the level it started at: until then the drone
+hasn't left the gate, so a fade while it's still over the gate can't end the pass
+and start another (two detections for one pass). A dip shorter than the merge
+time doesn't end it either, so two peaks either side of the antenna's null over
+the gate are one pass. A finished peak counts only if it is at least the minimum
+peak height and `accept %` of typical; otherwise it is sent as
+`LANE_PEAK_REJECTED` with the reason. Three big-enough peaks in a row below
+`accept %` (the pilot turned their VTX down, say) and the lane starts learning
+again. **Manual** mode uses the entry and exit thresholds as set and counts every
+peak.
+
+The pass time (both modes) is the middle of the time RSSI was within `timing %`
+of the pass height below its peak: both sides are measured at the same level, so
+it doesn't drift after the gate when the entry and exit levels differ.
+
+Anything above the entry level for 4 s is dropped as `too long` (a drone parked
+by the gate) and becomes the new floor. A lane forgets what it learned when it is
+retuned, the module layout or ADC attenuation changes, or the server sends
+`RESET_LANE_DETECTION`.
+
+The settings are per lane, set by the server and saved in NVS:
+
+- `CONFIGURE_LANE_DETECTION` / `REQUEST_LANE_DETECTION`: `lane(1) automatic(1) entry_percent(1) exit_percent(1)
+  accept_percent(1) timing_percent(1) min_peak_height(2) powered_margin(2) flying_movement(2) merge_ms(2)`
+- `LANE_DETECTION_STATUS`, sent with every `NODE_STATUS`: `current_us(8) boot_id(4) lane_count(1)`, then for each enabled lane
+  `lane(1) activity(1) flags(1) empty(2) floor(2) noise(2) movement(2) typical(2) entry(2) exit(2) peak(2)`
+
+The defaults and time constants are in `src/NodeConfig.h`: entry 65%, exit 40%,
+accept 50%, timing 10%, minimum peak height 5000, powered margin 1000, flying
+movement 400, merge 250 ms. They were tuned on one bench recording (a drone
+powered next to the timer, then moved over it five times) replayed through a
+copy of the detector, so check them against the numbers the track tuner shows on
+a real track. Settings already saved on a node are kept: use Defaults then Apply
+in the tuner to move a lane to them.
 
 ## Modules and lanes
 
@@ -160,6 +215,7 @@ instruction` right after `entry 0x...`.
 |---|---|
 | `src/main.cpp` | `main.py`: setup, command handling, NodeStatus/pass sending, UI LEDs |
 | `src/RssiSampler.*`, `src/MedianFilter.h` | `devices/rssi.py`, `devices/filters.py`, the RSSI loop |
+| `src/PeakDetector.*` | `PeakDetector` in `devices/rssi.py`, rewritten (see Pass detection) |
 | `src/Rx5808.*` | `devices/rx5808.py` |
 | `src/Protocol.*` | framing, escaping and CRC from `comms.py` |
 | `src/Transport.*` | `TCPServerSocketRadio` and `UARTRadio` from `comms.py` |

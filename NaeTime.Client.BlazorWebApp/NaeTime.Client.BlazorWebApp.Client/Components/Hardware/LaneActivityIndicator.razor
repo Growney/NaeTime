@@ -1,0 +1,68 @@
+@using NaeTime.Client.BlazorWebApp.Client.Services
+@using NaeTime.Query.Abstractions.Models
+@implements IDisposable
+
+@* What the timer thinks is on the lane. Shows nothing for timers that don't report it. *@
+@if (_status != null)
+{
+    <MudTooltip Text="@Tooltip()">
+        <MudIcon Icon="@LaneDetectionDisplay.Icon(_status.Activity)" Color="@LaneDetectionDisplay.Colour(_status.Activity)" Size="Size.Small" />
+    </MudTooltip>
+}
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public Guid TimerId { get; set; }
+    [Parameter]
+    [EditorRequired]
+    public byte LaneId { get; set; }
+
+    [Inject]
+    private RssiService RssiService { get; set; } = null!;
+
+    private LaneDetectionStatus? _status;
+
+    private string Tooltip()
+    {
+        if (_status == null)
+        {
+            return "";
+        }
+        string text = $"{LaneDetectionDisplay.Name(_status.Activity)}: {LaneDetectionDisplay.Description(_status.Activity)}";
+        return _status.IsLearning ? text + ". Still learning: no passes seen yet" : text;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        RssiService.OnLaneDetectionReceived += OnLaneDetectionReceived;
+        try
+        {
+            await RssiService.StartAsync();
+        }
+        catch
+        {
+            // The connection retries by itself
+        }
+    }
+
+    private void OnLaneDetectionReceived(LaneDetectionStatus status)
+    {
+        if (status.TimerId != TimerId || status.Lane != LaneId)
+        {
+            return;
+        }
+        // Only re-render when what is shown changes
+        bool changed = _status == null || _status.Activity != status.Activity || _status.IsLearning != status.IsLearning;
+        _status = status;
+        if (changed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        RssiService.OnLaneDetectionReceived -= OnLaneDetectionReceived;
+    }
+}

@@ -1,13 +1,138 @@
 ﻿@using NaeTime.Client.BlazorWebApp.Client.Services
+@using NaeTime.Command.Abstractions
 @using NaeTime.Query.Abstractions.Models
 @implements IDisposable
 
-<NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="node-rssi" ChartSeries=_chartSeries HorizontalLines=_horizontalLines MaxValue=ushort.MaxValue></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
+@if (!Embedded)
+{
+    <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="node-rssi" ChartSeries=_chartSeries HorizontalLines=_horizontalLines MaxValue=ushort.MaxValue></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
+}
+
+@if (_status != null)
+{
+    <div class="d-flex flex-wrap align-center gap-2 mt-1">
+        <MudTooltip Text="@LaneDetectionDisplay.Description(_status.Activity)">
+            <MudChip T="string" Icon="@LaneDetectionDisplay.Icon(_status.Activity)" Color="@LaneDetectionDisplay.Colour(_status.Activity)" Size="Size.Small">@LaneDetectionDisplay.Name(_status.Activity)</MudChip>
+        </MudTooltip>
+        @if (_status.IsLearning)
+        {
+            <MudTooltip Text="No passes seen since the lane was tuned or reset, so the minimum peak height stands in for a typical pass">
+                <MudChip T="string" Color="Color.Secondary" Size="Size.Small" Variant="Variant.Outlined">Learning</MudChip>
+            </MudTooltip>
+        }
+        @if (_status.IsManual)
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Manual thresholds</MudChip>
+        }
+        @if (_status.IsTesting)
+        {
+            <MudChip T="string" Color="Color.Tertiary" Size="Size.Small" Variant="Variant.Outlined">Test detection</MudChip>
+        }
+    </div>
+    <MudSimpleTable Dense="true" Elevation="0" Class="mt-1">
+        <tbody>
+            <tr>
+                <td><MudTooltip Text="RSSI with nothing on the frequency: the lowest the floor has been since the lane was tuned or reset"><span style="color:#9e9e9e">■</span> Empty</MudTooltip></td>
+                <td>@_status.Empty</td>
+                <td><MudTooltip Text="The background RSSI, without passes. More than the powered margin above empty means a drone is on"><span style="color:#1e88e5">■</span> Floor</MudTooltip></td>
+                <td>@_status.Floor <span class="mud-text-secondary">(+@(Math.Max(0, _status.Floor - _status.Empty)))</span></td>
+            </tr>
+            <tr>
+                <td><MudTooltip Text="How much RSSI jitters while steady"><span>Noise</span></MudTooltip></td>
+                <td>@_status.Noise</td>
+                <td><MudTooltip Text="How much RSSI has moved around over the last second. Above the flying level the drone is guessed to be flying"><span>Movement</span></MudTooltip></td>
+                <td>@_status.Movement <span class="mud-text-secondary">(flying above @FlyingLevel())</span></td>
+            </tr>
+            <tr>
+                <td><MudTooltip Text="Typical pass height above the floor: the median of recent passes"><span>Typical pass</span></MudTooltip></td>
+                <td>@(_status.IsLearning ? "learning" : _status.Typical.ToString())</td>
+                <td><MudTooltip Text="Highest RSSI of the pass in progress"><span>Peak</span></MudTooltip></td>
+                <td>@(_status.Peak == 0 ? "-" : _status.Peak.ToString())</td>
+            </tr>
+            <tr>
+                <td><MudTooltip Text="A pass starts when RSSI rises above this"><span style="color:#198754">■</span> Entry</MudTooltip></td>
+                <td>@_status.Entry</td>
+                <td><MudTooltip Text="A pass ends when RSSI falls below this. Automatic: set from each pass's peak, so only shown during a pass"><span style="color:#dc3545">■</span> Exit</MudTooltip></td>
+                <td>@(_status.Exit == 0 ? "-" : _status.Exit.ToString())</td>
+            </tr>
+        </tbody>
+    </MudSimpleTable>
+}
+else
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary">No detection status from the node yet (firmware before automatic detection doesn't send it).</MudText>
+}
+
+@if (!Embedded && _peaks.Count > 0)
+{
+    <MudText Typo="Typo.subtitle2" Class="mt-2">Recent peaks</MudText>
+    <MudSimpleTable Dense="true" Elevation="0">
+        <thead>
+            <tr><th>Time</th><th></th><th>Height</th><th>Of typical</th><th>Above entry</th></tr>
+        </thead>
+        <tbody>
+            @foreach (LanePeakDetected peak in _peaks)
+            {
+                int height = Math.Max(0, peak.Peak - peak.Floor);
+                <tr>
+                    <td>@peak.PassUtcTime.ToLocalTime().ToString("HH:mm:ss.fff")</td>
+                    <td>
+                        <MudTooltip Text="@LaneDetectionDisplay.Description(peak.Verdict)">
+                            <MudChip T="string" Size="Size.Small" Color="@(peak.Verdict == LanePeakVerdict.Accepted ? Color.Success : Color.Error)" Variant="Variant.Outlined">@LaneDetectionDisplay.Name(peak.Verdict)</MudChip>
+                        </MudTooltip>
+                    </td>
+                    <td>@height</td>
+                    <td>@(peak.Typical > 0 ? $"{height * 100 / peak.Typical}%" : "-")</td>
+                    <td>@peak.Duration.TotalMilliseconds.ToString("0") ms</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+}
 
 @if (_lane != null)
 {
-    <MudNumericField Label="Entry Threshold" T="ushort" Value="_lane.EntryThreshold.Requested ?? _lane.EntryThreshold.Confirmed ?? 800" ValueChanged="EntryThresholdChanged"></MudNumericField>
-    <MudNumericField Label="Exit Threshold" T="ushort" Value="_lane.ExitThreshold.Requested ?? _lane.ExitThreshold.Confirmed ?? 59" ValueChanged="ExitThresholdChanged"></MudNumericField>
+    <MudExpansionPanels Class="mt-2" Elevation="0" Outlined="true">
+        <MudExpansionPanel Text="@($"Detection settings{SettingsState()}")">
+            <MudSwitch T="bool" @bind-Value="_edit.IsAutomatic" Color="Color.Primary" Label="@(_edit.IsAutomatic ? "Automatic: levels follow the floor and recent passes" : "Manual: fixed entry and exit thresholds")" />
+
+            @if (_edit.IsAutomatic)
+            {
+                <MudGrid Spacing="1">
+                    <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.EntryPercent" Label="Entry %" Min="1" Max="99" HelperText="Pass starts this far from the floor towards a typical peak" /></MudItem>
+                    <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.ExitPercent" Label="Exit %" Min="1" Max="99" HelperText="Pass ends this far back down from its peak, and once below entry" /></MudItem>
+                    <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.AcceptPercent" Label="Accept %" Min="0" Max="100" HelperText="Peaks lower than this much of a typical pass are rejected" /></MudItem>
+                    <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.MinimumPeakHeight" Label="Minimum peak height" Min="1" HelperText="Smallest rise above the floor that counts; used until passes are seen" /></MudItem>
+                </MudGrid>
+            }
+            else
+            {
+                <MudGrid Spacing="1">
+                    <MudItem xs="6"><MudNumericField Label="Entry Threshold" T="ushort" Value="_lane.EntryThreshold.Requested ?? _lane.EntryThreshold.Confirmed ?? 800" ValueChanged="EntryThresholdChanged" HelperText="Applied straight away" /></MudItem>
+                    <MudItem xs="6"><MudNumericField Label="Exit Threshold" T="ushort" Value="_lane.ExitThreshold.Requested ?? _lane.ExitThreshold.Confirmed ?? 59" ValueChanged="ExitThresholdChanged" HelperText="Applied straight away" /></MudItem>
+                </MudGrid>
+            }
+
+            <MudGrid Spacing="1" Class="mt-1">
+                <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.TimingPercent" Label="Timing %" Min="0" Max="99" HelperText="Pass time = middle of the time within this much of the peak; 0 = the peak" /></MudItem>
+                <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.MergeMilliseconds" Label="Merge (ms)" Min="0" Max="2000" HelperText="Dips shorter than this don't end a pass" /></MudItem>
+                <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.PoweredMargin" Label="Powered margin" Min="0" HelperText="Floor this far above empty = drone on" /></MudItem>
+                <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.FlyingMovement" Label="Flying movement" Min="0" HelperText="Movement above this = drone flying" /></MudItem>
+            </MudGrid>
+
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-1">@_error</MudAlert>
+            }
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="ApplySettings">Apply</MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="ResetToDefaults">Defaults</MudButton>
+                <MudTooltip Text="Forget the empty channel level, floor and typical pass height and learn them again. Best done with the lane's drone off">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" OnClick="Relearn">Re-learn</MudButton>
+                </MudTooltip>
+            </div>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
 }
 
 @code {
@@ -15,16 +140,29 @@
     public Guid TimerId { get; set; }
     [Parameter]
     public byte LaneId { get; set; }
+    /// <summary>
+    /// Shown on a page that charts the lane itself (the track tuner): no chart or recent peaks of its own, just the timer's state,
+    /// levels and settings.
+    /// </summary>
+    [Parameter]
+    public bool Embedded { get; set; }
 
     [Inject]
-    private NaeTime.Command.Abstractions.INaeTimeNodeCommandHandler NaeTimeNodeCommandHandler { get; set; } = null!;
+    private INaeTimeNodeCommandHandler NaeTimeNodeCommandHandler { get; set; } = null!;
     [Inject]
     private NaeTime.Query.Abstractions.IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
     [Inject]
     private RssiService RssiService { get; set; } = null!;
 
-    private NaeTime.Query.Abstractions.Models.NaeTimeNodeLane? _lane;
+    private const int _maxPeaks = 10;
+
+    private NaeTimeNodeLane? _lane;
     private RssiChart? _rssiChart;
+    private LaneDetectionStatus? _status;
+    private readonly List<LanePeakDetected> _peaks = new();
+    private EditableSettings _edit = EditableSettings.From(NodeDetectionSettings.Default);
+    private string? _error;
+    private string? _sentState;
 
     private readonly List<RssiChart.HorizontalLine> _horizontalLines = new();
 
@@ -33,19 +171,53 @@
         new RssiChart.Series("rssi"),
     };
 
+    /// <summary>Settings being edited; sent to the node on Apply.</summary>
+    private sealed class EditableSettings
+    {
+        public bool IsAutomatic { get; set; }
+        public byte EntryPercent { get; set; }
+        public byte ExitPercent { get; set; }
+        public byte AcceptPercent { get; set; }
+        public byte TimingPercent { get; set; }
+        public ushort MinimumPeakHeight { get; set; }
+        public ushort PoweredMargin { get; set; }
+        public ushort FlyingMovement { get; set; }
+        public ushort MergeMilliseconds { get; set; }
+
+        public static EditableSettings From(NodeDetectionSettings s) => new()
+        {
+            IsAutomatic = s.IsAutomatic, EntryPercent = s.EntryPercent, ExitPercent = s.ExitPercent, AcceptPercent = s.AcceptPercent, TimingPercent = s.TimingPercent,
+            MinimumPeakHeight = s.MinimumPeakHeight, PoweredMargin = s.PoweredMargin, FlyingMovement = s.FlyingMovement, MergeMilliseconds = s.MergeMilliseconds,
+        };
+
+        public static EditableSettings From(NaeTimeNodeDetectionSettings s) => new()
+        {
+            IsAutomatic = s.IsAutomatic, EntryPercent = s.EntryPercent, ExitPercent = s.ExitPercent, AcceptPercent = s.AcceptPercent, TimingPercent = s.TimingPercent,
+            MinimumPeakHeight = s.MinimumPeakHeight, PoweredMargin = s.PoweredMargin, FlyingMovement = s.FlyingMovement, MergeMilliseconds = s.MergeMilliseconds,
+        };
+
+        public NodeDetectionSettings ToSettings() => new(IsAutomatic, EntryPercent, ExitPercent, AcceptPercent, TimingPercent, MinimumPeakHeight, PoweredMargin, FlyingMovement, MergeMilliseconds);
+    }
+
     protected override async Task OnInitializedAsync()
     {
-        NaeTime.Query.Abstractions.Models.NaeTimeNodeLane? laneConfiguration = await HardwareQueryHandler.GetNaeTimeNodeLane(TimerId, LaneId);
+        NaeTimeNodeLane? laneConfiguration = await HardwareQueryHandler.GetNaeTimeNodeLane(TimerId, LaneId);
 
+        // Until the node sends its detection status, show the configured thresholds as before
+        _horizontalLines.Add(new RssiChart.HorizontalLine("empty", 0, 1f, "#9e9e9e"));
+        _horizontalLines.Add(new RssiChart.HorizontalLine("floor", 0, 1f, "#1e88e5"));
         _horizontalLines.Add(new RssiChart.HorizontalLine("entry-threshold", laneConfiguration?.EntryThreshold.Confirmed ?? laneConfiguration?.EntryThreshold.Requested ?? 18000, 2f, "#198754"));
         _horizontalLines.Add(new RssiChart.HorizontalLine("exit-threshold", laneConfiguration?.ExitThreshold.Confirmed ?? laneConfiguration?.ExitThreshold.Requested ?? 18000, 2f, "#dc3545"));
 
-        foreach(var line in _horizontalLines)
+        NaeTimeNodeDetectionSettings? detection = laneConfiguration?.Detection.Requested ?? laneConfiguration?.Detection.Confirmed;
+        if (detection != null)
         {
-            Console.WriteLine($"Added horizontal line: {line.Key} at {line.InitialValue}");
+            _edit = EditableSettings.From(detection);
         }
 
         RssiService.OnRssiReceived += OnRssiReceived;
+        RssiService.OnLaneDetectionReceived += OnLaneDetectionReceived;
+        RssiService.OnLanePeakReceived += OnLanePeakReceived;
 
         _lane = laneConfiguration;
 
@@ -57,17 +229,35 @@
     public void Dispose()
     {
         RssiService.OnRssiReceived -= OnRssiReceived;
+        RssiService.OnLaneDetectionReceived -= OnLaneDetectionReceived;
+        RssiService.OnLanePeakReceived -= OnLanePeakReceived;
     }
+
+    private string SettingsState()
+    {
+        if (_sentState != null)
+        {
+            return $" ({_sentState})";
+        }
+        if (_lane == null || _lane.Detection.Confirmed == null)
+        {
+            return "";
+        }
+        return _lane.Detection.Requested == null || _lane.Detection.Requested == _lane.Detection.Confirmed ? " (on node)" : " (not yet on node)";
+    }
+
+    private int FlyingLevel()
+    {
+        // As the node works it out: the flying movement setting, or 3 x noise if that is higher
+        ushort setting = _lane?.Detection.Confirmed?.FlyingMovement ?? _edit.FlyingMovement;
+        return Math.Max(setting, (_status?.Noise ?? 0) * 3);
+    }
+
     private async void OnRssiReceived(RssiValue rssi)
     {
         try
         {
-
-            if (_rssiChart is null)
-            {
-                return;
-            }
-            if (rssi.TimerId != TimerId || rssi.Lane != LaneId)
+            if (_rssiChart is null || rssi.TimerId != TimerId || rssi.Lane != LaneId)
             {
                 return;
             }
@@ -79,6 +269,94 @@
             // Ignore JS errors
         }
     }
+
+    private async void OnLaneDetectionReceived(LaneDetectionStatus status)
+    {
+        try
+        {
+            if (status.TimerId != TimerId || status.Lane != LaneId)
+            {
+                return;
+            }
+            _status = status;
+
+            if (_rssiChart != null)
+            {
+                await _rssiChart.UpdateHorizontalLineValue("empty", status.Empty);
+                await _rssiChart.UpdateHorizontalLineValue("floor", status.Floor);
+                await _rssiChart.UpdateHorizontalLineValue("entry-threshold", status.Entry);
+                // Automatic exit levels only exist during a pass
+                await _rssiChart.ShowHorizontalLine("exit-threshold", status.Exit != 0);
+                if (status.Exit != 0)
+                {
+                    await _rssiChart.UpdateHorizontalLineValue("exit-threshold", status.Exit);
+                }
+            }
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            // Ignore JS errors
+        }
+    }
+
+    private void OnLanePeakReceived(LanePeakDetected peak)
+    {
+        if (peak.TimerId != TimerId || peak.Lane != LaneId)
+        {
+            return;
+        }
+        _peaks.Insert(0, peak);
+        if (_peaks.Count > _maxPeaks)
+        {
+            _peaks.RemoveAt(_peaks.Count - 1);
+        }
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ApplySettings()
+    {
+        NodeDetectionSettings settings = _edit.ToSettings();
+        _error = settings.GetValidationError();
+        if (_error != null)
+        {
+            return;
+        }
+        try
+        {
+            await NaeTimeNodeCommandHandler.RequestLaneDetection(TimerId, LaneId, settings);
+            _sentState = "sent";
+            if (_lane != null)
+            {
+                _lane = _lane with { Detection = _lane.Detection with { Requested = new NaeTimeNodeDetectionSettings(settings.IsAutomatic, settings.EntryPercent, settings.ExitPercent, settings.AcceptPercent, settings.TimingPercent, settings.MinimumPeakHeight, settings.PoweredMargin, settings.FlyingMovement, settings.MergeMilliseconds) } };
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't send the settings: {ex.Message}";
+        }
+    }
+
+    private void ResetToDefaults()
+    {
+        _edit = EditableSettings.From(NodeDetectionSettings.Default);
+        _error = null;
+    }
+
+    private async Task Relearn()
+    {
+        try
+        {
+            await NaeTimeNodeCommandHandler.RequestLaneDetectionReset(TimerId, LaneId);
+            _peaks.Clear();
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't ask the node to re-learn: {ex.Message}";
+        }
+    }
+
     private async Task EntryThresholdChanged(ushort newThreshold)
     {
         if (_lane is null)

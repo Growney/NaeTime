@@ -25,6 +25,8 @@ constexpr uint8_t CONFIGURE_LANE_EXIT_THRESHOLD = 0x05;
 constexpr uint8_t CONFIGURE_LANE_ENABLED = 0x06;
 constexpr uint8_t REQUEST_LANE_CONFIGURATIONS = 0x07;
 // Payload: lane(1) pass_count(2) start_us(8) end_us(8) boot_id(4)
+//          pass_us(8) peak_us(8) peak(2) floor(2) typical(2)
+// The fields after boot_id were added with automatic detection; pass_us is the pass time.
 constexpr uint8_t LANE_PASS_EVENT = 0x08;
 constexpr uint8_t CONFIGURE_LANE_PASS_COLOUR = 0x09;
 constexpr uint8_t CONFIGURE_ADC_ATTENUATION = 0x0A;
@@ -38,6 +40,23 @@ constexpr uint8_t CONFIGURE_MODULE_LANES = 0x0D;
 // where received_us is esp_timer when the request was handled and sent_us just before the response was sent,
 // so the server can take the time spent answering out of the round trip.
 constexpr uint8_t TIME_SYNC = 0x0E;
+// Pass detection settings for one lane (see DetectionSettings in PeakDetector.h). ACK/ERROR echo it.
+// Payload: lane(1) automatic(1) entry_percent(1) exit_percent(1) accept_percent(1) timing_percent(1)
+//          min_peak_height(2) powered_margin(2) flying_movement(2) merge_ms(2)
+constexpr uint8_t CONFIGURE_LANE_DETECTION = 0x0F;
+// Payload: lane_mask(1). RESPONSE: REQUEST_LANE_DETECTION(1) then for each existing lane in the mask:
+//   lane(1) followed by the 13 setting bytes of CONFIGURE_LANE_DETECTION
+constexpr uint8_t REQUEST_LANE_DETECTION = 0x10;
+// Sent with every NODE_STATUS. Payload: current_us(8) boot_id(4) lane_count(1) then for each enabled lane:
+//   lane(1) activity(1) flags(1) empty(2) floor(2) noise(2) movement(2) typical(2) entry(2) exit(2) peak(2)
+// activity: 0 empty, 1 drone powered, 2 flying, 3 passing. flags: bit 0 learning (no typical pass height yet),
+// bit 1 manual thresholds, bit 2 test detection running
+constexpr uint8_t LANE_DETECTION_STATUS = 0x11;
+// A peak that wasn't counted as a pass. Payload: lane(1) verdict(1) start_us(8) end_us(8) boot_id(4)
+//   pass_us(8) peak_us(8) peak(2) floor(2) typical(2). verdict: see PeakVerdict.
+constexpr uint8_t LANE_PEAK_REJECTED = 0x12;
+// Payload: lane(1). Forgets what the lane's detector has learned. ACK/ERROR echo it.
+constexpr uint8_t RESET_LANE_DETECTION = 0x13;
 
 constexpr uint8_t RESPONSE = 0xFC;
 constexpr uint8_t STATUS = 0xFD;
@@ -57,7 +76,7 @@ constexpr uint8_t ESCAPE_BYTE = 0x5C;
 constexpr uint8_t ESCAPE_ADDER = 0x40;
 
 constexpr size_t HEADER_SIZE = 5;          // id(1) crc(2) length(2)
-constexpr size_t MAX_PAYLOAD_SIZE = 256;   // largest is NodeStatus: 14 + 8 * 11 = 102
+constexpr size_t MAX_PAYLOAD_SIZE = 256;   // largest is LaneDetectionStatus: 13 + 8 * 19 = 165
 constexpr size_t MAX_PACKET_SIZE = HEADER_SIZE + MAX_PAYLOAD_SIZE;
 constexpr size_t MAX_ESCAPED_SIZE = 2 + MAX_PACKET_SIZE * 2;
 

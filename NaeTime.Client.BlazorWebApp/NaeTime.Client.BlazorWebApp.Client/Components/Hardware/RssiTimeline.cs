@@ -42,16 +42,19 @@ public sealed class RssiTimeline
 
     public RssiClock Clock { get; }
 
-    /// <summary>The readings, in the order given (time order).</summary>
-    public IReadOnlyList<RssiValue> Readings { get; }
+    private readonly List<RssiValue> _readings;
+    private readonly List<double> _readingTimes;
+
+    /// <summary>The readings, in time order (as given, then as appended).</summary>
+    public IReadOnlyList<RssiValue> Readings => _readings;
 
     /// <summary>Where each of <see cref="Readings"/> is placed on the chart, by index.</summary>
-    public IReadOnlyList<double> ReadingTimes { get; }
+    public IReadOnlyList<double> ReadingTimes => _readingTimes;
 
     public RssiTimeline(IReadOnlyList<RssiValue> readings, RssiClock clock)
     {
         Clock = clock;
-        Readings = readings;
+        _readings = readings.ToList();
 
         foreach (IGrouping<Guid, RssiValue> timer in readings.GroupBy(x => x.TimerId))
         {
@@ -62,15 +65,69 @@ public sealed class RssiTimeline
                 .ToList();
         }
 
-        double[] times = new double[readings.Count];
-        for (int i = 0; i < readings.Count; i++)
+        _readingTimes = new List<double>(_readings.Count);
+        foreach (RssiValue reading in _readings)
         {
-            RssiValue reading = readings[i];
-            times[i] = clock == RssiClock.Hardware && FindByEpoch(reading.TimerId, reading.ClockEpoch) is ClockSegment segment && reading.HardwareTime.HasValue
-                ? reading.HardwareTime.Value / 1000.0 + segment.OffsetMs
-                : ToMs(reading.UtcTime);
+            _readingTimes.Add(Place(reading.TimerId, reading.HardwareTime, reading.ClockEpoch, reading.UtcTime));
         }
-        ReadingTimes = times;
+    }
+
+    /// <summary>
+    /// Where something a timer stamped (a reading, its detection levels or a peak) is placed on its chart: by its hardware time
+    /// when reviewing by hardware and its run of the clock is known, otherwise by its reference clock time.
+    /// </summary>
+    public double Place(Guid timerId, ulong? hardwareTime, uint? clockEpoch, DateTime utcTime)
+        => Clock == RssiClock.Hardware && hardwareTime.HasValue && FindByEpoch(timerId, clockEpoch) is ClockSegment segment
+            ? hardwareTime.Value / 1000.0 + segment.OffsetMs
+            : ToMs(utcTime);
+
+    /// <summary>
+    /// Adds a reading that has just arrived, after the others. A run of a timer's clock not seen before is lined up by this first
+    /// reading; one already known is stretched to cover it.
+    /// </summary>
+    /// <returns>Where the reading is placed on the chart.</returns>
+    public double Append(RssiValue reading)
+    {
+        if (reading.HardwareTime.HasValue && reading.ClockEpoch.HasValue)
+        {
+            if (!_segments.TryGetValue(reading.TimerId, out List<ClockSegment>? segments))
+            {
+                _segments[reading.TimerId] = segments = new();
+            }
+            double hardwareMs = reading.HardwareTime.Value / 1000.0;
+            int index = segments.FindIndex(x => x.ClockEpoch == reading.ClockEpoch.Value);
+            if (index < 0)
+            {
+                double offset = ToMs(reading.UtcTime) - hardwareMs;
+                segments.Add(new ClockSegment(reading.ClockEpoch.Value, hardwareMs + offset, hardwareMs + offset, offset));
+            }
+            else
+            {
+                ClockSegment segment = segments[index];
+                double chartMs = hardwareMs + segment.OffsetMs;
+                segments[index] = segment with { StartChartMs = Math.Min(segment.StartChartMs, chartMs), EndChartMs = Math.Max(segment.EndChartMs, chartMs) };
+            }
+        }
+
+        double time = Place(reading.TimerId, reading.HardwareTime, reading.ClockEpoch, reading.UtcTime);
+        _readings.Add(reading);
+        _readingTimes.Add(time);
+        return time;
+    }
+
+    /// <summary>Drops the readings taken before <paramref name="utcTime"/>, such as ones that have fallen out of a rolling buffer.</summary>
+    public void RemoveBefore(DateTime utcTime)
+    {
+        int count = 0;
+        while (count < _readings.Count && _readings[count].UtcTime < utcTime)
+        {
+            count++;
+        }
+        if (count > 0)
+        {
+            _readings.RemoveRange(0, count);
+            _readingTimes.RemoveRange(0, count);
+        }
     }
 
     /// <summary>The segments of the timer's clock, for labelling its axis; empty when synchronised.</summary>

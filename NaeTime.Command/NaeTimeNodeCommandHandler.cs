@@ -121,6 +121,35 @@ public class NaeTimeNodeCommandHandler(IAggregateRepository repository) : INaeTi
         await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
     });
 
+    private static Events.Domain.NaeTimeNodeLaneDetectionSettings ToDomain(NodeDetectionSettings settings)
+        => new(settings.IsAutomatic, settings.EntryPercent, settings.ExitPercent, settings.AcceptPercent, settings.TimingPercent, settings.MinimumPeakHeight, settings.PoweredMargin, settings.FlyingMovement, settings.MergeMilliseconds);
+
+    private async Task UpdateLane(Guid id, byte lane, Action<NaeTimeNodeLane> update)
+    {
+        NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
+        update(laneAggregate);
+        await _repository.Save<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(laneAggregate).ConfigureAwait(false);
+    }
+
+    public Task RequestLaneDetection(Guid id, byte lane, NodeDetectionSettings settings)
+    {
+        string? error = settings.GetValidationError();
+        if (error != null)
+        {
+            throw new ArgumentException(error, nameof(settings));
+        }
+        return ConcurrencyException.Retry(() => UpdateLane(id, lane, x => x.RequestLaneDetection(ToDomain(settings))));
+    }
+
+    public Task ConfirmLaneDetection(Guid id, byte lane, NodeDetectionSettings settings)
+        => ConcurrencyException.Retry(() => UpdateLane(id, lane, x => x.ConfirmLaneDetection(ToDomain(settings))));
+
+    public Task FailLaneDetectionConfiguration(Guid id, byte lane, NodeDetectionSettings settings, string reason)
+        => ConcurrencyException.Retry(() => UpdateLane(id, lane, x => x.FailLaneDetectionConfiguration(ToDomain(settings), reason)));
+
+    public Task RequestLaneDetectionReset(Guid id, byte lane)
+        => ConcurrencyException.Retry(() => UpdateLane(id, lane, x => x.RequestLearningReset()));
+
     public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason) => ConcurrencyException.Retry(async () =>
     {
         NaeTimeNodeLane laneAggregate = await _repository.Get<NaeTimeNodeLane, NaeTimeNodeLane.NaeTimeNodeLaneId>(new NaeTimeNodeLane.NaeTimeNodeLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));

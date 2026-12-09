@@ -58,7 +58,7 @@
     else if (!_loading)
     {
         <MudAlert Severity="Severity.Info" Dense="true">
-            No RSSI is stored for this lane yet. While the session is active the last @((int)RssiPracticeBufferMinutes) minutes of open practice are kept,
+            No RSSI is stored for this lane yet. While the session is active the last @BufferText of open practice are kept,
             and every reading from a race is kept until it's deleted.
         </MudAlert>
     }
@@ -206,7 +206,8 @@
 </div>
 
 @code {
-    private const double RssiPracticeBufferMinutes = 3;
+    // How long open practice readings are kept for, read from the server.
+    private TimeSpan _practiceBufferLength = RssiStorage.DefaultPracticeBufferLength;
     // Detections this close to a period are shown with it, so one right at its edge isn't missed.
     private static readonly TimeSpan _periodMargin = TimeSpan.FromSeconds(2);
     // How far from a time to look for a pilot's detection to suggest them for a new one.
@@ -273,6 +274,7 @@
         {
             _pilots = await PilotQueryHandler.GetAllPilots();
             _session = await TimingQueryHandler.GetByIdAsync(Id);
+            _practiceBufferLength = (await RssiQueryHandler.GetRssiStorage()).PracticeBufferLength;
             ReadTiming();
             await LoadPeriodsAsync();
         }
@@ -425,7 +427,15 @@
     private string PeriodName(RssiPeriod period)
         => period.RaceId.HasValue
             ? RaceNames.Get(_races, _races.FirstOrDefault(x => x.RaceId == period.RaceId))
-            : $"Open practice · last {RssiPracticeBufferMinutes:0} min";
+            : $"Open practice · last {BufferText}";
+
+    // Such as "3 min", "2 h" or "1 h 30 min".
+    private string BufferText => (int)_practiceBufferLength.TotalHours switch
+    {
+        0 => $"{_practiceBufferLength.Minutes} min",
+        int hours when _practiceBufferLength.Minutes == 0 => $"{hours} h",
+        int hours => $"{hours} h {_practiceBufferLength.Minutes} min",
+    };
 
     private async Task GoToDetectionAsync(Detection detection)
     {

@@ -39,6 +39,7 @@ RadioManager radio(sampler);
 // Which lanes each RX5808 module serves. Lanes from layout.laneCount up don't exist.
 ModuleLayout layout;
 LaneSettings lanes[node::LANE_COUNT];
+DetectionSettings detection[node::LANE_COUNT];
 bool dhcpEnabled = false;
 char hostname[node::MAX_HOSTNAME_LENGTH + 1] = "";
 bool mdnsStarted = false;
@@ -106,6 +107,8 @@ void applyLayout(const ModuleLayout& newLayout) {
     for (int lane = 0; lane < node::LANE_COUNT; ++lane) frequencies[lane] = lanes[lane].frequencyMhz;
     radio.applyLayout(layout, frequencies);
     applyLaneEnables();
+    // Lane numbers may now be on different modules: what each lane learned no longer applies
+    for (int lane = 0; lane < node::LANE_COUNT; ++lane) sampler.resetDetection(lane);
 }
 
 // Lane settings can change quickly (e.g. dragging a threshold slider), so
@@ -262,12 +265,32 @@ void startNetwork() {
 // --- Test detection ------------------------------------------------------------
 
 // Raw samples that look like a quad flying past: rise from the current level to
-// above the entry threshold, hold, then fall below the exit threshold.
-// Returns an empty vector if the thresholds can't be crossed.
-std::vector<uint16_t> buildTestSpike(int64_t baseline, int64_t entry, int64_t exit) {
-    const int64_t peak = min<int64_t>(node::ADC_MAX, max(entry, exit) + node::TEST_SPIKE_MARGIN);
-    const int64_t end = max<int64_t>(0, min<int64_t>(baseline, exit - int64_t(node::TEST_SPIKE_MARGIN)));
-    if (peak <= entry || end >= exit) return {};
+// above the entry level, hold, then fall below the exit level.
+// Returns an empty vector if the levels can't be crossed.
+std::vector<uint16_t> buildTestSpike(int lane) {
+    const int64_t baseline = sampler.lastRawValue(lane);
+    const DetectorStatus status = sampler.detectionStatus(lane);
+    const DetectionSettings& settings = detection[lane];
+
+    int64_t peak;
+    int64_t end;
+    if (settings.automatic) {
+        // As high as a typical pass (so it's accepted), then back to the floor.
+        // The exit level is part way down from the peak, so the floor is below it.
+        const int64_t height = max<int64_t>(status.typical, settings.minPeakHeight);
+        peak = min<int64_t>(node::ADC_MAX, max<int64_t>(status.entry, int64_t(status.floor) + height) +
+                                               int64_t(node::TEST_SPIKE_MARGIN));
+        end = min<int64_t>(baseline, status.floor);
+        if (peak <= status.entry) return {};
+    } else {
+        const int64_t entry = sampler.entryThreshold(lane);
+        const int64_t exit = sampler.exitThreshold(lane);
+        // A pass ends below both the exit and entry thresholds
+        const int64_t leave = min(entry, exit);
+        peak = min<int64_t>(node::ADC_MAX, max(entry, exit) + node::TEST_SPIKE_MARGIN);
+        end = max<int64_t>(0, min<int64_t>(baseline, leave - int64_t(node::TEST_SPIKE_MARGIN)));
+        if (peak <= entry || end >= leave) return {};
+    }
 
     const uint32_t periodMs = max<uint32_t>(1, 1000 / node::LANE_SAMPLE_HZ);
     auto samples = [&](uint32_t durationMs) { return max<uint32_t>(2, durationMs / periodMs); };
@@ -301,6 +324,8 @@ void handleTuneLane(Transport& t, const protocol::Packet& p) {
     if (validLane(lane) && radio.tuneLane(lane, frequency)) {
         lanes[lane].bandId = bandId;
         lanes[lane].frequencyMhz = frequency;
+        // Levels differ from frequency to frequency (and so do the drones on them)
+        sampler.resetDetection(lane);
         requestLaneSave();
         Serial.println("Tune Successful");
         sendAck(t, p);
@@ -416,6 +441,84 @@ void handleRequestLaneConfigurations(Transport& t, const protocol::Packet& p) {
     t.sendPacket(protocol::RESPONSE, payload, w.size());
 }
 
+// The 13 setting bytes of CONFIGURE_LANE_DETECTION / REQUEST_LANE_DETECTION
+constexpr size_t DETECTION_SETTINGS_SIZE = 13;
+
+DetectionSettings readDetectionSettings(const uint8_t* p) {
+    DetectionSettings settings;
+    settings.automatic = p[0];
+    settings.entryPercent = p[1];
+    settings.exitPercent = p[2];
+    settings.acceptPercent = p[3];
+    settings.timingPercent = p[4];
+    settings.minPeakHeight = protocol::readU16(&p[5]);
+    settings.poweredMargin = protocol::readU16(&p[7]);
+    settings.flyingMovement = protocol::readU16(&p[9]);
+    settings.mergeMs = protocol::readU16(&p[11]);
+    return settings;
+}
+
+void writeDetectionSettings(protocol::Writer& w, const DetectionSettings& settings) {
+    w.u8(settings.automatic);
+    w.u8(settings.entryPercent);
+    w.u8(settings.exitPercent);
+    w.u8(settings.acceptPercent);
+    w.u8(settings.timingPercent);
+    w.u16(settings.minPeakHeight);
+    w.u16(settings.poweredMargin);
+    w.u16(settings.flyingMovement);
+    w.u16(settings.mergeMs);
+}
+
+void handleConfigureLaneDetection(Transport& t, const protocol::Packet& p) {
+    if (!expectPayload(p, 1 + DETECTION_SETTINGS_SIZE, "CONFIGURE_LANE_DETECTION")) return;
+    const uint8_t lane = p.payload[0];
+    const DetectionSettings settings = readDetectionSettings(&p.payload[1]);
+    Serial.printf(
+        "Configure Detection Lane: %u %s entry %u%% exit %u%% accept %u%% timing %u%% min peak %u powered %u flying %u "
+        "merge %u ms\n",
+        lane, settings.automatic ? "automatic" : "manual", settings.entryPercent, settings.exitPercent,
+        settings.acceptPercent, settings.timingPercent, settings.minPeakHeight, settings.poweredMargin,
+        settings.flyingMovement, settings.mergeMs);
+
+    if (!validLane(lane) || !settings.isValid()) {
+        sendError(t, p);
+        return;
+    }
+    detection[lane] = settings;
+    sampler.setDetectionSettings(lane, settings);
+    requestLaneSave();
+    sendAck(t, p);
+}
+
+// Payload: lane_mask(1). Response: lane(1) settings(13) for each existing lane in the mask
+void handleRequestLaneDetection(Transport& t, const protocol::Packet& p) {
+    if (!expectPayload(p, 1, "REQUEST_LANE_DETECTION")) return;
+    const uint8_t laneMask = p.payload[0];
+
+    uint8_t payload[1 + node::LANE_COUNT * (1 + DETECTION_SETTINGS_SIZE)];
+    protocol::Writer w(payload, sizeof(payload));
+    w.u8(protocol::REQUEST_LANE_DETECTION);
+    for (int lane = 0; lane < layout.laneCount; ++lane) {
+        if (!(laneMask & (1 << lane))) continue;
+        w.u8(uint8_t(lane));
+        writeDetectionSettings(w, detection[lane]);
+    }
+    t.sendPacket(protocol::RESPONSE, payload, w.size());
+}
+
+void handleResetLaneDetection(Transport& t, const protocol::Packet& p) {
+    if (!expectPayload(p, 1, "RESET_LANE_DETECTION")) return;
+    const uint8_t lane = p.payload[0];
+    Serial.printf("Reset Detection Lane: %u\n", lane);
+    if (!validLane(lane)) {
+        sendError(t, p);
+        return;
+    }
+    sampler.resetDetection(lane);
+    sendAck(t, p);
+}
+
 // Response: lane_count(1) module_count(1) lanes_per_module(module_count)
 void handleRequestModuleConfiguration(Transport& t) {
     Serial.println("Module Configuration Request Received");
@@ -470,10 +573,10 @@ void handleTriggerTestDetection(Transport& t, const protocol::Packet& p) {
 
     std::vector<uint16_t> spike;
     if (validLane(lane) && lanes[lane].enabled && !sampler.isSimulating(lane)) {
-        spike = buildTestSpike(sampler.lastRawValue(lane), sampler.entryThreshold(lane), sampler.exitThreshold(lane));
+        spike = buildTestSpike(lane);
     }
     if (spike.empty()) {
-        // Lane out of range, disabled, already simulating, or thresholds that
+        // Lane out of range, disabled, already simulating, or levels that
         // can't be crossed within the ADC range
         Serial.printf("Test detection rejected for lane %u\n", lane);
         sendError(t, p);
@@ -631,6 +734,9 @@ void handleCommand(Transport& t, const protocol::Packet& p) {
         case protocol::CONFIGURE_NETWORK: handleConfigureNetwork(t, p); break;
         case protocol::TRIGGER_TEST_DETECTION: handleTriggerTestDetection(t, p); break;
         case protocol::TIME_SYNC: handleTimeSync(t, p); break;
+        case protocol::CONFIGURE_LANE_DETECTION: handleConfigureLaneDetection(t, p); break;
+        case protocol::REQUEST_LANE_DETECTION: handleRequestLaneDetection(t, p); break;
+        case protocol::RESET_LANE_DETECTION: handleResetLaneDetection(t, p); break;
         default: Serial.printf("Unknown command received 0x%02X on %s\n", p.commandId, t.name()); break;
     }
 }
@@ -655,21 +761,75 @@ void sendNodeStatus() {
     tcp.sendPacket(protocol::NODE_STATUS, payload, w.size());
 }
 
-void processPassEvents() {
-    PassEvent event;
-    while (sampler.popPassEvent(event)) {
-        Serial.printf("Sending Pass Event Lane: %u Pass Count: %u Start Time: %llu End Time: %llu\n", event.lane,
-                      event.passCount, event.startUs, event.endUs);
-        if (validLane(event.lane)) flashPassColour(lanes[event.lane]);
+// What each enabled lane's detector sees, so the server can show it (see LANE_DETECTION_STATUS)
+void sendDetectionStatus() {
+    uint8_t payload[13 + node::LANE_COUNT * 19];
+    protocol::Writer w(payload, sizeof(payload));
+    // The levels are as of each lane's latest sample, so close enough to now to be placed at it
+    w.u64(uint64_t(esp_timer_get_time()));
+    w.u32(bootId);
+    w.u8(layout.laneCount);
+    for (int lane = 0; lane < layout.laneCount; ++lane) {
+        if (!laneActive(lane)) continue;
+        const DetectorStatus status = sampler.detectionStatus(lane);
+        uint8_t flags = 0;
+        if (status.learning) flags |= 0x01;
+        if (!detection[lane].automatic) flags |= 0x02;
+        if (sampler.isSimulating(lane)) flags |= 0x04;
+        w.u8(uint8_t(lane));
+        w.u8(uint8_t(status.activity));
+        w.u8(flags);
+        w.u16(status.empty);
+        w.u16(status.floor);
+        w.u16(status.noise);
+        w.u16(status.movement);
+        w.u16(status.typical);
+        w.u16(status.entry);
+        w.u16(status.exit);
+        w.u16(status.peak);
+    }
+    tcp.sendPacket(protocol::LANE_DETECTION_STATUS, payload, w.size());
+}
 
-        uint8_t payload[23];
+const char* verdictName(PeakVerdict verdict) {
+    switch (verdict) {
+        case PeakVerdict::Accepted: return "accepted";
+        case PeakVerdict::TooSmall: return "too small";
+        case PeakVerdict::BelowTypical: return "below typical";
+        case PeakVerdict::TooLong: return "too long";
+    }
+    return "unknown";
+}
+
+// Passes go out as LANE_PASS_EVENT, other peaks as LANE_PEAK_REJECTED
+void processPeakEvents() {
+    PeakEvent event;
+    while (sampler.popPeakEvent(event)) {
+        const PeakResult& r = event.result;
+        const bool accepted = r.verdict == PeakVerdict::Accepted;
+        Serial.printf("Peak Lane: %u %s Pass Count: %u Start: %llu End: %llu Pass: %llu Peak: %u (%llu) Floor: %u "
+                      "Typical: %u\n",
+                      event.lane, verdictName(r.verdict), event.passCount, r.startUs, r.endUs, r.passUs, r.peak,
+                      r.peakUs, r.floor, r.typical);
+        if (accepted && validLane(event.lane)) flashPassColour(lanes[event.lane]);
+
+        uint8_t payload[45];
         protocol::Writer w(payload, sizeof(payload));
         w.u8(event.lane);
-        w.u16(event.passCount);
-        w.u64(event.startUs);
-        w.u64(event.endUs);
+        if (accepted) {
+            w.u16(event.passCount);
+        } else {
+            w.u8(uint8_t(r.verdict));
+        }
+        w.u64(r.startUs);
+        w.u64(r.endUs);
         w.u32(bootId);
-        tcp.sendPacket(protocol::LANE_PASS_EVENT, payload, w.size());
+        w.u64(r.passUs);
+        w.u64(r.peakUs);
+        w.u16(r.peak);
+        w.u16(r.floor);
+        w.u16(r.typical);
+        tcp.sendPacket(accepted ? protocol::LANE_PASS_EVENT : protocol::LANE_PEAK_REJECTED, payload, w.size());
     }
 }
 
@@ -752,9 +912,15 @@ void setup() {
     }
     Serial.printf("ADC attenuation: %u\n", attenuation);
 
+    if (!settings::loadDetection(detection)) {
+        Serial.println("No saved detection settings, using automatic detection");
+        for (DetectionSettings& settings : detection) settings = DetectionSettings::defaults();
+    }
+
     for (int lane = 0; lane < node::LANE_COUNT; ++lane) {
         sampler.setEntryThreshold(lane, lanes[lane].entryThreshold);
         sampler.setExitThreshold(lane, lanes[lane].exitThreshold);
+        sampler.setDetectionSettings(lane, detection[lane]);
     }
 
     Serial.println("Tuning Modules");
@@ -786,13 +952,16 @@ void setup() {
 void loop() {
     tcp.poll();
     uart.poll();
-    processPassEvents();
+    processPeakEvents();
 
     const uint32_t now = millis();
 
     if (now - lastTransmitAt >= transmitDelayMs) {
         lastTransmitAt = now;
-        if (lanConnected()) sendNodeStatus();
+        if (lanConnected()) {
+            sendNodeStatus();
+            sendDetectionStatus();
+        }
     }
 
     if (now - lastLedCheckAt >= node::LED_LOOP_INTERVAL_MS) {
@@ -803,6 +972,8 @@ void loop() {
     if (laneSavePending && now - laneSaveRequestedAt >= node::LANE_SAVE_DELAY_MS) {
         laneSavePending = false;
         Serial.println(settings::saveLanes(lanes) ? "Lane config saved" : "Failed to save lane config");
+        Serial.println(settings::saveDetection(detection) ? "Detection settings saved"
+                                                          : "Failed to save detection settings");
     }
 
     if (now - lastStatsAt >= node::STATS_PRINT_INTERVAL_MS) {

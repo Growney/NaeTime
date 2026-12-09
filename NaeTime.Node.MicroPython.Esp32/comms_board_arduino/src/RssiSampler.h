@@ -11,7 +11,7 @@
 //     -> average of ADC_OVERSAMPLE conversions, scaled to 0..65535 (1 kHz)
 //     -> optional injected test values (TRIGGER_TEST_DETECTION)
 //     -> running median (RSSI_MEDIAN_WINDOW)
-//     -> pass detection (entry/exit thresholds, same rules as PeakDetector)
+//     -> pass detection (PeakDetector: automatic or manual entry/exit levels)
 //
 // Other tasks talk to it through thread-safe calls only.
 
@@ -27,12 +27,13 @@
 
 #include "MedianFilter.h"
 #include "NodeConfig.h"
+#include "PeakDetector.h"
 
-struct PassEvent {
+// A finished peak: a pass (result.verdict == Accepted) or a rejected peak
+struct PeakEvent {
     uint8_t lane;
-    uint16_t passCount;
-    uint64_t startUs;
-    uint64_t endUs;
+    uint16_t passCount;  // passes on the lane so far, including this one if it was accepted
+    PeakResult result;
 };
 
 struct LaneReading {
@@ -61,6 +62,11 @@ public:
     void setExitThreshold(int lane, uint16_t threshold);
     uint16_t entryThreshold(int lane) const { return entry_[lane].load(); }
     uint16_t exitThreshold(int lane) const { return exit_[lane].load(); }
+    // Applied from the lane's next sample
+    void setDetectionSettings(int lane, const DetectionSettings& settings);
+    // Forgets what the lane's detector has learned (empty level, floor, typical
+    // pass height), e.g. after the lane is retuned. Applied from the next sample.
+    void resetDetection(int lane);
 
     // --- Module routing (any task) ---
     // From validFromUs (esp_timer time) on, the module's conversions go to lane.
@@ -82,8 +88,10 @@ public:
     // REPORT_PEAK_SINCE_LAST_SEND this is the highest filtered value since the
     // previous call, otherwise the latest filtered value.
     LaneReading takeReport(int lane);
-    bool popPassEvent(PassEvent& event);
-    // RSSI has gone above the lane's entry threshold and not yet back below its exit threshold
+    bool popPeakEvent(PeakEvent& event);
+    // What the lane's detector sees as of its latest sample
+    DetectorStatus detectionStatus(int lane);
+    // RSSI has gone above the lane's entry level and not yet back below its exit level
     bool isInPass(int lane) const { return lane >= 0 && lane < node::LANE_COUNT && inPass_[lane].load(); }
     // Latest oversampled value before the median filter (used as the base of a test spike)
     uint16_t lastRawValue(int lane) const { return lastRaw_[lane].load(); }
@@ -112,8 +120,8 @@ private:
         MedianFilter<node::SHARED_RSSI_MEDIAN_WINDOW> sharedMedian;
         int64_t sampleTimesUs[node::SHARED_RSSI_MEDIAN_WINDOW] = {};
         int sampleTimePosition = 0;
-        bool inPass = false;
-        uint64_t passStartUs = 0;
+        PeakDetector detector;
+        DetectionSettings settings = DetectionSettings::defaults();
         uint16_t passCount = 0;
         std::vector<uint16_t> injection;
         size_t injectionPosition = 0;
@@ -125,6 +133,11 @@ private:
         bool hasPeak = false;
         uint16_t peak = 0;
         uint64_t peakTimeUs = 0;
+        DetectorStatus status = {};
+        // Handed to the sampling task at its next sample of the lane
+        DetectionSettings pendingSettings = DetectionSettings::defaults();
+        bool settingsPending = false;
+        bool resetPending = false;
     };
 
     struct ModuleRoute {
@@ -151,7 +164,7 @@ private:
     uint8_t moduleChannel_[node::MODULE_COUNT];
 
     TaskHandle_t task_ = nullptr;
-    QueueHandle_t passQueue_ = nullptr;
+    QueueHandle_t peakQueue_ = nullptr;
     portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED;
 
     // Written by any task under lock_; the sampling task copies them once per frame
@@ -166,7 +179,7 @@ private:
     std::atomic<uint16_t> entry_[node::LANE_COUNT];
     std::atomic<uint16_t> exit_[node::LANE_COUNT];
     std::atomic<uint16_t> lastRaw_[node::LANE_COUNT];
-    std::atomic<bool> inPass_[node::LANE_COUNT];  // copy of LaneState::inPass for other tasks
+    std::atomic<bool> inPass_[node::LANE_COUNT];  // copy of the detector's inPass() for other tasks
     std::atomic<uint8_t> requestedAttenuation_{node::DEFAULT_ADC_ATTENUATION};
 
     // Injection hand-off: the caller fills pendingInjection_ and sets the flag;

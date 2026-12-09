@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
+using NaeTime.Hardware;
 using NaeTime.Hardware.Abstractions;
 using NaeTime.Query.Abstractions;
 using NaeTime.Query.Abstractions.Models;
@@ -20,9 +21,6 @@ namespace NaeTime.Client.BlazorWebApp.Rssi;
 /// </summary>
 internal sealed class RssiRecorder : BackgroundService, IRssiConsumer
 {
-    /// <summary>How long open practice readings are kept for.</summary>
-    public static readonly TimeSpan PracticeBufferLength = TimeSpan.FromMinutes(3);
-
     private static readonly TimeSpan _flushInterval = TimeSpan.FromSeconds(2);
     // Picks up a race whose countdown event was missed (such as one already running at start up) and lets go of one whose end was missed.
     private static readonly TimeSpan _raceCheckInterval = TimeSpan.FromSeconds(30);
@@ -35,6 +33,9 @@ internal sealed class RssiRecorder : BackgroundService, IRssiConsumer
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<RssiRecorder> _logger;
     private readonly Channel<RecordedRssi> _pending;
+    // Pass detection levels (about as many as readings) and peaks, kept with the readings the same way.
+    private readonly Channel<RecordedDetection> _pendingDetection;
+    private readonly Channel<RecordedPeak> _pendingPeaks;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     // Races whose readings were deleted while they were running, so they aren't picked up and recorded again.
     private readonly HashSet<Guid> _deletedRaces = new();
@@ -43,6 +44,11 @@ internal sealed class RssiRecorder : BackgroundService, IRssiConsumer
     private volatile PracticeRecording? _practice;
     private volatile RaceRecording? _race;
     private long _droppedReadings;
+    // Ticks of PracticeBufferLength, so it can be read and set without a lock.
+    private long _practiceBufferLengthTicks = RssiStorage.DefaultPracticeBufferLength.Ticks;
+
+    /// <summary>How long open practice readings are kept for. Stored in the RSSI database, so it's kept across restarts.</summary>
+    public TimeSpan PracticeBufferLength => TimeSpan.FromTicks(Interlocked.Read(ref _practiceBufferLengthTicks));
 
     public RssiRecorder(RssiStore store, IEventChannel eventChannel, IServiceScopeFactory scopeFactory, ILogger<RssiRecorder> logger)
     {
@@ -53,18 +59,50 @@ internal sealed class RssiRecorder : BackgroundService, IRssiConsumer
         _pending = Channel.CreateBounded<RecordedRssi>(
             new BoundedChannelOptions(_maximumPendingReadings) { FullMode = BoundedChannelFullMode.DropWrite },
             _ => Interlocked.Increment(ref _droppedReadings));
+        _pendingDetection = Channel.CreateBounded<RecordedDetection>(
+            new BoundedChannelOptions(_maximumPendingReadings) { FullMode = BoundedChannelFullMode.DropWrite },
+            _ => Interlocked.Increment(ref _droppedReadings));
+        _pendingPeaks = Channel.CreateBounded<RecordedPeak>(
+            new BoundedChannelOptions(_maximumPendingReadings) { FullMode = BoundedChannelFullMode.DropWrite },
+            _ => Interlocked.Increment(ref _droppedReadings));
     }
 
     /// <summary>The timers and lanes being recorded for a session's open practice buffer.</summary>
     private sealed record PracticeRecording(Guid SessionId, IReadOnlySet<Guid> TimerIds, IReadOnlySet<byte> Lanes)
     {
-        public bool Records(in RssiValue value) => TimerIds.Contains(value.TimerId) && Lanes.Contains(value.Lane);
+        public bool Records(Guid timerId, byte lane) => TimerIds.Contains(timerId) && Lanes.Contains(lane);
     }
 
     /// <summary>The timers and lanes being recorded for a race.</summary>
     private sealed record RaceRecording(Guid SessionId, Guid RaceId, IReadOnlySet<Guid> TimerIds, IReadOnlySet<byte> Lanes)
     {
-        public bool Records(in RssiValue value) => TimerIds.Contains(value.TimerId) && Lanes.Contains(value.Lane);
+        public bool Records(Guid timerId, byte lane) => TimerIds.Contains(timerId) && Lanes.Contains(lane);
+    }
+
+    /// <summary>
+    /// Where something from the timer's lane is kept: the race being recorded, the open practice buffer, or nowhere (false).
+    /// </summary>
+    private bool TryGetRecording(Guid timerId, byte lane, out Guid sessionId, out Guid? raceId)
+    {
+        RaceRecording? race = _race;
+        if (race is not null && race.Records(timerId, lane))
+        {
+            sessionId = race.SessionId;
+            raceId = race.RaceId;
+            return true;
+        }
+
+        PracticeRecording? practice = _practice;
+        if (practice is not null && practice.Records(timerId, lane))
+        {
+            sessionId = practice.SessionId;
+            raceId = null;
+            return true;
+        }
+
+        sessionId = Guid.Empty;
+        raceId = null;
+        return false;
     }
 
     /// <summary>
@@ -72,17 +110,25 @@ internal sealed class RssiRecorder : BackgroundService, IRssiConsumer
     /// </summary>
     public void HandleRssi(RssiValue value)
     {
-        RaceRecording? race = _race;
-        if (race is not null && race.Records(value))
+        if (TryGetRecording(value.TimerId, value.Lane, out Guid sessionId, out Guid? raceId))
         {
-            _pending.Writer.TryWrite(new RecordedRssi(race.SessionId, race.RaceId, value));
-            return;
+            _pending.Writer.TryWrite(new RecordedRssi(sessionId, raceId, value));
         }
+    }
 
-        PracticeRecording? practice = _practice;
-        if (practice is not null && practice.Records(value))
+    public void HandleLaneDetection(LaneDetectionState state)
+    {
+        if (TryGetRecording(state.TimerId, state.Lane, out Guid sessionId, out Guid? raceId))
         {
-            _pending.Writer.TryWrite(new RecordedRssi(practice.SessionId, null, value));
+            _pendingDetection.Writer.TryWrite(new RecordedDetection(sessionId, raceId, state));
+        }
+    }
+
+    public void HandleLanePeak(LanePeak peak)
+    {
+        if (TryGetRecording(peak.TimerId, peak.Lane, out Guid sessionId, out Guid? raceId))
+        {
+            _pendingPeaks.Writer.TryWrite(new RecordedPeak(sessionId, raceId, peak));
         }
     }
 
@@ -114,6 +160,37 @@ internal sealed class RssiRecorder : BackgroundService, IRssiConsumer
         }
     }
 
+    /// <summary>
+    /// Sets how long open practice readings are kept for, and stores it. Shortening it deletes the older readings straight away and
+    /// gives their space back.
+    /// </summary>
+    public async Task SetPracticeBufferLengthAsync(TimeSpan length, CancellationToken cancellationToken = default)
+    {
+        if (length < RssiStorage.MinimumPracticeBufferLength || length > RssiStorage.MaximumPracticeBufferLength)
+        {
+            throw new ArgumentOutOfRangeException(nameof(length), length,
+                $"The open practice RSSI buffer must be between {RssiStorage.MinimumPracticeBufferLength} and {RssiStorage.MaximumPracticeBufferLength}.");
+        }
+
+        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _store.SetPracticeBufferLength(length);
+            TimeSpan previous = PracticeBufferLength;
+            Interlocked.Exchange(ref _practiceBufferLengthTicks, length.Ticks);
+            if (length < previous)
+            {
+                _store.DeleteBufferedBefore(DateTime.UtcNow - length);
+                _store.Vacuum();
+            }
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+        _logger.LogInformation("Open practice RSSI is now kept for {Length}", length);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Don't hold up the host starting.
@@ -122,6 +199,10 @@ internal sealed class RssiRecorder : BackgroundService, IRssiConsumer
         try
         {
             _store.Initialise();
+            if (_store.GetPracticeBufferLength() is TimeSpan length)
+            {
+                Interlocked.Exchange(ref _practiceBufferLengthTicks, length.Ticks);
+            }
         }
         catch (Exception ex)
         {
@@ -207,6 +288,25 @@ internal sealed class RssiRecorder : BackgroundService, IRssiConsumer
             }
         }
         _store.Add(batch);
+
+        List<RecordedDetection> levels = new(Math.Min(_pendingDetection.Reader.Count, _maximumBatchSize));
+        while (_pendingDetection.Reader.TryRead(out RecordedDetection level))
+        {
+            levels.Add(level);
+            if (levels.Count == _maximumBatchSize)
+            {
+                _store.AddDetection(levels);
+                levels.Clear();
+            }
+        }
+        _store.AddDetection(levels);
+
+        List<RecordedPeak> peaks = new();
+        while (_pendingPeaks.Reader.TryRead(out RecordedPeak peak))
+        {
+            peaks.Add(peak);
+        }
+        _store.AddPeaks(peaks);
     }
 
     private async Task RefreshPracticeAsync()

@@ -1,7 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using Microsoft.Extensions.Hosting;
+﻿using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NaeTime.Hardware.Abstractions;
 
@@ -20,22 +17,51 @@ internal class RssiDistributionService : BackgroundService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+        => Task.WhenAll(DistributeRssiAsync(stoppingToken), DistributeDetectionAsync(stoppingToken));
+
+    private async Task DistributeRssiAsync(CancellationToken stoppingToken)
     {
-        while(!stoppingToken.IsCancellationRequested)
+        while (!stoppingToken.IsCancellationRequested)
         {
-            var rssiData = await _rssiChannel.ChannelQueue.WaitForDequeueAsync(stoppingToken);
-            foreach (var consumer in _rssiConsumers)
+            RssiValue rssiData = await _rssiChannel.ChannelQueue.WaitForDequeueAsync(stoppingToken);
+            if (stoppingToken.IsCancellationRequested)
             {
-                // Isolate consumers so one failing doesn't starve the others or stop the host
-                try
-                {
-                    consumer.HandleRssi(rssiData);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "RSSI consumer {Consumer} failed", consumer.GetType().Name);
-                }
+                break;
+            }
+            Distribute(consumer => consumer.HandleRssi(rssiData));
+        }
+    }
+
+    private async Task DistributeDetectionAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            object? item = await _rssiChannel.DetectionQueue.WaitForDequeueAsync(stoppingToken);
+            switch (item)
+            {
+                case LaneDetectionState state:
+                    Distribute(consumer => consumer.HandleLaneDetection(state));
+                    break;
+                case LanePeak peak:
+                    Distribute(consumer => consumer.HandleLanePeak(peak));
+                    break;
+            }
+        }
+    }
+
+    private void Distribute(Action<IRssiConsumer> handle)
+    {
+        foreach (IRssiConsumer consumer in _rssiConsumers)
+        {
+            // Isolate consumers so one failing doesn't starve the others or stop the host
+            try
+            {
+                handle(consumer);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "RSSI consumer {Consumer} failed", consumer.GetType().Name);
             }
         }
     }

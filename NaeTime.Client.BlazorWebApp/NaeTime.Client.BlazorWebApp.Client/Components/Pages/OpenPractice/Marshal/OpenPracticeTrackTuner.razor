@@ -1,0 +1,444 @@
+@page "/open-practice/{id:guid}/tuner"
+@implements IAsyncDisposable
+@using NaeTime.Query.Abstractions.Models
+@using NaeTime.Hardware.Frequency
+@using NaeTime.Client.BlazorWebApp.Client.Services
+@using NaeTime.Client.BlazorWebApp.Client.Components.Hardware
+
+@* Tune the track's timers lane by lane: one page wide chart of the lane on every timer on the track, with what each timer's pass
+   detection made of it (levels, activity and peaks) from what's stored and then live as it arrives, and each timer's settings
+   below it. Only to look at and tune: detections are corrected from the RSSI reviews. *@
+<div class="tuner-page">
+    <div class="tuner-header">
+        <MudTooltip Text="Back to marshalling">
+            <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="@($"/open-practice/{Id}/marshal")" />
+        </MudTooltip>
+        <div class="flex-grow-1">
+            <MudText Typo="Typo.h6">Track tuner@(_lane.HasValue ? $" · lane {_lane}" : string.Empty)</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@GetSummary()</MudText>
+        </div>
+        @if (_lane.HasValue)
+        {
+            <MudTooltip Text="Review this lane's stored RSSI against its detections, to correct them">
+                <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.QueryStats" Href="@($"/open-practice/{Id}/lane/{_lane}/rssi")">RSSI review</MudButton>
+            </MudTooltip>
+        }
+        <MudTooltip Text="How much of the lane's history to show. Open practice keeps the last few minutes; races are kept until deleted.">
+            <MudToggleGroup T="int" Value="_windowMinutes" ValueChanged="ChangeWindowAsync" SelectionMode="SelectionMode.SingleSelection"
+                            Size="Size.Small" Outlined="true" Color="Color.Primary" CheckMark="false">
+                <MudToggleItem Value="1" Text="1 min" />
+                <MudToggleItem Value="3" Text="3 min" />
+                <MudToggleItem Value="10" Text="10 min" />
+            </MudToggleGroup>
+        </MudTooltip>
+    </div>
+
+    @if (_error != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" ShowCloseIcon="true" CloseIconClicked="() => _error = null">@_error</MudAlert>
+    }
+
+    @* The lanes, each with what every timer thinks is on it *@
+    @if (_session != null)
+    {
+        <div class="lane-list">
+            @foreach (OpenPracticeLane lane in _session.Lanes.OrderBy(x => x.Lane))
+            {
+                OpenPracticeLane thisLane = lane;
+                bool isSelected = lane.Lane == _lane;
+                <MudButton Size="Size.Small" Variant="@(isSelected ? Variant.Filled : Variant.Outlined)" Color="@(isSelected ? Color.Primary : Color.Default)"
+                           Class="@(lane.IsEnabled ? null : "lane-disabled")" Disabled="_loading" OnClick="() => SelectLaneAsync(thisLane.Lane)">
+                    <span class="lane-name">Lane @lane.Lane</span>
+                    <span class="lane-detail">@ChannelText(lane.BandId, lane.FrequencyInMHz)@(lane.PilotId.HasValue ? $" · {PilotName(lane.PilotId)}" : string.Empty)</span>
+                    @foreach (Detector timer in _timers)
+                    {
+                        <LaneActivityIndicator TimerId="timer.Id" LaneId="lane.Lane" />
+                    }
+                </MudButton>
+            }
+        </div>
+    }
+
+    @if (_loading && _session == null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_timers.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">The session's track has no timers to tune.</MudAlert>
+    }
+    else if (_lane.HasValue)
+    {
+        <RssiReviewView @ref="_view" @key="@($"{_track?.Id}-{_lane}")"
+                        Timers="_timers"
+                        Timeline="_timeline"
+                        ClockChanged="ChangeClock"
+                        RangeStart="_rangeStart"
+                        RangeEnd="_rangeEnd"
+                        RangeKey="_rangeKey"
+                        Detections="_chartDetections"
+                        Regions="_regions"
+                        Detection="_detection"
+                        IsLive="true"
+                        ServerClockOffset="TimingService.ServerClockOffset"
+                        IsReadOnly="true" />
+
+        @* Each timer on the track, with its state, levels and settings for the lane *@
+        <MudGrid Spacing="2">
+            @for (int i = 0; i < _timers.Count; i++)
+            {
+                Detector timer = _timers[i];
+                Detector? stored = _detectors.GetValueOrDefault(timer.Id);
+                <MudItem @key="@($"{timer.Id}-{_lane}")" xs="12" md="6" lg="4">
+                    <MudPaper Outlined="true" Class="pa-2 timer-card">
+                        <div class="d-flex align-center gap-1">
+                            <span class="timer-swatch" style="background:@RssiReviewCharts.TimerColour(i)"></span>
+                            <MudText Typo="Typo.subtitle2" Class="flex-grow-1">@(timer.Name ?? "Timer")</MudText>
+                            <LaneActivityIndicator TimerId="timer.Id" LaneId="_lane.Value" />
+                            <TimerStatus TimerId="timer.Id" LaneId="_lane.Value" />
+                        </div>
+                        @if (stored?.Type.HasFlag(DetectorType.ImmersionRC) == true)
+                        {
+                            <ImmersionRCLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" />
+                        }
+                        else if (stored?.Type.HasFlag(DetectorType.NaeTime) == true)
+                        {
+                            <NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" />
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">This timer has no lane settings to tune here.</MudText>
+                        }
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+
+        @* The peaks the timers found in the window, to jump to *@
+        <LaneDetectionPanel Timers="_timers"
+                            Detection="_detection"
+                            IsLive="true"
+                            ShowTimerLevels="false"
+                            CanAddDetection="_ => false"
+                            GoToPeak="GoToPeakAsync" />
+    }
+    else
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">Choose a lane to tune.</MudText>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+    /// <summary>The lane to show first.</summary>
+    [SupplyParameterFromQuery(Name = "lane")]
+    public int? InitialLane { get; set; }
+
+    [Inject]
+    private TimingService TimingService { get; set; } = null!;
+    [Inject]
+    private ITimingQueryHandler TimingQueryHandler { get; set; } = null!;
+    [Inject]
+    private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
+    [Inject]
+    private IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
+    [Inject]
+    private IRssiQueryHandler RssiQueryHandler { get; set; } = null!;
+    [Inject]
+    private RssiService RssiService { get; set; } = null!;
+
+    private RssiReviewView? _view;
+
+    private OpenPracticeSession? _session;
+    private IEnumerable<Pilot> _pilots = [];
+    private Track? _track;
+    private IReadOnlyList<Detector> _timers = [];
+    // Every timer's details, for its type (which tuner to show)
+    private Dictionary<Guid, Detector> _detectors = new();
+    private IReadOnlyList<OpenPracticeRace> _races = [];
+    private IReadOnlyList<Detection> _laneDetections = [];
+
+    private byte? _lane;
+    private int _windowMinutes = 3;
+    private RssiLiveFeed? _liveFeed;
+
+    private List<RssiValue> _readings = new();
+    private List<LaneDetectionStatus> _levels = new();
+    private List<LanePeakDetected> _peaks = new();
+    private LaneDetectionHistory _detection = LaneDetectionHistory.Empty;
+    private RssiClock _clock = RssiClock.Hardware;
+    private RssiTimeline _timeline = RssiTimeline.Empty;
+    private DateTime _rangeStart;
+    private DateTime _rangeEnd;
+    // Changes with each load, so the whole window is fitted in view
+    private string? _rangeKey;
+    private DateTime _lastTrimUtc;
+    private IReadOnlyList<RssiReviewCharts.ReviewDetection> _chartDetections = [];
+    private IReadOnlyList<RssiReviewCharts.ReviewRegion> _regions = [];
+
+    private bool _loading = true;
+    private string? _error;
+
+    private static readonly TimeSpan _trimInterval = TimeSpan.FromSeconds(5);
+    private TimeSpan Window => TimeSpan.FromMinutes(_windowMinutes);
+
+    protected override async Task OnInitializedAsync()
+    {
+        TimingService.Changed += OnTimingChanged;
+        try
+        {
+            _pilots = await PilotQueryHandler.GetAllPilots();
+            _session = await TimingQueryHandler.GetByIdAsync(Id);
+            _detectors = (await HardwareQueryHandler.GetAllDetectors()).ToDictionary(x => x.Id);
+            ReadTiming();
+
+            byte? lane = InitialLane is >= 0 and <= byte.MaxValue && _session?.Lanes.Any(x => x.Lane == InitialLane) == true
+                ? (byte)InitialLane.Value
+                : _session?.Lanes.Where(x => x.IsEnabled).OrderBy(x => x.Lane).Select(x => (byte?)x.Lane).FirstOrDefault();
+            if (lane.HasValue)
+            {
+                await SelectLaneAsync(lane.Value);
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't load the session: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnTimingChanged(TimingChange change)
+    {
+        if (change.Affects(Id, TimingData.PilotTiming | TimingData.Races))
+        {
+            _ = InvokeAsync(() =>
+            {
+                ReadTiming();
+                StateHasChanged();
+            });
+        }
+    }
+
+    /// <summary>Reads the track, races and the lane's detections from the timing service.</summary>
+    private void ReadTiming()
+    {
+        _track = TimingService.GetSessionTrack(Id);
+        // Keep the same list while the track's timers are the same, so the charts aren't rebuilt.
+        if (_track != null && !_timers.Select(x => x.Id).SequenceEqual(_track.Detectors.Select(x => x.Id)))
+        {
+            _timers = _track.Detectors;
+            _liveFeed?.SetTimers(_timers.Select(x => x.Id));
+        }
+        _races = TimingService.GetSessionRaces(Id) ?? [];
+
+        HashSet<Guid> timerIds = _timers.Select(x => x.Id).ToHashSet();
+        _laneDetections = _lane.HasValue
+            ? (TimingService.GetSessionTiming(Id)?.PilotDetections.Values ?? [])
+                .SelectMany(x => x.Values)
+                .Where(x => x.Lane == _lane && x.TimerId.HasValue && timerIds.Contains(x.TimerId.Value))
+                .OrderBy(x => x.UtcTime)
+                .ToList()
+            : [];
+        UpdateMarkers();
+    }
+
+    /// <summary>The lane's detections and races in the window, to mark on the charts.</summary>
+    /// <returns>Whether they changed. They're only replaced when they do, as the charts redraw the markers they're given.</returns>
+    private bool UpdateMarkers()
+    {
+        List<RssiReviewCharts.ReviewDetection> detections = [];
+        List<RssiReviewCharts.ReviewRegion> regions = [];
+        if (_lane.HasValue)
+        {
+            detections = _laneDetections
+                .Where(x => x.UtcTime >= _rangeStart && x.UtcTime <= _rangeEnd + TimeSpan.FromSeconds(2))
+                .Select(x =>
+                {
+                    (double chartMs, bool isEstimated) = _timeline.GetDetectionTime(x);
+                    return new RssiReviewCharts.ReviewDetection(x.Id, x.TimerId!.Value, RssiTimeline.FromMs(chartMs), x.IsValid, (isEstimated ? "≈ " : string.Empty) + PilotName(x.PilotId));
+                })
+                .ToList();
+            regions = _races
+                .Where(x => x.Status != OpenPracticeRaceStatus.Cancelled && x.Pilots.Any(p => p.Lane == _lane))
+                .Where(x => x.StartUtcTime <= _rangeEnd && (x.EndUtcTime ?? DateTime.MaxValue) >= _rangeStart)
+                .Select(x => new RssiReviewCharts.ReviewRegion(x.StartUtcTime, x.EndUtcTime, RaceNames.Get(_races, x), RssiReviewCharts.ReviewRegionKind.Race))
+                .ToList();
+        }
+
+        bool changed = false;
+        if (!detections.SequenceEqual(_chartDetections))
+        {
+            _chartDetections = detections;
+            changed = true;
+        }
+        if (!regions.SequenceEqual(_regions))
+        {
+            _regions = regions;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private async Task SelectLaneAsync(byte lane)
+    {
+        if (_liveFeed != null)
+        {
+            await _liveFeed.DisposeAsync();
+            _liveFeed = null;
+        }
+        _lane = lane;
+        ReadTiming();
+        await LoadWindowAsync();
+        _liveFeed = new RssiLiveFeed(RssiService, _timers.Select(x => x.Id), lane, batch => InvokeAsync(() => AddLiveAsync(batch)));
+        await _liveFeed.StartAsync();
+    }
+
+    private async Task ChangeWindowAsync(int minutes)
+    {
+        _windowMinutes = minutes;
+        await LoadWindowAsync();
+    }
+
+    /// <summary>Loads what's stored for the lane over the window up to now; what arrives from then on is added live.</summary>
+    private async Task LoadWindowAsync()
+    {
+        if (!_lane.HasValue)
+        {
+            return;
+        }
+        _loading = true;
+        try
+        {
+            DateTime now = TimingService.ServerUtcNow;
+            _rangeStart = now - Window;
+            _rangeEnd = now;
+            _readings = (await RssiQueryHandler.GetSessionLaneRssi(Id, _lane.Value, _rangeStart, _rangeEnd)).ToList();
+            LaneDetectionHistory detection = await RssiQueryHandler.GetSessionLaneDetection(Id, _lane.Value, _rangeStart, _rangeEnd);
+            _levels = detection.Levels.ToList();
+            _peaks = detection.Peaks.ToList();
+            // The charts get the lists themselves, so they see what's added to them live
+            _detection = new LaneDetectionHistory(_levels, _peaks);
+            _timeline = new RssiTimeline(_readings, _clock);
+            _lastTrimUtc = _rangeStart;
+            _rangeKey = $"{_lane}-{_windowMinutes}-{now.Ticks}";
+            UpdateMarkers();
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't load the lane's history: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    /// <summary>
+    /// Adds what has just arrived to the charts, and drops what has fallen out of the window. The charts scroll on by themselves,
+    /// so the page is only drawn again when something else on it changes (new peaks, markers, or the window moving on).
+    /// </summary>
+    private async Task AddLiveAsync(RssiLiveFeed.Batch batch)
+    {
+        if (_view == null || _loading)
+        {
+            return;
+        }
+
+        List<(RssiValue Reading, double Time)> readings = new(batch.Readings.Count);
+        foreach (RssiValue reading in batch.Readings.Where(x => x.UtcTime >= _rangeStart))
+        {
+            _readings.Add(reading);
+            readings.Add((reading, _timeline.Append(reading)));
+        }
+        List<LaneDetectionStatus> levels = batch.Levels.Where(x => x.UtcTime >= _rangeStart).ToList();
+        List<LanePeakDetected> peaks = batch.Peaks.Where(x => x.PassUtcTime >= _rangeStart).ToList();
+        _levels.AddRange(levels);
+        _peaks.AddRange(peaks);
+        await _view.AppendLiveAsync(readings, levels, peaks);
+
+        DateTime end = TimingService.ServerUtcNow;
+        if (batch.LatestUtcTime is DateTime latest && latest > end)
+        {
+            end = latest;
+        }
+        _rangeEnd = end > _rangeEnd ? end : _rangeEnd;
+
+        bool redraw = peaks.Count > 0;
+        DateTime cutoff = _rangeEnd - Window;
+        if (cutoff - _lastTrimUtc >= _trimInterval)
+        {
+            _lastTrimUtc = cutoff;
+            _rangeStart = cutoff;
+            _readings.RemoveAll(x => x.UtcTime < cutoff);
+            _timeline.RemoveBefore(cutoff);
+            _levels.RemoveAll(x => x.UtcTime < cutoff);
+            _peaks.RemoveAll(x => x.PassUtcTime < cutoff);
+            await _view.TrimBeforeAsync(cutoff);
+            // The peak list and the view's range move on with it
+            redraw = true;
+        }
+
+        if (UpdateMarkers() || redraw)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private void ChangeClock(RssiClock clock)
+    {
+        _clock = clock;
+        _timeline = new RssiTimeline(_readings, clock);
+        UpdateMarkers();
+    }
+
+    private async Task GoToPeakAsync(LanePeakDetected peak)
+    {
+        if (_view != null)
+        {
+            await _view.CentreOnAsync(RssiTimeline.FromMs(_timeline.Place(peak.TimerId, peak.HardwareTime, peak.ClockEpoch, peak.PassUtcTime)));
+        }
+    }
+
+    private string GetSummary()
+    {
+        List<string> parts = [];
+        if (_session != null)
+        {
+            parts.Add(_session.Name);
+        }
+        if (_lane.HasValue && _session?.Lanes.FirstOrDefault(x => x.Lane == _lane) is OpenPracticeLane lane)
+        {
+            parts.Add(ChannelText(lane.BandId, lane.FrequencyInMHz));
+            if (lane.PilotId.HasValue)
+            {
+                parts.Add(PilotName(lane.PilotId));
+            }
+            if (!lane.IsEnabled)
+            {
+                parts.Add("lane disabled");
+            }
+        }
+        parts.Add($"{_timers.Count} {(_timers.Count == 1 ? "timer" : "timers")}");
+        return string.Join(" · ", parts);
+    }
+
+    private static string ChannelText(byte? bandId, int frequencyInMHz)
+        => bandId.HasValue && Band.TryFindById(bandId.Value, frequencyInMHz, out BandFrequency frequency)
+            ? $"{frequency.Name} · {frequencyInMHz} MHz"
+            : $"{frequencyInMHz} MHz";
+
+    private string PilotName(Guid? pilotId) => pilotId.HasValue ? PilotNames.Get(_pilots, pilotId.Value) : "No pilot";
+
+    public async ValueTask DisposeAsync()
+    {
+        TimingService.Changed -= OnTimingChanged;
+        if (_liveFeed != null)
+        {
+            await _liveFeed.DisposeAsync();
+        }
+    }
+}

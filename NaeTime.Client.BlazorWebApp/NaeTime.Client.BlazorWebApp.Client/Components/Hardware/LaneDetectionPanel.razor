@@ -1,0 +1,167 @@
+@using NaeTime.Query.Abstractions.Models
+
+@* What the lane's timers' pass detection made of what's being reviewed: each timer's latest state and levels, and the peaks it
+   found, passes and rejected ones, to jump to or add a detection at. *@
+<MudPaper Outlined="true" Class="pa-2">
+    <MudText Typo="Typo.subtitle2" Class="px-2 pt-1">Pass detection</MudText>
+    @if (Detection.Levels.Count == 0 && Detection.Peaks.Count == 0)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary px-2">
+            Nothing stored for this lane here. Timers report their pass detection from firmware with automatic detection, and it's kept
+            alongside the RSSI from then on.
+        </MudText>
+    }
+    else
+    {
+        @if (ShowTimerLevels)
+        {
+        <MudSimpleTable Dense="true" Elevation="0">
+            <thead>
+                <tr>
+                    <th>Timer</th>
+                    <th>@(IsLive ? "Now" : "At the end")</th>
+                    <th><MudTooltip Text="RSSI with nothing on the frequency">Empty</MudTooltip></th>
+                    <th><MudTooltip Text="The background RSSI, without passes">Floor</MudTooltip></th>
+                    <th><MudTooltip Text="How much RSSI jitters while steady">Noise</MudTooltip></th>
+                    <th><MudTooltip Text="How much RSSI moved around over the last second; high while flying">Movement</MudTooltip></th>
+                    <th><MudTooltip Text="Typical pass height above the floor, from recent passes">Typical</MudTooltip></th>
+                    <th><MudTooltip Text="A pass starts when RSSI rises above this">Entry</MudTooltip></th>
+                    <th><MudTooltip Text="A pass ends when RSSI falls below this; automatic, only during a pass">Exit</MudTooltip></th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (int i = 0; i < Timers.Count; i++)
+                {
+                    Detector timer = Timers[i];
+                    LaneDetectionStatus? latest = LatestFor(timer.Id);
+                    if (latest == null)
+                    {
+                        continue;
+                    }
+                    <tr>
+                        <td><span class="timer-swatch" style="background:@RssiReviewCharts.TimerColour(i)"></span>@(timer.Name ?? "Timer")</td>
+                        <td>
+                            <MudTooltip Text="@($"{LaneDetectionDisplay.Description(latest.Activity)} · as of {latest.UtcTime.ToLocalTime():HH:mm:ss}")">
+                                <MudChip T="string" Size="Size.Small" Icon="@LaneDetectionDisplay.Icon(latest.Activity)" Color="@LaneDetectionDisplay.Colour(latest.Activity)">@LaneDetectionDisplay.Name(latest.Activity)</MudChip>
+                            </MudTooltip>
+                            @if (latest.IsLearning)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary">Learning</MudChip>
+                            }
+                            @if (latest.IsManual)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Manual</MudChip>
+                            }
+                        </td>
+                        <td>@latest.Empty</td>
+                        <td>@latest.Floor</td>
+                        <td>@latest.Noise</td>
+                        <td>@latest.Movement</td>
+                        <td>@(latest.IsLearning ? "–" : latest.Typical.ToString())</td>
+                        <td>@latest.Entry</td>
+                        <td>@(latest.Exit == 0 ? "–" : latest.Exit.ToString())</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+        }
+
+        <div class="d-flex align-center gap-2 px-2 pt-2">
+            <MudText Typo="Typo.subtitle2" Class="flex-grow-1">
+                Peaks found (@Detection.Peaks.Count) · @Detection.Peaks.Count(x => x.Verdict == LanePeakVerdict.Accepted) passes · @Detection.Peaks.Count(x => x.Verdict != LanePeakVerdict.Accepted) rejected
+            </MudText>
+            <MudSwitch T="bool" @bind-Value="_rejectedOnly" Label="Rejected only" Color="Color.Primary" Size="Size.Small" />
+        </div>
+        @if (ShownPeaks().Any())
+        {
+            <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Timer</th>
+                        <th></th>
+                        <th><MudTooltip Text="How far the peak rose above the floor">Height</MudTooltip></th>
+                        <th><MudTooltip Text="Height compared with a typical pass at the time">Of typical</MudTooltip></th>
+                        <th><MudTooltip Text="How long RSSI stayed above the entry level">Above entry</MudTooltip></th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (LanePeakDetected peak in ShownPeaks().Take(_maximumRows))
+                    {
+                        LanePeakDetected row = peak;
+                        bool accepted = row.Verdict == LanePeakVerdict.Accepted;
+                        <tr class="peak-row" @onclick="() => GoToPeak.InvokeAsync(row)">
+                            <td class="time">@row.PassUtcTime.ToLocalTime().ToString("HH:mm:ss.fff")</td>
+                            <td>@TimerName(row.TimerId)</td>
+                            <td>
+                                <MudTooltip Text="@LaneDetectionDisplay.Description(row.Verdict)">
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(accepted ? Color.Success : Color.Warning)">@LaneDetectionDisplay.Name(row.Verdict)</MudChip>
+                                </MudTooltip>
+                            </td>
+                            <td>@row.Height</td>
+                            <td>@(row.Typical > 0 ? $"{row.Height * 100 / row.Typical}%" : "–")</td>
+                            <td>@row.Duration.TotalMilliseconds.ToString("0") ms</td>
+                            <td style="text-align:right" @onclick:stopPropagation="true">
+                                @if (!accepted && (CanAddDetection?.Invoke(row) ?? true))
+                                {
+                                    <MudTooltip Text="Add a detection at this peak, on this timer">
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" StartIcon="@Icons.Material.Filled.Add" OnClick="() => AddDetectionAtPeak.InvokeAsync(row)">Add detection</MudButton>
+                                    </MudTooltip>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+            @if (ShownPeaks().Count() > _maximumRows)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary px-2">Showing the latest @_maximumRows.</MudText>
+            }
+        }
+    }
+</MudPaper>
+
+@code {
+    private const int _maximumRows = 100;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Detector> Timers { get; set; } = [];
+    [Parameter]
+    public LaneDetectionHistory Detection { get; set; } = LaneDetectionHistory.Empty;
+    /// <summary>The levels are still arriving, so the latest are what the timers see now.</summary>
+    [Parameter]
+    public bool IsLive { get; set; }
+    /// <summary>Whether each timer's latest state and levels are listed above the peaks.</summary>
+    [Parameter]
+    public bool ShowTimerLevels { get; set; } = true;
+    /// <summary>Whether a detection can be added at the peak here (such as only within a race); every peak if not given.</summary>
+    [Parameter]
+    public Func<LanePeakDetected, bool>? CanAddDetection { get; set; }
+    /// <summary>A peak was clicked, to show it on the charts.</summary>
+    [Parameter]
+    public EventCallback<LanePeakDetected> GoToPeak { get; set; }
+    /// <summary>Add a detection at a rejected peak was clicked.</summary>
+    [Parameter]
+    public EventCallback<LanePeakDetected> AddDetectionAtPeak { get; set; }
+
+    private bool _rejectedOnly;
+
+    private LaneDetectionStatus? LatestFor(Guid timerId)
+    {
+        for (int i = Detection.Levels.Count - 1; i >= 0; i--)
+        {
+            if (Detection.Levels[i].TimerId == timerId)
+            {
+                return Detection.Levels[i];
+            }
+        }
+        return null;
+    }
+
+    // Newest first
+    private IEnumerable<LanePeakDetected> ShownPeaks()
+        => Detection.Peaks.Where(x => !_rejectedOnly || x.Verdict != LanePeakVerdict.Accepted).OrderByDescending(x => x.PassUtcTime);
+
+    private string TimerName(Guid timerId) => Timers.FirstOrDefault(x => x.Id == timerId)?.Name ?? "Timer";
+}

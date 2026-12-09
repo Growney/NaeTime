@@ -8,6 +8,9 @@ public interface INodeTimingProtocol
 
     Task<ReceivedSignalStrengthIndicator?> WaitForNextReceivedSignalStrengthIndicatorAsync(CancellationToken cancellationToken);
     Task<Pass> WaitForNextPassAsync(CancellationToken cancellationToken);
+    /// <summary>Peaks the node found, passes and rejected ones (only from firmware with automatic detection).</summary>
+    Task<NodePeak?> WaitForNextPeakAsync(CancellationToken cancellationToken);
+    Task<NodeLaneDetectionStatus> WaitForNextDetectionStatusAsync(CancellationToken cancellationToken);
 
     /// <summary>Asks the node for its clock and adds the answer to <see cref="ClockSynchroniser"/>.</summary>
     /// <returns>False if the node didn't answer within <paramref name="timeout"/>.</returns>

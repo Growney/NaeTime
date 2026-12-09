@@ -13,6 +13,10 @@ public class RssiQueryClient : IRssiQueryHandler
         _http = http ?? throw new ArgumentNullException(nameof(http));
     }
 
+    public async Task<RssiStorage> GetRssiStorage()
+        => await _http.GetFromJsonAsync<RssiStorage>("/api/rssi/storage").ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The server returned no RSSI storage details.");
+
     public async Task<IReadOnlyList<RaceRssiSummary>> GetSessionRaceRssi(Guid sessionId)
         => await _http.GetFromJsonAsync<List<RaceRssiSummary>>($"/api/rssi/session/{sessionId}/races").ConfigureAwait(false) ?? [];
 
@@ -24,6 +28,9 @@ public class RssiQueryClient : IRssiQueryHandler
 
     public async Task<IReadOnlyList<RssiValue>> GetSessionLaneRssi(Guid sessionId, byte lane, DateTime fromUtcTime, DateTime toUtcTime)
         => await _http.GetFromJsonAsync<List<RssiValue>>($"/api/rssi/session/{sessionId}/lane/{lane}?fromMs={ToUnixMs(fromUtcTime)}&toMs={ToUnixMs(toUtcTime)}").ConfigureAwait(false) ?? [];
+
+    public async Task<LaneDetectionHistory> GetSessionLaneDetection(Guid sessionId, byte lane, DateTime fromUtcTime, DateTime toUtcTime)
+        => await _http.GetFromJsonAsync<LaneDetectionHistory>($"/api/rssi/session/{sessionId}/lane/{lane}/detection?fromMs={ToUnixMs(fromUtcTime)}&toMs={ToUnixMs(toUtcTime)}").ConfigureAwait(false) ?? LaneDetectionHistory.Empty;
 
     private static long ToUnixMs(DateTime utcTime)
         => new DateTimeOffset(DateTime.SpecifyKind(utcTime.Kind == DateTimeKind.Local ? utcTime.ToUniversalTime() : utcTime, DateTimeKind.Utc)).ToUnixTimeMilliseconds();

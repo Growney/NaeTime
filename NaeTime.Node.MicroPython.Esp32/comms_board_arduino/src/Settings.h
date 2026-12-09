@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "NodeConfig.h"
+#include "PeakDetector.h"
 
 struct LaneSettings {
     bool enabled;
@@ -33,6 +34,12 @@ void defaultLanes(LaneSettings lanes[node::LANE_COUNT]);
 
 bool loadLanes(LaneSettings lanes[node::LANE_COUNT]);
 bool saveLanes(const LaneSettings lanes[node::LANE_COUNT]);
+
+// Pass detection settings per lane, stored apart from LaneSettings so saved lanes
+// from before automatic detection still load. Invalid saved values are replaced
+// with the defaults. Returns false if nothing is saved.
+bool loadDetection(DetectionSettings detection[node::LANE_COUNT]);
+bool saveDetection(const DetectionSettings detection[node::LANE_COUNT]);
 
 bool loadNetwork(NetworkSettings& network);
 bool saveNetwork(const NetworkSettings& network);

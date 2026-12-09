@@ -147,6 +147,22 @@ public class NaeTimeNodeCommandClient : INaeTimeNodeCommandHandler
         return PostNoContentAsync(url);
     }
 
+    private static string DetectionQuery(NodeDetectionSettings s)
+        => $"isAutomatic={s.IsAutomatic.ToString().ToLowerInvariant()}&entryPercent={s.EntryPercent}&exitPercent={s.ExitPercent}&acceptPercent={s.AcceptPercent}&timingPercent={s.TimingPercent}"
+           + $"&minimumPeakHeight={s.MinimumPeakHeight}&poweredMargin={s.PoweredMargin}&flyingMovement={s.FlyingMovement}&mergeMilliseconds={s.MergeMilliseconds}";
+
+    public Task RequestLaneDetection(Guid id, byte lane, NodeDetectionSettings settings)
+        => PostNoContentAsync($"/api/node/request-lane-detection?id={id}&lane={lane}&{DetectionQuery(settings)}");
+
+    public Task ConfirmLaneDetection(Guid id, byte lane, NodeDetectionSettings settings)
+        => PostNoContentAsync($"/api/node/confirm-lane-detection?id={id}&lane={lane}&{DetectionQuery(settings)}");
+
+    public Task FailLaneDetectionConfiguration(Guid id, byte lane, NodeDetectionSettings settings, string reason)
+        => PostNoContentAsync($"/api/node/fail-lane-detection?id={id}&lane={lane}&{DetectionQuery(settings)}&reason={Uri.EscapeDataString(reason)}");
+
+    public Task RequestLaneDetectionReset(Guid id, byte lane)
+        => PostNoContentAsync($"/api/node/reset-lane-detection?id={id}&lane={lane}");
+
     public Task RequestAdcAttenuation(Guid id, byte attenuation)
     {
         var url = $"/api/node/request-adc-attenuation?id={id}&attenuation={attenuation}";

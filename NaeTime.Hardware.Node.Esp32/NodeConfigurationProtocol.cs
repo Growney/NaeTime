@@ -106,6 +106,84 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
         return SendWait(RecordType.CONFIGURE_ADC_ATTENUATION, finalisedData, token, false, _commandAckWaiting);
     }
 
+    public ValueTask<bool> SetLaneDetection(byte lane, NaeTime.Command.Abstractions.NodeDetectionSettings settings, CancellationToken token = default)
+    {
+        using MemoryStream memoryStream = new();
+        using BinaryWriter writer = new(memoryStream);
+
+        writer.Write(NodeProtocol.START_OF_RECORD);
+        writer.WriteRecordType(RecordType.CONFIGURE_LANE_DETECTION);
+        writer.Write(lane);
+        NodeDetectionSettingsFormat.Write(writer, settings);
+        writer.Write(NodeProtocol.END_OF_RECORD);
+        byte[] finalisedData = memoryStream.FinalisePacketData();
+
+        return SendWait<bool>(RecordType.CONFIGURE_LANE_DETECTION, lane, finalisedData, token, _commandLaneAckWaiting);
+    }
+
+    public ValueTask<bool> ResetLaneDetection(byte lane, CancellationToken token = default)
+    {
+        using MemoryStream memoryStream = new();
+        using BinaryWriter writer = new(memoryStream);
+
+        writer.Write(NodeProtocol.START_OF_RECORD);
+        writer.WriteRecordType(RecordType.RESET_LANE_DETECTION);
+        writer.Write(lane);
+        writer.Write(NodeProtocol.END_OF_RECORD);
+        byte[] finalisedData = memoryStream.FinalisePacketData();
+
+        return SendWait<bool>(RecordType.RESET_LANE_DETECTION, lane, finalisedData, token, _commandLaneAckWaiting);
+    }
+
+    public async ValueTask<IReadOnlyList<NaeTimeNodeLaneDetection>?> GetLaneDetection(IEnumerable<byte> laneIds, TimeSpan timeout, CancellationToken token = default)
+    {
+        using MemoryStream memoryStream = new();
+        using BinaryWriter writer = new(memoryStream);
+
+        writer.Write(NodeProtocol.START_OF_RECORD);
+        writer.WriteRecordType(RecordType.REQUEST_LANE_DETECTION);
+        byte lanes = 0;
+        foreach (byte lane in laneIds)
+        {
+            if (lane < 8)
+            {
+                lanes |= (byte)(1 << lane);
+            }
+        }
+        writer.Write(lanes);
+        writer.Write(NodeProtocol.END_OF_RECORD);
+        byte[] finalisedData = memoryStream.FinalisePacketData();
+
+        // Firmware that predates automatic detection never replies, so don't wait the full command timeout
+        using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeoutSource.CancelAfter(timeout);
+
+        byte[] responseData;
+        try
+        {
+            responseData = await SendWait(RecordType.REQUEST_LANE_DETECTION, finalisedData, timeoutSource.Token, Array.Empty<byte>(), _commandDataWaiting).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return null;
+        }
+
+        if (responseData.Length == 0)
+        {
+            return null;
+        }
+
+        List<NaeTimeNodeLaneDetection> detections = new();
+        ReadOnlySpanReader<byte> responseReader = new(responseData);
+        int count = responseData.Length / (1 + NodeDetectionSettingsFormat.Size);
+        for (int i = 0; i < count; i++)
+        {
+            byte lane = responseReader.ReadByte();
+            detections.Add(new NaeTimeNodeLaneDetection(lane, NodeDetectionSettingsFormat.Read(ref responseReader)));
+        }
+        return detections;
+    }
+
     public async ValueTask<NaeTimeNodeConfiguration?> GetNodeConfiguration(CancellationToken token = default)
     {
         using MemoryStream memoryStream = new();
@@ -280,7 +358,9 @@ public class NodeConfigurationProtocol(INodeCommunication nodeCommunication) : I
             or RecordType.CONFIGURE_LANE_ENTRY_THRESHOLD
             or RecordType.CONFIGURE_LANE_EXIT_THRESHOLD
             or RecordType.CONFIGURE_LANE_ENABLED
-            or RecordType.CONFIGURE_LANE_PASS_COLOUR => true,
+            or RecordType.CONFIGURE_LANE_PASS_COLOUR
+            or RecordType.CONFIGURE_LANE_DETECTION
+            or RecordType.RESET_LANE_DETECTION => true,
             _ => false
         };
     }

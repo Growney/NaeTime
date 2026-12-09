@@ -25,7 +25,7 @@ constexpr int64_t MEDIAN_DELAY_US = (node::RSSI_MEDIAN_WINDOW / 2) * LANE_PERIOD
 constexpr UBaseType_t TASK_PRIORITY = configMAX_PRIORITIES - 2;
 constexpr uint32_t TASK_STACK = 6144;
 constexpr BaseType_t TASK_CORE = 1;
-constexpr size_t PASS_QUEUE_LENGTH = 64;
+constexpr size_t PEAK_QUEUE_LENGTH = 64;
 
 static_assert(node::ADC_TOTAL_SAMPLE_HZ % (node::MODULE_COUNT * node::ADC_OVERSAMPLE) == 0,
               "ADC_TOTAL_SAMPLE_HZ must divide evenly into modules and oversampling");
@@ -74,8 +74,8 @@ bool RssiSampler::begin(uint8_t attenuation) {
     if (!isValidAttenuation(attenuation)) attenuation = node::DEFAULT_ADC_ATTENUATION;
     requestedAttenuation_.store(attenuation);
 
-    passQueue_ = xQueueCreate(PASS_QUEUE_LENGTH, sizeof(PassEvent));
-    if (passQueue_ == nullptr) return false;
+    peakQueue_ = xQueueCreate(PEAK_QUEUE_LENGTH, sizeof(PeakEvent));
+    if (peakQueue_ == nullptr) return false;
 
     // The ADC is started by the sampling task, not here: adc_continuous_start()
     // takes the ADC unit mutex and adc_continuous_stop() releases it, and a
@@ -155,6 +155,8 @@ void RssiSampler::resetLaneStates() {
         lane.oversampleSum = 0;
         lane.oversampleCount = 0;
         lane.active = false;
+        // A new attenuation changes every level, so start learning again
+        lane.detector.reset();
     }
     for (int8_t& lane : lastRoutedLane_) lane = -1;
 }
@@ -268,7 +270,7 @@ void RssiSampler::processConversion(int lane, uint32_t raw, int64_t timeUs) {
         state.active = false;
         state.oversampleSum = 0;
         state.oversampleCount = 0;
-        state.inPass = false;
+        state.detector.reset();
         inPass_[lane].store(false, std::memory_order_relaxed);
         return;
     }
@@ -338,25 +340,34 @@ void RssiSampler::processLaneSample(int lane, uint16_t value, int64_t timeUs) {
         rssiTimeUs = uint64_t(timeUs > MEDIAN_DELAY_US ? timeUs - MEDIAN_DELAY_US : 0);
     }
 
-    // Pass detection, same rules as PeakDetector in devices/rssi.py
-    if (!state.inPass) {
-        if (rssi > entry_[lane].load(std::memory_order_relaxed)) {
-            state.inPass = true;
-            state.passStartUs = rssiTimeUs;
-        }
-    } else if (rssi < exit_[lane].load(std::memory_order_relaxed)) {
-        state.inPass = false;
-        state.passCount++;
-        const PassEvent event = {uint8_t(lane), state.passCount, state.passStartUs, rssiTimeUs};
-        if (xQueueSend(passQueue_, &event, 0) != pdTRUE) {
+    // Pass detection
+    const uint16_t manualEntry = entry_[lane].load(std::memory_order_relaxed);
+    const uint16_t manualExit = exit_[lane].load(std::memory_order_relaxed);
+    const bool simulated = simulating_[lane].load(std::memory_order_relaxed);
+    PeakEvent event;
+    if (state.detector.addSample(rssi, rssiTimeUs, simulated, state.settings, manualEntry, manualExit, event.result)) {
+        if (event.result.verdict == PeakVerdict::Accepted) state.passCount++;
+        event.lane = uint8_t(lane);
+        event.passCount = state.passCount;
+        if (xQueueSend(peakQueue_, &event, 0) != pdTRUE) {
             // Queue full means nothing is draining it; drop the event rather than block sampling
         }
     }
     // Lets RadioManager keep a shared module on this lane until the pass ends
-    inPass_[lane].store(state.inPass, std::memory_order_relaxed);
+    inPass_[lane].store(state.detector.inPass(), std::memory_order_relaxed);
+    const DetectorStatus status = state.detector.status(state.settings, manualEntry, manualExit);
 
     portENTER_CRITICAL(&lock_);
     LaneShared& shared = shared_[lane];
+    shared.status = status;
+    if (shared.settingsPending) {
+        state.settings = shared.pendingSettings;
+        shared.settingsPending = false;
+    }
+    if (shared.resetPending) {
+        state.detector.reset();
+        shared.resetPending = false;
+    }
     shared.latest = rssi;
     shared.latestTimeUs = rssiTimeUs;
     if (!shared.hasPeak || rssi > shared.peak) {
@@ -380,6 +391,30 @@ void RssiSampler::setExitThreshold(int lane, uint16_t threshold) {
     if (lane >= 0 && lane < node::LANE_COUNT) exit_[lane].store(threshold);
 }
 
+void RssiSampler::setDetectionSettings(int lane, const DetectionSettings& settings) {
+    if (lane < 0 || lane >= node::LANE_COUNT) return;
+    portENTER_CRITICAL(&lock_);
+    shared_[lane].pendingSettings = settings;
+    shared_[lane].settingsPending = true;
+    portEXIT_CRITICAL(&lock_);
+}
+
+void RssiSampler::resetDetection(int lane) {
+    if (lane < 0 || lane >= node::LANE_COUNT) return;
+    portENTER_CRITICAL(&lock_);
+    shared_[lane].resetPending = true;
+    portEXIT_CRITICAL(&lock_);
+}
+
+DetectorStatus RssiSampler::detectionStatus(int lane) {
+    DetectorStatus status = {};
+    if (lane < 0 || lane >= node::LANE_COUNT) return status;
+    portENTER_CRITICAL(&lock_);
+    status = shared_[lane].status;
+    portEXIT_CRITICAL(&lock_);
+    return status;
+}
+
 bool RssiSampler::setAttenuation(uint8_t attenuation) {
     if (!isValidAttenuation(attenuation)) return false;
     requestedAttenuation_.store(attenuation);
@@ -400,8 +435,8 @@ LaneReading RssiSampler::takeReport(int lane) {
     return reading;
 }
 
-bool RssiSampler::popPassEvent(PassEvent& event) {
-    return passQueue_ != nullptr && xQueueReceive(passQueue_, &event, 0) == pdTRUE;
+bool RssiSampler::popPeakEvent(PeakEvent& event) {
+    return peakQueue_ != nullptr && xQueueReceive(peakQueue_, &event, 0) == pdTRUE;
 }
 
 bool RssiSampler::injectRawValues(int lane, std::vector<uint16_t>&& values) {

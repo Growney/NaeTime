@@ -29,6 +29,7 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
     private Field<ushort?> _entryThreshold = new();
     private Field<ushort?> _exitThreshold = new();
     private Field<uint?> _passColour = new();
+    private Field<NaeTimeNodeLaneDetectionSettings?> _detection = new();
 
     private LaneStatus _status = LaneStatus.Pending;
 
@@ -92,8 +93,19 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
         _passColour.ConfirmedValue = changed.Colour;
     }
 
+    private void When(NaeTimeNodeLaneDetectionRequested changed)
+    {
+        _detection.RequestedValue = changed.Settings;
+    }
+
+    private void When(NaeTimeNodeLaneDetectionConfigured changed)
+    {
+        _detection.ConfirmedValue = changed.Settings;
+    }
+
     private void When(NaeTimeNodeConfigurationUnconfirmed _)
     {
+        _detection.ConfirmedValue = null;
         _passColour.ConfirmedValue = null;
         _isEnabled.ConfirmedValue = null;
         _bandId.ConfirmedValue = null;
@@ -282,6 +294,47 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
         {
             CheckAndRaiseConfirmed();
         }
+    }
+
+    public void RequestLaneDetection(NaeTimeNodeLaneDetectionSettings settings)
+    {
+        ThrowIfIdNotSet();
+        Raise(new NaeTimeNodeLaneDetectionRequested(Id.SessionId, Id.LaneId, settings));
+        CheckAndRaisePending();
+    }
+
+    public void ConfirmLaneDetection(NaeTimeNodeLaneDetectionSettings settings)
+    {
+        ThrowIfIdNotSet();
+
+        if (_detection.ConfirmedValue != settings)
+        {
+            Raise(new NaeTimeNodeLaneDetectionConfigured(Id.SessionId, Id.LaneId, settings));
+        }
+
+        if (_detection.RequestedValue != null && _detection.RequestedValue != settings)
+        {
+            Raise(new NaeTimeNodeLaneDetectionMismatch(Id.SessionId, Id.LaneId, _detection.RequestedValue, settings));
+            CheckAndRaiseMismatch();
+        }
+        else
+        {
+            CheckAndRaiseConfirmed();
+        }
+    }
+
+    public void FailLaneDetectionConfiguration(NaeTimeNodeLaneDetectionSettings settings, string reason)
+    {
+        ThrowIfIdNotSet();
+
+        Raise(new NaeTimeNodeLaneDetectionConfigurationFailed(Id.SessionId, Id.LaneId, settings, reason));
+        CheckAndRaiseMismatch();
+    }
+
+    public void RequestLearningReset()
+    {
+        ThrowIfIdNotSet();
+        Raise(new NaeTimeNodeLaneLearningResetRequested(Id.SessionId, Id.LaneId));
     }
 
     public void FailLanePassColourConfiguration(uint colour, string reason)

@@ -87,6 +87,15 @@
         await JSRuntime.InvokeVoidAsync("setLineValue", line, newValue);
     }
 
+    public async Task ShowHorizontalLine(string lineKey, bool show)
+    {
+        if (!_horizontalLines.TryGetValue(lineKey, out var line))
+        {
+            return;
+        }
+        await JSRuntime.InvokeVoidAsync("showHideHorizontalLine", line, show);
+    }
+
     public async ValueTask DisposeAsync()
     {
         foreach(var _horizontalLine in _horizontalLines.Values)

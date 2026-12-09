@@ -49,6 +49,16 @@ internal class NaeTimeNodeLaneConfigurationResyncBackgroundService(ILogger<NaeTi
             await commandHandler.ConfirmLanePassColour(timerId, laneConfiguration.Lane, laneConfiguration.PassColour);
         }
 
+        // Firmware that predates automatic detection doesn't reply (after a short wait)
+        IReadOnlyList<NaeTimeNodeLaneDetection>? detections = await connection.GetLaneDetections();
+        if (detections != null)
+        {
+            foreach (NaeTimeNodeLaneDetection detection in detections)
+            {
+                await commandHandler.ConfirmLaneDetection(timerId, detection.Lane, detection.Settings);
+            }
+        }
+
         // Read after the lanes so firmware that predates node configuration (and never replies) doesn't hold up the lane resync
         NaeTimeNodeConfiguration? nodeConfiguration = await connection.GetNodeConfiguration();
         if (nodeConfiguration != null)

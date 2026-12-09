@@ -51,6 +51,11 @@
                            Size="Size.Small"
                            Href="@($"/open-practice/{Session.Id}/lane/{LaneId}/rssi")" />
         </MudTooltip>
+        <MudTooltip Text="Tune this lane on every timer on the track, with its live and recent RSSI and pass detection">
+            <MudIconButton Icon="@Icons.Material.Filled.Tune"
+                           Size="Size.Small"
+                           Href="@($"/open-practice/{Session.Id}/tuner?lane={LaneId}")" />
+        </MudTooltip>
         <MudTooltip Text="@(_lane.IsEnabled ? "Lane enabled" : "Lane disabled")">
             <MudSwitch Color="Color.Primary" T="bool" Value="_lane.IsEnabled" ValueChanged="x => EnabledChanged(x)" Class="lane-switch" />
         </MudTooltip>
@@ -155,6 +160,8 @@
                     <MudTooltip Text="@($"{detectorName}: click to tune")">
                         <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.TimerStatus TimerId=detectorId LaneId=LaneId OnClicked="ToggleTuningTimer"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.TimerStatus>
                     </MudTooltip>
+                    <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.LaneActivityIndicator TimerId=detectorId LaneId=LaneId />
+
                     <MudTooltip Text="@($"Trigger a manual detection on {detectorName}")">
                         <MudIconButton Icon="@Icons.Material.Filled.TouchApp" Size="Size.Small" Color="Color.Success" OnClick="() => TriggerDetection(detectorId)" />
                     </MudTooltip>

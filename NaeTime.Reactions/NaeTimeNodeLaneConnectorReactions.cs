@@ -55,6 +55,21 @@ public class NaeTimeNodeLaneConnectorReactions
     private Task When(NaeTimeNodeAdcAttenuationMismatch mismatch)
         => PublishAdcAttenuationChangeRequested(mismatch.TimerId, mismatch.DesiredAttenuation);
 
+    private Task When(NaeTimeNodeLaneDetectionRequested requested)
+        => PublishDetectionChangeRequested(requested.TimerId, requested.Lane, requested.Settings);
+    private Task When(NaeTimeNodeLaneDetectionMismatch mismatch)
+        => PublishDetectionChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.Desired);
+
+    private async Task When(NaeTimeNodeLaneLearningResetRequested requested)
+    {
+        await _eventChannel.PublishAsync(new NaeTimeNodeLaneDetectionResetRequested(requested.TimerId, requested.Lane));
+    }
+
+    private async Task PublishDetectionChangeRequested(Guid timerId, byte lane, NaeTimeNodeLaneDetectionSettings s)
+    {
+        await _eventChannel.PublishAsync(new NaeTimeNodeLaneDetectionChangeRequested(timerId, lane, s.IsAutomatic, s.EntryPercent, s.ExitPercent, s.AcceptPercent, s.TimingPercent, s.MinimumPeakHeight, s.PoweredMargin, s.FlyingMovement, s.MergeMilliseconds));
+    }
+
     private async Task PublishAdcAttenuationChangeRequested(Guid timerId, byte attenuation)
     {
         await _eventChannel.PublishAsync(new NaeTimeNodeAdcAttenuationChangeRequested(timerId, attenuation));

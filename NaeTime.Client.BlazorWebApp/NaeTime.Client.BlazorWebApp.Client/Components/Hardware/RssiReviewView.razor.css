@@ -52,3 +52,22 @@
     background: rgba(0, 0, 0, 0.45);
     border: 1px solid rgba(255, 255, 255, 0.45);
 }
+
+.levels-legend {
+    align-items: center;
+    margin: 2px 0 4px;
+}
+
+.legend-level {
+    display: inline-block;
+    width: 18px;
+    height: 0;
+    margin-right: 4px;
+    vertical-align: middle;
+}
+
+.legend-mark {
+    display: inline-block;
+    margin-right: 3px;
+    font-weight: bold;
+}

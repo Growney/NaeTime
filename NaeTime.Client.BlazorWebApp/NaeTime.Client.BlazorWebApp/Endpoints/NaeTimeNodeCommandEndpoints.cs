@@ -6,6 +6,21 @@ namespace NaeTime.Client.BlazorWebApp.Endpoints;
 
 public static class NaeTimeNodeCommandEndpoints
 {
+    // The query string NaeTimeNodeCommandClient sends detection settings as
+    public record struct DetectionSettingsQuery(
+        [FromQuery] bool IsAutomatic,
+        [FromQuery] byte EntryPercent,
+        [FromQuery] byte ExitPercent,
+        [FromQuery] byte AcceptPercent,
+        [FromQuery] byte TimingPercent,
+        [FromQuery] ushort MinimumPeakHeight,
+        [FromQuery] ushort PoweredMargin,
+        [FromQuery] ushort FlyingMovement,
+        [FromQuery] ushort MergeMilliseconds)
+    {
+        public readonly NodeDetectionSettings ToSettings() => new(IsAutomatic, EntryPercent, ExitPercent, AcceptPercent, TimingPercent, MinimumPeakHeight, PoweredMargin, FlyingMovement, MergeMilliseconds);
+    }
+
     public static void MapNaeTimeNodeCommandHandlerEndpoints(this WebApplication app)
     {
         app.MapPost("/api/node/configure-serial-esp32", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] string name, [FromQuery] string port, [FromQuery] int lanes) =>
@@ -151,6 +166,36 @@ public static class NaeTimeNodeCommandEndpoints
         app.MapPost("/api/node/fail-pass-colour", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] uint colour, [FromQuery] string reason) =>
         {
             await handler.FailLanePassColourConfiguration(id, (byte)lane, colour, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/request-lane-detection", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [AsParameters] DetectionSettingsQuery query) =>
+        {
+            NodeDetectionSettings settings = query.ToSettings();
+            string? error = settings.GetValidationError();
+            if (error != null)
+            {
+                return Results.BadRequest(error);
+            }
+            await handler.RequestLaneDetection(id, (byte)lane, settings).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/confirm-lane-detection", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [AsParameters] DetectionSettingsQuery query) =>
+        {
+            await handler.ConfirmLaneDetection(id, (byte)lane, query.ToSettings()).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/fail-lane-detection", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [AsParameters] DetectionSettingsQuery query, [FromQuery] string reason) =>
+        {
+            await handler.FailLaneDetectionConfiguration(id, (byte)lane, query.ToSettings(), reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/reset-lane-detection", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane) =>
+        {
+            await handler.RequestLaneDetectionReset(id, (byte)lane).ConfigureAwait(false);
             return Results.NoContent();
         });
 
