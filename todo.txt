@@ -1,0 +1,26 @@
+Better tuning screen
+- Set all thresholds at once
+- View longer graph
+
+Better peak detection
+
+LED gate control
+
+Noise floor investigation
+
+Goggle backpack OSD improvements
+
+Fix Multi Lane Module implementation
+
+Don't require min / max on session create
+
+Node OTA updates, from software ?
+
+More session types
+- Practice
+- Qualification
+	- Different results
+- Finals
+	- Different formats
+
+- Seeding
