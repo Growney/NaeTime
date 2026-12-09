@@ -52,7 +52,7 @@ public class NodeTimingProtocol : INodeTimingProtocol
             ulong rssiReadTime = recordReader.ReadUInt64();
             ushort rssi = recordReader.ReadUInt16();
 
-            _receivedSignalStrengthIndicators.Enqueue(new ReceivedSignalStrengthIndicator(currentLane, rssi, rssiReadTime));
+            _receivedSignalStrengthIndicators.Enqueue(new ReceivedSignalStrengthIndicator(currentLane, rssi, rssiReadTime, DateTime.UtcNow));
         }
     }
 

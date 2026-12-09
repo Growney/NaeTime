@@ -118,7 +118,7 @@ internal class NodeConnection : INodeConnection
 
                 ReceivedSignalStrengthIndicator status = rssi.Value;
 
-                _rssiChannel.AppendRssi(_timerId, status.Lane, status.Level, _softwareTimer.ElapsedMilliseconds, status.RealTimeClockTime);
+                _rssiChannel.AppendRssi(_timerId, status.Lane, status.Level, _softwareTimer.ElapsedMilliseconds, status.RealTimeClockTime, status.UtcTime);
             }
             catch
             {

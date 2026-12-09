@@ -134,7 +134,7 @@ internal class LapRFConnection : ILapRFConnection
 
                 ReceivedSignalStrengthIndicator status = nullableStatus.Value;        
 
-                _rssiChannel.AppendRssi(_timerId, status.LaneId, status.Level, _softwareTimer.ElapsedMilliseconds, status.RealTimeClockTime);
+                _rssiChannel.AppendRssi(_timerId, status.LaneId, status.Level, _softwareTimer.ElapsedMilliseconds, status.RealTimeClockTime, status.UtcNow);
 
             }
             catch

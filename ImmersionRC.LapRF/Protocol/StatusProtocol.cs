@@ -62,7 +62,7 @@ internal class StatusProtocol : IStatusProtocol, IDisposable
                     float receivedSignalStrengthIndicator = recordReader.ReadSingle();
                     if (currentTransponderId != null)
                     {
-                        AddReceivedSignalStrengthIndicator(new ReceivedSignalStrengthIndicator(LapRFProtocol.GetLaneId(currentTransponderId.Value), receivedSignalStrengthIndicator, currentTimestamp));
+                        AddReceivedSignalStrengthIndicator(new ReceivedSignalStrengthIndicator(LapRFProtocol.GetLaneId(currentTransponderId.Value), receivedSignalStrengthIndicator, currentTimestamp, DateTime.UtcNow));
                         currentTransponderId = null;
                     }
 

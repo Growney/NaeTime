@@ -11,13 +11,15 @@ public struct RssiValue
     public float Rssi { get; }
     public long SoftwareTime { get; }
     public ulong? HardwareTime { get; }
+    public DateTime UtcTime { get; }
 
-    public RssiValue(Guid timerId, byte lane, float rssi, long softwareTime, ulong? hardwareTime)
+    public RssiValue(Guid timerId, byte lane, float rssi, long softwareTime, ulong? hardwareTime, DateTime utcTime)
     {
         TimerId = timerId;
         Lane = lane;
         Rssi = rssi;
         SoftwareTime = softwareTime;
         HardwareTime = hardwareTime;
+        UtcTime = utcTime;
     }
 }

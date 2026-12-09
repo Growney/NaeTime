@@ -68,7 +68,7 @@
                 return;
             }
 
-            await _rssiChart.AddSeriesValue("rssi", DateTime.Now, rssi.Rssi);
+            await _rssiChart.AddSeriesValue("rssi", rssi.UtcTime, rssi.Rssi);
         }
         catch
         {
