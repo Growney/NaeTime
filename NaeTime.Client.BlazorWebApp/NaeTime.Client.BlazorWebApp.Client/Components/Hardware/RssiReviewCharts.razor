@@ -1,15 +1,32 @@
 @using NaeTime.Query.Abstractions.Models
 @implements IAsyncDisposable
 
-@* Stored RSSI for one lane, one chart per timer, using the same chart as the live RSSI (see RssiChart) but scrolled through
-   rather than streamed. The charts scroll and zoom together, with the lane's detections marked on the timer they came from. *@
+@* Stored RSSI for one lane, using the same chart as the live RSSI (see RssiChart) but scrolled through rather than streamed:
+   either every timer stacked on one chart, or one chart per timer, which scroll and zoom together. The lane's detections are
+   marked on the timer they came from. *@
 <div class="rssi-review-charts">
-    @foreach (Detector timer in Timers)
+    @if (Stacked)
     {
-        <div @key="timer.Id" class="rssi-review-chart">
-            <div class="rssi-review-chart-name">@(timer.Name ?? "Timer")</div>
-            <canvas @ref="_canvases[timer.Id]" style="width:100%; height:@(ChartHeight)px; touch-action: pan-y; cursor: crosshair; display:block"></canvas>
+        <div class="rssi-review-chart">
+            <canvas @ref="_stackedCanvas" style="width:100%; height:@(StackedChartHeight)px; touch-action: pan-y; cursor: crosshair; display:block"></canvas>
         </div>
+        <div class="rssi-review-legend">
+            @for (int i = 0; i < Timers.Count; i++)
+            {
+                <span><span class="rssi-review-swatch" style="background:@TimerColour(i)"></span>@TimerName(Timers[i])</span>
+            }
+        </div>
+    }
+    else
+    {
+        @for (int i = 0; i < Timers.Count; i++)
+        {
+            Detector timer = Timers[i];
+            <div @key="timer.Id" class="rssi-review-chart">
+                <div class="rssi-review-chart-name"><span class="rssi-review-swatch" style="background:@TimerColour(i)"></span>@TimerName(timer)</div>
+                <canvas @ref="_canvases[timer.Id]" style="width:100%; height:@(ChartHeight)px; touch-action: pan-y; cursor: crosshair; display:block"></canvas>
+            </div>
+        }
     }
 </div>
 
@@ -34,9 +51,26 @@
     /// <summary>A shaded span of the charts; <paramref name="End"/> is null when it runs on past the end.</summary>
     public record ReviewRegion(DateTime Start, DateTime? End, string? Label, ReviewRegionKind Kind);
 
+    // Each timer's line colour, by its place in Timers, so a timer keeps its colour whichever way the charts are laid out. Blue,
+    // orange, aqua, violet, magenta: checked to be told apart with colour blindness on the dark charts, and clear of the green,
+    // red and amber that mark valid, invalid and new detections. Any timers past these are grey, named in the legend and labels.
+    private static readonly string[] _timerColours = ["#338ced", "#e76624", "#00a888", "#9887ef", "#e24d8b"];
+    private const string ExtraTimerColour = "#9c9c9c";
+
     /// <summary>The timers to show, in the order to show them. Fixed once shown: give the component a new key to change them.</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<Detector> Timers { get; set; } = [];
+
+    /// <summary>
+    /// Every timer's readings on one chart, to the same scale, rather than a chart per timer. Fixed once shown: give the component
+    /// a new key to change it.
+    /// </summary>
+    [Parameter]
+    public bool Stacked { get; set; }
+
+    /// <summary>The span to show first, such as what was in view before the layout changed; otherwise the whole range is fitted.</summary>
+    [Parameter]
+    public (DateTime Start, DateTime End)? InitialView { get; set; }
 
     /// <summary>The readings to show, from any of the timers, placed by the clock being reviewed.</summary>
     [Parameter]
@@ -64,8 +98,13 @@
     [Parameter]
     public PendingDetection? Pending { get; set; }
 
+    /// <summary>The height of each timer's chart.</summary>
     [Parameter]
     public int ChartHeight { get; set; } = 180;
+
+    /// <summary>The height of the chart with every timer stacked on it.</summary>
+    [Parameter]
+    public int StackedChartHeight { get; set; } = 340;
 
     /// <summary>A detection marker was clicked.</summary>
     [Parameter]
@@ -83,6 +122,7 @@
     private IJSRuntime JSRuntime { get; set; } = null!;
 
     private readonly Dictionary<Guid, ElementReference> _canvases = new();
+    private ElementReference _stackedCanvas;
     private DotNetObjectReference<RssiReviewCharts>? _reference;
     private IJSObjectReference? _review;
 
@@ -101,9 +141,16 @@
         {
             _reference = DotNetObjectReference.Create(this);
             _review = await JSRuntime.InvokeAsync<IJSObjectReference>("rssiReview.create", _reference);
-            foreach (Detector timer in Timers)
+            if (Stacked)
             {
-                await JSRuntime.InvokeVoidAsync("rssiReview.addChart", _review, timer.Id.ToString(), _canvases[timer.Id]);
+                await JSRuntime.InvokeVoidAsync("rssiReview.addChart", _review, _stackedCanvas, Timers.Select(ChartTimer).ToArray());
+            }
+            else
+            {
+                for (int i = 0; i < Timers.Count; i++)
+                {
+                    await JSRuntime.InvokeVoidAsync("rssiReview.addChart", _review, _canvases[Timers[i].Id], new[] { ChartTimer(Timers[i], i) });
+                }
             }
             await JSRuntime.InvokeVoidAsync("rssiReview.setSelected", _review, null);
         }
@@ -125,7 +172,8 @@
         if (RangeKey != _shownRangeKey)
         {
             _shownRangeKey = RangeKey;
-            await ShowRangeAsync(RangeStart, RangeEnd);
+            (DateTime start, DateTime end) = firstRender && InitialView.HasValue ? InitialView.Value : (RangeStart, RangeEnd);
+            await ShowRangeAsync(start, end);
         }
         if (!ReferenceEquals(Detections, _shownDetections))
         {
@@ -219,6 +267,12 @@
                 Timeline.GetSegments(timer.Id).Select(x => new { start = x.StartChartMs, end = x.EndChartMs, offset = x.OffsetMs }).ToArray());
         }
     }
+
+    public static string TimerColour(int index) => index >= 0 && index < _timerColours.Length ? _timerColours[index] : ExtraTimerColour;
+
+    private static string TimerName(Detector timer) => timer.Name ?? "Timer";
+
+    private static object ChartTimer(Detector timer, int index) => new { id = timer.Id.ToString(), name = TimerName(timer), colour = TimerColour(index) };
 
     public static double ToMs(DateTime utcTime) => RssiTimeline.ToMs(utcTime);
 

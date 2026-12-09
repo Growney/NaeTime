@@ -1,13 +1,16 @@
 // Reviewing stored RSSI against detections.
 // Uses the same Smoothie chart (and line style) as the live RSSI charts in charts.js, but renders it at a chosen time rather than
-// streaming, then draws the detections over it. A review holds one chart per timer; they share one view so they scroll and zoom
-// together. Drag to scroll, use the wheel to zoom (shift + wheel to scroll), click a detection to pick it, click anywhere else
-// to pick that time. Picks and view changes are passed back to .NET.
+// streaming, then draws the detections over it. A review holds one or more charts, each showing one or more timers' lines (one
+// chart per timer, or every timer stacked on one chart); they share one view so they scroll and zoom together. Drag to scroll,
+// use the wheel to zoom (shift + wheel to scroll), click a detection to pick it, click anywhere else to pick that time on the
+// timer whose line is nearest. Picks and view changes are passed back to .NET.
 window.rssiReview = (function () {
     'use strict';
 
-    // As addRssiLine in charts.js, so the review looks like the live charts.
-    var lineStyle = { lineWidth: 2, strokeStyle: '#0080ff', fillStyle: 'rgba(0,0,0,0.17)' };
+    // As addRssiLine in charts.js, so the review looks like the live charts. Stacked lines aren't filled, so they don't hide
+    // each other.
+    var lineWidth = 2;
+    var lineFill = 'rgba(0,0,0,0.17)';
     var colours = {
         valid: '#4caf50',
         invalid: '#f44336',
@@ -53,10 +56,16 @@ window.rssiReview = (function () {
         return withMillis ? text + '.' + pad(millis, 3) : text;
     }
 
-    // The chart's clock segment covering chart time t (or the nearest); null when the chart is placed by UTC.
-    function segmentAt(entry, t) {
-        var segments = entry.clock.segments;
-        if (entry.clock.mode === 'utc' || segments.length === 0) {
+    // The clock a chart's grid is labelled by: its timer's own, or with several timers stacked on it the wall clock, which every
+    // timer's clock is lined up with.
+    function chartClock(entry) {
+        return entry.lines.length === 1 ? entry.lines[0].clock : { mode: 'utc', segments: [] };
+    }
+
+    // The clock segment covering chart time t (or the nearest); null when placed by UTC.
+    function segmentAt(clock, t) {
+        var segments = clock.segments;
+        if (clock.mode === 'utc' || segments.length === 0) {
             return null;
         }
         var best = segments[0], bestDistance = Infinity;
@@ -71,9 +80,9 @@ window.rssiReview = (function () {
         return best;
     }
 
-    // Chart time t as the chart's own clock reads it.
-    function formatClock(entry, t, withMillis) {
-        var segment = segmentAt(entry, t);
+    // Chart time t as the clock reads it.
+    function formatClock(clock, t, withMillis) {
+        var segment = segmentAt(clock, t);
         return segment ? formatElapsed(t - segment.offset, withMillis) : formatTime(t, withMillis);
     }
 
@@ -161,9 +170,11 @@ window.rssiReview = (function () {
 
         // Smoothie throws away points that scroll off the left of the chart, so give it just the visible points each time.
         var from = review.viewEnd - chartWidth * millisPerPixel;
-        var first = Math.max(0, lowerBound(entry.data, from) - 1);
-        var last = Math.min(entry.data.length, lowerBound(entry.data, review.viewEnd) + 1);
-        entry.series.data = entry.data.slice(first, last);
+        entry.lines.forEach(function (line) {
+            var first = Math.max(0, lowerBound(line.data, from) - 1);
+            var last = Math.min(line.data.length, lowerBound(line.data, review.viewEnd) + 1);
+            line.series.data = line.data.slice(first, last);
+        });
 
         // Smoothie skips a render at the same time as the last one; the detections may have changed so always draw.
         chart.lastChartTimestamp = null;
@@ -184,13 +195,58 @@ window.rssiReview = (function () {
         return edgeTime(entry) - (entry.chart.clientWidth - x) * review.millisPerPixel;
     }
 
-    function drawLabel(context, text, x, y, colour, chartWidth) {
+    // Where a reading is drawn on the chart, as Smoothie scaled it.
+    function valueToY(entry, value) {
+        var chart = entry.chart;
+        if (!chart.currentValueRange) {
+            return chart.clientHeight / 2;
+        }
+        return chart.clientHeight * (1 - (value - chart.currentVisMinValue) / chart.currentValueRange);
+    }
+
+    // A label on a dark backing; a swatch, when given, marks the timer it's about.
+    function drawLabel(context, text, x, y, colour, chartWidth, swatch) {
+        var swatchWidth = swatch ? 9 : 0;
         var textWidth = context.measureText(text).width;
-        var left = Math.min(Math.max(0, x + 3), chartWidth - textWidth - 6);
+        var boxWidth = textWidth + 6 + swatchWidth;
+        var left = Math.min(Math.max(0, x + 3), chartWidth - boxWidth);
         context.fillStyle = colours.labelBackground;
-        context.fillRect(left, y, textWidth + 6, 15);
+        context.fillRect(left, y, boxWidth, 15);
+        if (swatch) {
+            context.fillStyle = swatch;
+            context.fillRect(left + 3, y + 3, 6, 9);
+        }
         context.fillStyle = colour;
-        context.fillText(text, left + 3, y + 11);
+        context.fillText(text, left + 3 + swatchWidth, y + 11);
+    }
+
+    function lineOf(entry, timerId) {
+        for (var i = 0; i < entry.lines.length; i++) {
+            if (entry.lines[i].timerId === timerId) {
+                return entry.lines[i];
+            }
+        }
+        return null;
+    }
+
+    // Sets the chart's scale to fit every reading of its timers in the period, so the lines don't jump about as it's scrolled,
+    // and stacked timers are drawn to the same scale.
+    function fitScale(entry) {
+        var min = Infinity, max = -Infinity;
+        entry.lines.forEach(function (line) {
+            if (line.data.length > 0) {
+                min = Math.min(min, line.min);
+                max = Math.max(max, line.max);
+            }
+        });
+        if (min <= max) {
+            var padding = Math.max(1, (max - min) * 0.05);
+            entry.chart.options.minValue = min - padding;
+            entry.chart.options.maxValue = max + padding;
+        } else {
+            entry.chart.options.minValue = 0;
+            entry.chart.options.maxValue = 1;
+        }
     }
 
     // Grid lines at round times of the chart's clock, labelled along the bottom. With a clock that restarted part way through,
@@ -199,9 +255,10 @@ window.rssiReview = (function () {
         var step = gridStep(review.millisPerPixel);
         var from = xToTime(review, entry, 0);
         var to = xToTime(review, entry, chartWidth);
-        var spans = entry.clock.mode === 'utc' || entry.clock.segments.length === 0
+        var clock = chartClock(entry);
+        var spans = clock.mode === 'utc' || clock.segments.length === 0
             ? [{ start: from, end: to, offset: 0 }]
-            : entry.clock.segments;
+            : clock.segments;
         var labelsUntil = -Infinity;
 
         context.strokeStyle = colours.grid;
@@ -219,7 +276,7 @@ window.rssiReview = (function () {
                 context.moveTo(x, 0);
                 context.lineTo(x, chartHeight);
                 context.stroke();
-                var text = span.offset === 0 && entry.clock.mode === 'utc' ? formatTime(c, step < 1000) : formatElapsed(c, step < 1000);
+                var text = span.offset === 0 && clock.mode === 'utc' ? formatTime(c, step < 1000) : formatElapsed(c, step < 1000);
                 if (x + 3 > labelsUntil) {
                     context.fillText(text, x + 3, chartHeight - 3);
                     labelsUntil = x + 3 + context.measureText(text).width + 8;
@@ -237,9 +294,14 @@ window.rssiReview = (function () {
 
         drawGrid(review, entry, context, chartWidth, chartHeight);
 
-        if (entry.data.length === 0) {
+        var stacked = entry.lines.length > 1;
+        var missing = entry.lines.filter(function (line) { return line.data.length === 0; });
+        if (missing.length === entry.lines.length) {
             context.fillStyle = 'rgba(255,255,255,0.6)';
-            context.fillText('No readings stored for this timer in this period', 8, chartHeight / 2);
+            context.fillText(stacked ? 'No readings stored for these timers in this period' : 'No readings stored for this timer in this period', 8, chartHeight / 2);
+        } else if (missing.length > 0) {
+            context.fillStyle = 'rgba(255,255,255,0.6)';
+            context.fillText('No readings stored in this period for ' + missing.map(function (line) { return line.name; }).join(', '), 8, chartHeight / 2);
         }
 
         // Shaded spans, such as a race when reviewing practice, with a line at each end that's in view.
@@ -285,12 +347,15 @@ window.rssiReview = (function () {
             context.lineTo(x, chartHeight);
             context.stroke();
             context.setLineDash([]);
-            // Stagger labels so detections close together stay readable.
-            drawLabel(context, (detection.isValid ? '' : '✕ ') + detection.label, x, 2 + (labelRow % 3) * 16, colour, chartWidth);
+            // Stagger labels so detections close together stay readable. Stacked, each is marked with the timer it's on.
+            var detectionLine = stacked ? lineOf(entry, detection.timerId) : null;
+            var labelText = (detection.isValid ? '' : '✕ ') + (detectionLine ? detectionLine.name + ' · ' : '') + detection.label;
+            drawLabel(context, labelText, x, 2 + (labelRow % 3) * 16, colour, chartWidth, detectionLine ? detectionLine.colour : null);
             labelRow++;
         });
 
-        if (review.pending && review.pending.timerId === entry.timerId) {
+        var pendingLine = review.pending ? lineOf(entry, review.pending.timerId) : null;
+        if (pendingLine) {
             var pendingX = timeToX(review, entry, review.pending.time);
             context.strokeStyle = colours.pending;
             context.lineWidth = 2;
@@ -300,10 +365,11 @@ window.rssiReview = (function () {
             context.lineTo(pendingX, chartHeight);
             context.stroke();
             context.setLineDash([]);
-            drawLabel(context, '+ new detection', pendingX, chartHeight - 34, colours.pending, chartWidth);
+            drawLabel(context, stacked ? '+ new detection on ' + pendingLine.name : '+ new detection', pendingX, chartHeight - 34,
+                colours.pending, chartWidth, stacked ? pendingLine.colour : null);
         }
 
-        // The cursor is shown across every timer's chart, with this timer's reading at that time.
+        // The cursor is shown across every chart, with each timer's reading at that time.
         if (review.hoverTime !== null) {
             var hoverX = timeToX(review, entry, review.hoverTime);
             context.strokeStyle = colours.cursor;
@@ -312,9 +378,29 @@ window.rssiReview = (function () {
             context.moveTo(hoverX, 0);
             context.lineTo(hoverX, chartHeight);
             context.stroke();
-            var nearest = nearestValue(entry.data, review.hoverTime);
-            var text = formatClock(entry, review.hoverTime, true) + (nearest ? '  ' + Math.round(nearest[1]) : '');
-            drawLabel(context, text, hoverX, chartHeight - 52, colours.text, chartWidth);
+            if (stacked) {
+                // The time, with each timer's reading listed above it and marked on its line.
+                drawLabel(context, formatClock(chartClock(entry), review.hoverTime, true), hoverX, chartHeight - 52, colours.text, chartWidth);
+                entry.lines.forEach(function (line, index) {
+                    var reading = nearestValue(line.data, review.hoverTime);
+                    var labelY = chartHeight - 52 - 16 * (entry.lines.length - index);
+                    drawLabel(context, line.name + '  ' + (reading ? Math.round(reading[1]) : '–'), hoverX, labelY, colours.text, chartWidth, line.colour);
+                    if (reading) {
+                        context.fillStyle = line.colour;
+                        context.strokeStyle = '#000000';
+                        context.lineWidth = 2;
+                        context.beginPath();
+                        context.arc(timeToX(review, entry, reading[0]), valueToY(entry, reading[1]), 4, 0, Math.PI * 2);
+                        context.stroke();
+                        context.fill();
+                    }
+                });
+            } else {
+                var line = entry.lines[0];
+                var nearest = nearestValue(line.data, review.hoverTime);
+                var text = formatClock(line.clock, review.hoverTime, true) + (nearest ? '  ' + Math.round(nearest[1]) : '');
+                drawLabel(context, text, hoverX, chartHeight - 52, colours.text, chartWidth);
+            }
         }
 
         context.restore();
@@ -339,7 +425,25 @@ window.rssiReview = (function () {
         }, 100);
     }
 
-    function pick(review, entry, x) {
+    // The timer a click at (x, y) is for: the only one on the chart, or stacked, the one whose line is drawn nearest the click.
+    function lineAt(review, entry, x, y) {
+        if (entry.lines.length === 1) {
+            return entry.lines[0];
+        }
+        var t = xToTime(review, entry, x);
+        var best = null, bestDistance = Infinity;
+        entry.lines.forEach(function (line) {
+            var reading = nearestValue(line.data, t);
+            var distance = reading ? Math.abs(valueToY(entry, reading[1]) - y) : Infinity;
+            if (distance < bestDistance) {
+                best = line;
+                bestDistance = distance;
+            }
+        });
+        return best || entry.lines[0];
+    }
+
+    function pick(review, entry, x, y) {
         var best = null;
         var bestDistance = pickDistance;
         entry.detections.forEach(function (detection) {
@@ -352,7 +456,7 @@ window.rssiReview = (function () {
         if (best) {
             review.dotNet.invokeMethodAsync('OnDetectionClicked', best.id);
         } else {
-            review.dotNet.invokeMethodAsync('OnTimeClicked', entry.timerId, xToTime(review, entry, x));
+            review.dotNet.invokeMethodAsync('OnTimeClicked', lineAt(review, entry, x, y).timerId, xToTime(review, entry, x));
         }
     }
 
@@ -384,7 +488,7 @@ window.rssiReview = (function () {
             },
             pointerup: function (e) {
                 if (drag && !drag.moved) {
-                    pick(review, entry, e.offsetX);
+                    pick(review, entry, e.offsetX, e.offsetY);
                 }
                 drag = null;
             },
@@ -425,7 +529,9 @@ window.rssiReview = (function () {
         create: function (dotNet) {
             var review = {
                 dotNet: dotNet,
+                // The charts, and each timer's line on them, by timer id.
                 charts: new Map(),
+                lines: new Map(),
                 start: 0,
                 end: 0,
                 viewEnd: Date.now(),
@@ -446,8 +552,10 @@ window.rssiReview = (function () {
             return review;
         },
 
-        addChart: function (review, timerId, canvas) {
-            if (review.charts.has(timerId)) {
+        // A chart showing the timers given ({ id, name, colour }): one for a chart per timer, or several stacked on it.
+        addChart: function (review, canvas, timers) {
+            timers = (timers || []).filter(function (timer) { return !review.lines.has(timer.id); });
+            if (timers.length === 0) {
                 return;
             }
             var chart = new SmoothieChart({
@@ -461,10 +569,26 @@ window.rssiReview = (function () {
             });
             // Smoothie normally gets its canvas from streamTo, which would start it streaming live.
             chart.canvas = canvas;
-            var series = new TimeSeries();
-            chart.addTimeSeries(series, lineStyle);
-            var entry = { timerId: timerId, canvas: canvas, chart: chart, series: series, data: [], detections: [], clock: { mode: 'utc', segments: [] } };
-            review.charts.set(timerId, entry);
+            var entry = { canvas: canvas, chart: chart, lines: [], detections: [] };
+            var fill = timers.length === 1 ? lineFill : undefined;
+            timers.forEach(function (timer) {
+                var series = new TimeSeries();
+                chart.addTimeSeries(series, { lineWidth: lineWidth, strokeStyle: timer.colour, fillStyle: fill });
+                var line = {
+                    timerId: timer.id,
+                    name: timer.name,
+                    colour: timer.colour,
+                    entry: entry,
+                    series: series,
+                    data: [],
+                    min: Infinity,
+                    max: -Infinity,
+                    clock: { mode: 'utc', segments: [] }
+                };
+                entry.lines.push(line);
+                review.lines.set(timer.id, line);
+            });
+            review.charts.set(timers[0].id, entry);
             listen(review, entry);
             review.resizeObserver.observe(canvas);
             scheduleRender(review);
@@ -472,8 +596,8 @@ window.rssiReview = (function () {
 
         // Readings for one timer: times (ms since the epoch) and values, in time order.
         setReadings: function (review, timerId, times, values) {
-            var entry = review.charts.get(timerId);
-            if (!entry) {
+            var line = review.lines.get(timerId);
+            if (!line) {
                 return;
             }
             var data = new Array(times.length);
@@ -483,16 +607,10 @@ window.rssiReview = (function () {
                 if (values[i] < min) min = values[i];
                 if (values[i] > max) max = values[i];
             }
-            entry.data = data;
-            // A fixed scale for the whole period, so the line doesn't jump about as it's scrolled.
-            if (data.length > 0) {
-                var padding = Math.max(1, (max - min) * 0.05);
-                entry.chart.options.minValue = min - padding;
-                entry.chart.options.maxValue = max + padding;
-            } else {
-                entry.chart.options.minValue = 0;
-                entry.chart.options.maxValue = 1;
-            }
+            line.data = data;
+            line.min = min;
+            line.max = max;
+            fitScale(line.entry);
             scheduleRender(review);
         },
 
@@ -502,9 +620,9 @@ window.rssiReview = (function () {
                 entry.detections = [];
             });
             detections.forEach(function (detection) {
-                var entry = review.charts.get(detection.timerId);
-                if (entry) {
-                    entry.detections.push(detection);
+                var line = review.lines.get(detection.timerId);
+                if (line) {
+                    line.entry.detections.push(detection);
                 }
             });
             scheduleRender(review);
@@ -544,11 +662,11 @@ window.rssiReview = (function () {
         // How a timer's chart is labelled: mode 'utc' (wall clock), or 'hardware' with the segments of the timer's clock,
         // { start, end, offset } in chart time, where the clock reads chart time less the offset.
         setClock: function (review, timerId, mode, segments) {
-            var entry = review.charts.get(timerId);
-            if (!entry) {
+            var line = review.lines.get(timerId);
+            if (!line) {
                 return;
             }
-            entry.clock = { mode: mode, segments: segments || [] };
+            line.clock = { mode: mode, segments: segments || [] };
             scheduleRender(review);
         },
 
@@ -583,6 +701,7 @@ window.rssiReview = (function () {
                 });
             });
             review.charts.clear();
+            review.lines.clear();
         }
     };
 })();

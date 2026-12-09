@@ -20,6 +20,14 @@
         <MudIconButton Icon="@Icons.Material.Filled.FitScreen" Size="Size.Small" OnClick="() => _charts!.ShowRangeAsync(RangeStart, RangeEnd)" />
     </MudTooltip>
     <MudDivider Vertical="true" FlexItem="true" />
+    <MudTooltip Text="@(_stacked ? "Every timer on one chart, to the same scale, to compare them" : "A chart for each timer, each scaled to its own readings")">
+        <MudToggleGroup T="bool" Value="_stacked" ValueChanged="SetStacked" SelectionMode="SelectionMode.SingleSelection"
+                        Size="Size.Small" Outlined="true" Color="Color.Primary" CheckMark="false" Class="layout-toggle">
+            <MudToggleItem Value="true" Text="Stacked" />
+            <MudToggleItem Value="false" Text="Separate" />
+        </MudToggleGroup>
+    </MudTooltip>
+    <MudDivider Vertical="true" FlexItem="true" />
     <MudTooltip Text="@ClockDescription(Timeline.Clock)">
         <MudToggleGroup T="RssiClock" Value="Timeline.Clock" ValueChanged="ClockChanged" SelectionMode="SelectionMode.SingleSelection"
                         Size="Size.Small" Outlined="true" Color="Color.Primary" CheckMark="false" Class="clock-toggle">
@@ -50,8 +58,11 @@
     </div>
 </div>
 
-<RssiReviewCharts @ref="_charts"
+@* Laid out afresh when the layout changes, keeping what was in view. *@
+<RssiReviewCharts @ref="_charts" @key="_stacked"
                   Timers="Timers"
+                  Stacked="_stacked"
+                  InitialView="_layoutView"
                   Timeline="Timeline"
                   RangeStart="RangeStart"
                   RangeEnd="RangeEnd"
@@ -69,7 +80,7 @@
 
 <MudText Typo="Typo.caption" Class="mud-text-secondary">
     Drag a chart to scroll and use the mouse wheel to zoom (shift + wheel scrolls). Click a detection to select it, or click
-    anywhere else on a timer's chart to add a detection there.
+    @(_stacked ? "anywhere else, nearest a timer's line, to add a detection on that timer there." : "anywhere else on a timer's chart to add a detection there.")
 </MudText>
 
 @code {
@@ -105,6 +116,20 @@
     private RssiReviewCharts? _charts;
     private DateTime? _viewStart;
     private DateTime? _viewEnd;
+    // Every timer on one chart by default, so passes can be compared across the timers at a glance.
+    private bool _stacked = true;
+    // What was in view when the layout changed, to show again in the new one.
+    private (DateTime Start, DateTime End)? _layoutView;
+
+    private void SetStacked(bool stacked)
+    {
+        if (stacked == _stacked)
+        {
+            return;
+        }
+        _layoutView = _viewStart.HasValue && _viewEnd.HasValue ? (_viewStart.Value, _viewEnd.Value) : null;
+        _stacked = stacked;
+    }
 
     /// <summary>Selects the detection and scrolls it into the middle of the view.</summary>
     public async Task GoToAsync(RssiReviewCharts.ReviewDetection? detection)

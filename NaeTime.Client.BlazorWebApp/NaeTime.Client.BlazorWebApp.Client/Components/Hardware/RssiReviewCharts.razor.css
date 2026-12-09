@@ -21,3 +21,22 @@
     color: var(--mud-palette-text-secondary);
     pointer-events: none;
 }
+
+/* The timers stacked on the chart, by line colour. */
+.rssi-review-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--mud-palette-text-secondary);
+}
+
+.rssi-review-swatch {
+    display: inline-block;
+    width: 14px;
+    height: 3px;
+    margin-right: 6px;
+    vertical-align: middle;
+    border-radius: 2px;
+}
