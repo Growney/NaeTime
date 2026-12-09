@@ -21,7 +21,7 @@ internal class StatusProtocol : IStatusProtocol, IDisposable
         _stopwatch.Start();
     }
 
-    public void HandleRecordData(ReadOnlySpanReader<byte> recordReader)
+    public void HandleRecordData(ReadOnlySpanReader<byte> recordReader, DateTime receivedUtcTime)
     {
         byte? currentTransponderId = null;
         ulong? currentTimestamp = null;
@@ -62,7 +62,7 @@ internal class StatusProtocol : IStatusProtocol, IDisposable
                     float receivedSignalStrengthIndicator = recordReader.ReadSingle();
                     if (currentTransponderId != null)
                     {
-                        AddReceivedSignalStrengthIndicator(new ReceivedSignalStrengthIndicator(LapRFProtocol.GetLaneId(currentTransponderId.Value), receivedSignalStrengthIndicator, currentTimestamp, DateTime.UtcNow));
+                        AddReceivedSignalStrengthIndicator(new ReceivedSignalStrengthIndicator(LapRFProtocol.GetLaneId(currentTransponderId.Value), receivedSignalStrengthIndicator, currentTimestamp, receivedUtcTime));
                         currentTransponderId = null;
                     }
 

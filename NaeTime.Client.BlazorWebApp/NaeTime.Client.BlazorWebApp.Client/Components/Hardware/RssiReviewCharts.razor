@@ -215,7 +215,7 @@
                 values.Select(x => x.Time).ToArray(),
                 values.Select(x => x.Rssi).ToArray());
             await JSRuntime.InvokeVoidAsync("rssiReview.setClock", _review, timer.Id.ToString(),
-                Timeline.Clock.ToString().ToLowerInvariant(),
+                Timeline.Clock == RssiClock.Synchronised ? "utc" : "hardware",
                 Timeline.GetSegments(timer.Id).Select(x => new { start = x.StartChartMs, end = x.EndChartMs, offset = x.OffsetMs }).ToArray());
         }
     }

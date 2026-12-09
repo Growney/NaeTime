@@ -5,8 +5,13 @@ namespace ImmersionRC.LapRF.Protocol;
 internal partial class LapRFProtocol(ILapRFCommunication communication,
     IStatusProtocol statusProtocol,
     IPassingRecordProtocol passingRecordProtocol,
-    IRadioFrequencySetupProtocol radioFrequencySetupProtocol) : ILapRFProtocol
+    IRadioFrequencySetupProtocol radioFrequencySetupProtocol,
+    ITimeProtocol timeProtocol,
+    Func<DateTime> utcNow) : ILapRFProtocol
 {
+    private readonly Func<DateTime> _utcNow = utcNow ?? throw new ArgumentNullException(nameof(utcNow));
+    // When the bytes being processed arrived, so records are stamped with it rather than when they were parsed.
+    private DateTime _receivedUtcTime;
 
     public static byte GetTransponderId(byte lane)
     {
@@ -33,6 +38,7 @@ internal partial class LapRFProtocol(ILapRFCommunication communication,
     public IStatusProtocol StatusProtocol { get; } = statusProtocol;
     public IPassingRecordProtocol PassingRecordProtocol { get; } = passingRecordProtocol;
     public IRadioFrequencySetupProtocol RadioFrequencySetupProtocol { get; } = radioFrequencySetupProtocol;
+    public ITimeProtocol TimeProtocol { get; } = timeProtocol;
 
     //The LapRF streams status records continuously, so silence for this long means the connection is dead
     private static readonly TimeSpan _receiveTimeout = TimeSpan.FromSeconds(10);
@@ -42,12 +48,10 @@ internal partial class LapRFProtocol(ILapRFCommunication communication,
         //Discard any partial record left over from a previous connection
         _receivedStack.Clear();
 
-        using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(10));
-
+        // Reads as soon as data arrives (the read waits for it), so the arrival times used to synchronise the LapRF's clock aren't
+        // held back by a polling interval.
         while (!token.IsCancellationRequested)
         {
-            await timer.WaitForNextTickAsync(token).ConfigureAwait(false);
-
             ReadOnlyMemory<byte> data;
             using (CancellationTokenSource receiveTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
@@ -55,6 +59,7 @@ internal partial class LapRFProtocol(ILapRFCommunication communication,
                 try
                 {
                     data = await _communication.ReceiveAsync(receiveTimeout.Token).ConfigureAwait(false);
+                    _receivedUtcTime = _utcNow();
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
@@ -177,14 +182,15 @@ internal partial class LapRFProtocol(ILapRFCommunication communication,
             case RecordType.LAPRF_TOR_STATE_CONTROL:
                 break;
             case RecordType.LAPRF_TOR_PASSING:
-                PassingRecordProtocol.HandleRecordData(recordReader);
+                PassingRecordProtocol.HandleRecordData(recordReader, _receivedUtcTime);
                 break;
             case RecordType.LAPRF_TOR_SETTINGS:
                 break;
             case RecordType.LAPRF_TOR_STATUS:
-                StatusProtocol.HandleRecordData(recordReader);
+                StatusProtocol.HandleRecordData(recordReader, _receivedUtcTime);
                 break;
             case RecordType.LAPRF_TOR_TIME:
+                TimeProtocol.HandleRecordData(recordReader, _receivedUtcTime);
                 break;
             default:
                 break;

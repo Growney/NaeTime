@@ -1,0 +1,163 @@
+@using NaeTime.Query.Abstractions.Models
+@implements IDisposable
+
+@*
+    How well a timer's clock is synchronised to the server, and its recent passes. With two timers on the same gate and frequency
+    every pass shows up on both, so the gap to the other timer's pass shows how well their clocks agree.
+*@
+
+<MudPaper Class="p-4">
+    <div class="d-flex align-center gap-2">
+        <MudText Typo="Typo.h6">Clock synchronisation</MudText>
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@ClockSyncStatusDisplay.Color(_sync)">@ClockSyncStatusDisplay.Text(_sync)</MudChip>
+    </div>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+        The timer's clock is mapped onto the server's so its passes can be compared with other timers' (such as the two ends of a
+        split). Laps on this timer are always timed on its own clock.
+    </MudText>
+
+    @if (_sync == null)
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">The server isn't running a connection to this timer.</MudText>
+    }
+    else
+    {
+        <MudSimpleTable Dense="true" Bordered="false">
+            <tbody>
+                <tr><td>Accuracy</td><td>@(_sync.UncertaintyMs.HasValue ? $"±{_sync.UncertaintyMs.Value:0.00} ms" : "–")</td></tr>
+                <tr><td>Method</td><td>@(_sync.BucketCount == 0 ? "–" : _sync.IsRoundTrip ? "Asks the timer for its time (round trip)" : "From timestamps the timer sends (one way)")</td></tr>
+                <tr><td>Best round trip</td><td>@(_sync.BestRoundTripMs.HasValue ? $"{_sync.BestRoundTripMs.Value:0.00} ms" : "–")</td></tr>
+                <tr><td>Drift</td><td>@(_sync.BucketCount > 0 ? $"{_sync.DriftPpm:0.0} ppm" : "–")</td></tr>
+                <tr><td>Timer clock</td><td>@(_sync.HardwareTimeNowMs.HasValue ? RssiTimeline.FormatClock(_sync.HardwareTimeNowMs.Value) : "–")</td></tr>
+                <tr><td>Restarts seen</td><td>@_sync.EpochChanges</td></tr>
+                @if (_sync.RejectedRoundTrips > 0)
+                {
+                    <tr><td>Time answers rejected</td><td>@_sync.RejectedRoundTrips @(_sync.IsRoundTrip ? "(held up on the network, so they disagreed with its status timestamps)" : "(they don't match the clock on its passes, so it's synchronised from its status timestamps instead)")</td></tr>
+                }
+                <tr><td>Last sample</td><td>@(_sync.LastSampleUtcTime.HasValue ? $"{Math.Max(0, (DateTime.UtcNow - _sync.LastSampleUtcTime.Value).TotalSeconds):0.0} s ago" : "never")</td></tr>
+            </tbody>
+        </MudSimpleTable>
+    }
+
+    <MudText Typo="Typo.h6" Class="mt-4">Recent passes</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        To check this timer agrees with another, tune a lane on each to the same frequency and fly through a gate both can see:
+        each pass shows up on both, and "Other timer" shows how far apart they put it. A few milliseconds is about the limit of
+        RSSI pass timing itself.
+    </MudText>
+    <MudSimpleTable Dense="true">
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>Lane</th>
+                <th>Accuracy</th>
+                <th>Reached server after</th>
+                <th>Other timer</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (!TimerPasses.Any())
+            {
+                <tr><td colspan="5" class="mud-text-secondary">No passes since the server started.</td></tr>
+            }
+            @foreach (ClockSyncPass pass in TimerPasses.Take(_shownPasses))
+            {
+                (ClockSyncPass Pass, double GapMs)? nearest = NearestOnOtherTimer(pass);
+                <tr>
+                    <td>@pass.UtcTime.ToLocalTime().ToString("HH:mm:ss.fff")</td>
+                    <td>@pass.Lane</td>
+                    <td>@(pass.UncertaintyMs.HasValue ? $"±{pass.UncertaintyMs.Value:0.00} ms" : "not synchronised")</td>
+                    <td>@($"{(pass.ReceivedUtcTime - pass.UtcTime).TotalMilliseconds:0.0} ms")</td>
+                    <td>@(nearest.HasValue ? $"{nearest.Value.GapMs:+0.00;-0.00;0.00} ms vs {TimerName(nearest.Value.Pass.TimerId)} lane {nearest.Value.Pass.Lane}" : "–")</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    private static readonly TimeSpan _refreshInterval = TimeSpan.FromSeconds(2);
+    // Passes further apart than this on different timers aren't the same pass.
+    private const double _samePassWindowMs = 1000;
+    private const int _shownPasses = 30;
+
+    [Parameter]
+    [EditorRequired]
+    public Guid TimerId { get; set; }
+
+    [Inject]
+    private IClockSyncQueryHandler ClockSyncQueryHandler { get; set; } = null!;
+    [Inject]
+    private IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
+
+    private TimerClockSync? _sync;
+    private IReadOnlyList<ClockSyncPass> _passes = [];
+    private Dictionary<Guid, string> _timerNames = new();
+    private readonly CancellationTokenSource _cancellationTokenSource = new();
+
+    private IEnumerable<ClockSyncPass> TimerPasses => _passes.Where(x => x.TimerId == TimerId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _timerNames = (await HardwareQueryHandler.GetAllDetectors()).ToDictionary(x => x.Id, x => x.Name ?? x.Type.ToString());
+        }
+        catch (HttpRequestException)
+        {
+        }
+        await RefreshAsync();
+        _ = PollAsync(_cancellationTokenSource.Token);
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        using PeriodicTimer timer = new(_refreshInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await RefreshAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            _sync = (await ClockSyncQueryHandler.GetTimerClockSync()).FirstOrDefault(x => x.TimerId == TimerId);
+            _passes = await ClockSyncQueryHandler.GetRecentPasses();
+        }
+        catch (HttpRequestException)
+        {
+            // Shown again on the next refresh.
+        }
+    }
+
+    /// <summary>The pass on another timer nearest this one, and how much later this one is placed (ms); null if none is close enough to be the same pass.</summary>
+    private (ClockSyncPass Pass, double GapMs)? NearestOnOtherTimer(ClockSyncPass pass)
+    {
+        ClockSyncPass? nearest = _passes
+            .Where(x => x.TimerId != pass.TimerId)
+            .MinBy(x => Math.Abs((x.UtcTime - pass.UtcTime).TotalMilliseconds));
+        if (nearest == null)
+        {
+            return null;
+        }
+        double gapMs = (pass.UtcTime - nearest.UtcTime).TotalMilliseconds;
+        return Math.Abs(gapMs) <= _samePassWindowMs ? (nearest, gapMs) : null;
+    }
+
+    private string TimerName(Guid timerId) => _timerNames.TryGetValue(timerId, out string? name) ? name : timerId.ToString()[..8];
+
+    public void Dispose()
+    {
+        _cancellationTokenSource.Cancel();
+        _cancellationTokenSource.Dispose();
+    }
+}

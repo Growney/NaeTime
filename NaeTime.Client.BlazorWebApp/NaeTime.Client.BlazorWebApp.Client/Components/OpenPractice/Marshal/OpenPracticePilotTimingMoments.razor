@@ -121,7 +121,7 @@
                                 TimingRank splitRank = TimingRanks.Rank(cell.Duration, _personalBestSplits.TryGetValue(cell.Number, out TimeSpan pb) ? pb : null, SessionBests.GetBestSplit(cell.Number));
                                 // The lap being flown shows orange for slower splits; once the lap is over only bests keep their colour.
                                 string splitClass = entry.InProgress && splitRank == TimingRank.Slower ? "timing-slower" : splitRank.CssClass();
-                                string title = cell.Duration.HasValue ? $"Split {cell.Number}: {LapTimeFormat.Format(cell.Duration)}" : $"Split {cell.Number}: not timed";
+                                string title = cell.Duration.HasValue ? $"Split {cell.Number}: {LapTimeFormat.Format(cell.Duration)}{(cell.IsEstimate ? " (estimated: a timer's clock wasn't synchronised, so it's timed from when the pass reached the server)" : string.Empty)}" : $"Split {cell.Number}: not timed";
                                 @if (cell.DetectionId.HasValue && !cell.EndsAtLapGate)
                                 {
                                     Guid detectionId = cell.DetectionId.Value;
@@ -150,7 +150,7 @@
     private RenderFragment SplitSegment(SplitCell cell, string rankClass, string title) =>
         @<div class="split-segment @rankClass" title="@title">
             <div class="split-segment-bar"></div>
-            <span class="split-segment-time">@(cell.Duration.HasValue ? LapTimeFormat.Format(cell.Duration) : $"S{cell.Number}")</span>
+            <span class="split-segment-time">@(cell.Duration.HasValue ? (cell.IsEstimate ? "≈ " : string.Empty) + LapTimeFormat.Format(cell.Duration) : $"S{cell.Number}")</span>
         </div>;
 
     private RenderFragment MomentActions(Query.Abstractions.Models.TimingMoment moment) =>
@@ -209,7 +209,7 @@
                             }
                         </div>;
 
-    private record SplitCell(byte Number, TimeSpan? Duration, Guid? DetectionId, bool EndsAtLapGate);
+    private record SplitCell(byte Number, TimeSpan? Duration, Guid? DetectionId, bool EndsAtLapGate, bool IsEstimate);
     private record TimelineEntry(Query.Abstractions.Models.TimingMoment? Moment, string? Label, TimeSpan? LapTime, IReadOnlyList<SplitCell>? Splits, bool InProgress);
 
     /// <summary>
@@ -241,7 +241,7 @@
             for (int number = 1; number <= splitCount; number++)
             {
                 Query.Abstractions.Models.TimingMoment? split = lapSplits.LastOrDefault(x => x.SplitNumber == number);
-                cells.Add(new SplitCell((byte)number, split?.Duration, split?.MomentId, split?.MomentId != null && IsLapGateDetection(split.MomentId.Value)));
+                cells.Add(new SplitCell((byte)number, split?.Duration, split?.MomentId, split?.MomentId != null && IsLapGateDetection(split.MomentId.Value), split?.IsEstimate ?? false));
             }
             return cells;
         }
@@ -578,9 +578,8 @@
             return;
         }
 
-        long softwareTime = detection.SoftwareTime + (long)offset.TotalMilliseconds;
         DateTime utcTime = detection.UtcTime + offset;
 
-        await OpenPracticeCommandHandler.MarkEndOfPilotPack(SessionId, PilotId, Guid.NewGuid(), softwareTime, utcTime);
+        await OpenPracticeCommandHandler.MarkEndOfPilotPack(SessionId, PilotId, Guid.NewGuid(), utcTime);
     }
 }

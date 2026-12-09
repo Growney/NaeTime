@@ -24,7 +24,7 @@ public interface IOpenPracticeCommandHandler
     public Task ResetPilotMinimumLapTime(Guid sessionId, Guid pilotId);
     public Task SetPilotMaximumLapTime(Guid sessionId, Guid pilotId, TimeSpan maximumLapTime);
     public Task ResetPilotMaximumLapTime(Guid sessionId, Guid pilotId);
-    public Task MarkEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId, long softwareTime, DateTime utcTime);
+    public Task MarkEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId, DateTime utcTime);
     public Task MarkEndOfPilotPackNow(Guid sessionId, Guid pilotId, Guid packEndId);
     public Task RemoveEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId);
 
@@ -48,18 +48,18 @@ public interface IOpenPracticeCommandHandler
     /// Adds a detection the timer missed in one of the session's lanes, at a time in the past, for the pilot that was flying in
     /// the lane then. Used to correct timing after reviewing the lane's RSSI.
     /// </summary>
-    /// <param name="softwareTime">The server's software timer at <paramref name="utcTime"/>, so lap times can be worked out against the timer's other detections.</param>
     /// <param name="hardwareTime">
     /// The timer's own clock (microseconds) at the detection, when it was placed against that clock, so its laps are timed against
     /// the timer's other detections on it; otherwise null.
     /// </param>
+    /// <param name="clockEpoch">The run of the timer's clock <paramref name="hardwareTime"/> is from, as given by the RSSI readings it was placed against.</param>
     /// <remarks>Refused during a race the lane was in: those detections are added with <see cref="AddRaceLaneDetection"/>.</remarks>
-    public Task AddLaneDetection(Guid sessionId, byte lane, Guid timerId, Guid pilotId, Guid detectionId, long softwareTime, DateTime utcTime, ulong? hardwareTime = null);
+    public Task AddLaneDetection(Guid sessionId, byte lane, Guid timerId, Guid pilotId, Guid detectionId, DateTime utcTime, ulong? hardwareTime = null, uint? clockEpoch = null);
     /// <summary>
     /// Adds a detection the timer missed in one of a race's lanes, on any of the track's timers, for the pilot racing in the lane.
     /// The time must be from the race's start to when it finished (or now, while it's running).
     /// </summary>
-    /// <param name="hardwareTime">As for <see cref="AddLaneDetection"/>.</param>
-    public Task AddRaceLaneDetection(Guid sessionId, Guid raceId, byte lane, Guid timerId, Guid detectionId, DateTime utcTime, ulong? hardwareTime = null);
+    /// <param name="hardwareTime">As for <see cref="AddLaneDetection"/>, as is <paramref name="clockEpoch"/>.</param>
+    public Task AddRaceLaneDetection(Guid sessionId, Guid raceId, byte lane, Guid timerId, Guid detectionId, DateTime utcTime, ulong? hardwareTime = null, uint? clockEpoch = null);
 
 }

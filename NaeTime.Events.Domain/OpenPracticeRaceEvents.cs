@@ -13,10 +13,10 @@ public record OpenPracticeRaceLaneConfiguration(byte Lane, Guid PilotId, byte? B
 public record OpenPracticeRaceConfigured(Guid SessionId, Guid RaceId, IReadOnlyList<OpenPracticeRaceLaneConfiguration> Lanes, uint LapCount);
 
 /// <summary>
-/// The countdown to the race began. The race starts once <paramref name="Countdown"/> has elapsed, at <paramref name="StartSoftwareTime"/> / <paramref name="StartUtcTime"/>.
+/// The countdown to the race began. The race starts once <paramref name="Countdown"/> has elapsed, at <paramref name="StartUtcTime"/> on the server's reference clock.
 /// The start is fixed when the countdown begins so the race timing never depends on when the start tone is actually played.
 /// </summary>
-public record OpenPracticeRaceCountdownStarted(Guid SessionId, Guid RaceId, TimeSpan Countdown, long StartSoftwareTime, DateTime StartUtcTime);
+public record OpenPracticeRaceCountdownStarted(Guid SessionId, Guid RaceId, TimeSpan Countdown, DateTime StartUtcTime);
 
 /// <summary>
 /// The race finished, either because every pilot completed their laps or because it was ended early.

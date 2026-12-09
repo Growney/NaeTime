@@ -16,6 +16,6 @@ public class RssiDistributionService : IRssiConsumer
 
     public void HandleRssi(RssiValue value)
     {
-        _hubContext.Clients.All.SendAsync("ReceiveRssi", new NaeTime.Query.Abstractions.Models.RssiValue(value.TimerId, value.Lane, value.Rssi, value.SoftwareTime, value.HardwareTime, value.UtcTime));
+        _hubContext.Clients.All.SendAsync("ReceiveRssi", new NaeTime.Query.Abstractions.Models.RssiValue(value.TimerId, value.Lane, value.Rssi, value.HardwareTime, value.ClockEpoch, value.UtcTime));
     }
 }

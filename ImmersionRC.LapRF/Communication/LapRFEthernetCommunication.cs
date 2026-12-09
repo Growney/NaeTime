@@ -7,6 +7,7 @@ internal class LapRFEthernetCommunication : ILapRFCommunication
 {
     private TcpClient? _client = new TcpClient();
     private readonly byte[] _rxBuffer = new byte[1024];
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     private readonly IPAddress _address;
     private readonly ushort _port;
@@ -59,7 +60,7 @@ internal class LapRFEthernetCommunication : ILapRFCommunication
         return _rxBuffer.AsMemory(0, readBytes);
     }
 
-    public ValueTask SendAsync(ReadOnlyMemory<byte> data, CancellationToken token)
+    public async ValueTask SendAsync(ReadOnlyMemory<byte> data, CancellationToken token)
     {
         if (_client == null)
         {
@@ -68,6 +69,15 @@ internal class LapRFEthernetCommunication : ILapRFCommunication
 
         NetworkStream stream = _client.GetStream();
 
-        return stream.WriteAsync(data, token);
+        // Commands and time requests are sent from different tasks, so records mustn't interleave.
+        await _sendLock.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await stream.WriteAsync(data, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
     }
 }

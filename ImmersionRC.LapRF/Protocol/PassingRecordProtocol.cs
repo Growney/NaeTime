@@ -7,7 +7,7 @@ internal class PassingRecordProtocol : IPassingRecordProtocol
 {
     private readonly AwaitableQueue<Pass?> _passes = new(50);
 
-    public void HandleRecordData(ReadOnlySpanReader<byte> recordReader)
+    public void HandleRecordData(ReadOnlySpanReader<byte> recordReader, DateTime receivedUtcTime)
     {
         byte? transponderId = null;
         uint? passingNumber = null;
@@ -41,7 +41,7 @@ internal class PassingRecordProtocol : IPassingRecordProtocol
 
             if (transponderId != null && passingNumber != null && realTimeClockTime != null)
             {
-                _passes.Enqueue(new Pass(passingNumber.Value,0 , LapRFProtocol.GetLaneId(transponderId.Value), 0, realTimeClockTime.Value));
+                _passes.Enqueue(new Pass(passingNumber.Value, 0, LapRFProtocol.GetLaneId(transponderId.Value), 0, realTimeClockTime.Value, receivedUtcTime));
                 transponderId = null;
                 passingNumber = null;
                 realTimeClockTime = null;

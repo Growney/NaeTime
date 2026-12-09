@@ -23,7 +23,7 @@ public class TimingProjection : ITimingProjection
     private readonly ConcurrentDictionary<Guid, Guid> _latestSessionRaces = new();
 
     // Immutable so the snapshot can share instances with the live projection.
-    private record RaceState(Guid RaceId, Guid SessionId, IReadOnlyList<OpenPracticeRaceLaneConfiguration> Lanes, uint LapCount, TimeSpan Countdown = default, long StartSoftwareTime = 0, DateTime? StartUtcTime = null, DateTime? FinishedUtcTime = null, DateTime? CancelledUtcTime = null)
+    private record RaceState(Guid RaceId, Guid SessionId, IReadOnlyList<OpenPracticeRaceLaneConfiguration> Lanes, uint LapCount, TimeSpan Countdown = default, DateTime? StartUtcTime = null, DateTime? FinishedUtcTime = null, DateTime? CancelledUtcTime = null)
     {
         /// <summary>
         /// True once the race's start time has passed, unless it was called off before then.
@@ -155,7 +155,7 @@ public class TimingProjection : ITimingProjection
     }
     private void When(OpenPracticePilotPackEndAdded added)
     {
-        _packEnds[added.PackEndId] = new OpenPracticePilotPackEnd(added.PackEndId, added.SessionId, added.PilotId, added.SoftwareTime, added.UtcTime);
+        _packEnds[added.PackEndId] = new OpenPracticePilotPackEnd(added.PackEndId, added.SessionId, added.PilotId, added.UtcTime);
     }
     private void When(OpenPracticePilotPackEndRemoved removed)
     {
@@ -244,13 +244,13 @@ public class TimingProjection : ITimingProjection
     {
         (Guid? sessionId, Guid? pilotId, bool? isLaneEnabled, Guid? trackId) = GetActiveDetails(occured.Lane);
 
-        _detections[occured.Id] = new Detection(occured.Id, sessionId, trackId, pilotId, occured.TimerId, isLaneEnabled ?? true, occured.Lane, occured.HardwareTime, occured.SoftwareTime, occured.UtcTime);
+        _detections[occured.Id] = new Detection(occured.Id, sessionId, trackId, pilotId, occured.TimerId, isLaneEnabled ?? true, occured.Lane, occured.HardwareTime, occured.ClockEpoch, occured.UtcTime, occured.TimeUncertainty);
     }
     private void When(DetectionManuallyTriggered triggered)
     {
         (Guid? sessionId, Guid? pilotId, bool? isLaneEnabled, Guid? trackId) = GetActiveDetails(triggered.Lane);
 
-        _detections[triggered.Id] = new Detection(triggered.Id, sessionId, trackId, pilotId, triggered.TimerId, isLaneEnabled ?? true, triggered.Lane, triggered.HardwareTime, triggered.SoftwareTime, triggered.UtcTime);
+        _detections[triggered.Id] = new Detection(triggered.Id, sessionId, trackId, pilotId, triggered.TimerId, isLaneEnabled ?? true, triggered.Lane, triggered.HardwareTime, triggered.ClockEpoch, triggered.UtcTime, null);
     }
     private void When(DetectionSessionOverridden overridden)
     {
@@ -296,9 +296,11 @@ public class TimingProjection : ITimingProjection
             return;
         }
 
+        // The hardware time was where it was placed before, so it no longer applies.
         _detections[moved.Id] = detection with
         {
-            SoftwareTime = moved.SoftwareTime,
+            HardwareTime = null,
+            ClockEpoch = null,
             UtcTime = moved.UtcTime,
         };
     }
@@ -350,7 +352,7 @@ public class TimingProjection : ITimingProjection
     {
         if (_races.TryGetValue(started.RaceId, out RaceState? race))
         {
-            _races[started.RaceId] = race with { Countdown = started.Countdown, StartSoftwareTime = started.StartSoftwareTime, StartUtcTime = started.StartUtcTime };
+            _races[started.RaceId] = race with { Countdown = started.Countdown, StartUtcTime = started.StartUtcTime };
         }
     }
     private void When(OpenPracticeRaceFinished finished)
@@ -420,27 +422,11 @@ public class TimingProjection : ITimingProjection
         return TimeSpan.FromMinutes(1); // Default maximum lap time
     }
 
-    private static TimeSpan CalculateDuration(Guid? startTimerId, ulong? startHardwareTime, long? startSoftwareTime, DateTime startUtcTime, Guid? endTimerId, ulong? endHardwareTime, long? endSoftwareTime, DateTime endUtcTime)
-    {
-        if (startTimerId.HasValue && endTimerId.HasValue && startTimerId == endTimerId && startHardwareTime.HasValue && endHardwareTime.HasValue)
-        {
-            if (endHardwareTime.Value >= startHardwareTime.Value)
-            {
-                return TimeSpan.FromMicroseconds(endHardwareTime.Value - startHardwareTime.Value);
-            }
-        }
-        if (startSoftwareTime.HasValue && endSoftwareTime.HasValue && endSoftwareTime >= startSoftwareTime)
-        {
-            return TimeSpan.FromMilliseconds(endSoftwareTime.Value - startSoftwareTime.Value);
-        }
-        if (endUtcTime >= startUtcTime)
-        {
-            return endUtcTime - startUtcTime;
-        }
-        return CalculateDuration(endTimerId, endHardwareTime, endSoftwareTime, endUtcTime, startTimerId, startHardwareTime, startSoftwareTime, startUtcTime);
-    }
-    private static TimeSpan CalculateDuration(Detection start, Detection end)
-        => CalculateDuration(start.TimerId, start.HardwareTime, start.SoftwareTime, start.UtcTime, end.TimerId, end.HardwareTime, end.SoftwareTime, end.UtcTime);
+    /// <summary>
+    /// On the timer's own clock when both detections are from the same run of it (exact), otherwise on the reference clock the
+    /// timers' clocks are synchronised to.
+    /// </summary>
+    private static TimeSpan CalculateDuration(Detection start, Detection end) => Detection.Between(start, end);
 
     /// <summary>
     /// Gets the position of the detection's timer on its track (0 is the lap gate) and the highest position on that track.
@@ -572,9 +558,9 @@ public class TimingProjection : ITimingProjection
                                 if (lastOrdinal > 0 && splitStartDetection != null && splitStartOrdinal == lastOrdinal)
                                 {
                                     TimeSpan finalSplitDuration = CalculateDuration(splitStartDetection, detection);
-                                    moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitCompleted, finalSplitDuration, (byte)(lastOrdinal + 1)));
+                                    moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitCompleted, finalSplitDuration, (byte)(lastOrdinal + 1), Detection.IsEstimate(splitStartDetection, detection)));
                                 }
-                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.LapCompleted, lapDuration));
+                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.LapCompleted, lapDuration, null, Detection.IsEstimate(lapStartedDetection, detection)));
                             }
 
                             // Start a new lap, and its first split, from this detection
@@ -595,7 +581,7 @@ public class TimingProjection : ITimingProjection
                             if (trackOrdinal == splitStartOrdinal.Value + 1)
                             {
                                 TimeSpan splitDuration = CalculateDuration(splitStartDetection, detection);
-                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitCompleted, splitDuration, trackOrdinal));
+                                moments.Add(new TimingMoment(sessionId, trackId, pilotId, detection.Id, TimingMoment.TimingMomentType.SplitCompleted, splitDuration, trackOrdinal, Detection.IsEstimate(splitStartDetection, detection)));
                             }
                             else
                             {
@@ -616,9 +602,7 @@ public class TimingProjection : ITimingProjection
 
         if (lapStartedDetection != null)
         {
-            TimeSpan lapDuration = CalculateDuration(
-                        lapStartedDetection.TimerId, lapStartedDetection.HardwareTime, lapStartedDetection.SoftwareTime, lapStartedDetection.UtcTime,
-                        null, null, null, DateTime.UtcNow);
+            TimeSpan lapDuration = DateTime.UtcNow - lapStartedDetection.UtcTime;
 
             if (lapDuration > maximumLapTime)
             {
@@ -659,7 +643,7 @@ public class TimingProjection : ITimingProjection
                     lapSplits = new();
                     break;
                 case TimingMoment.TimingMomentType.SplitCompleted when lapStartDetection != null && moment.Duration.HasValue && moment.SplitNumber.HasValue:
-                    lapSplits.Add(new OpenPracticeSplit(moment.SplitNumber.Value, moment.MomentId.Value, moment.Duration.Value));
+                    lapSplits.Add(new OpenPracticeSplit(moment.SplitNumber.Value, moment.MomentId.Value, moment.Duration.Value, moment.IsEstimate));
                     break;
                 case TimingMoment.TimingMomentType.LapCompleted when lapStartDetection != null:
                     {
@@ -855,7 +839,7 @@ public class TimingProjection : ITimingProjection
         DateTime utcNow = DateTime.UtcNow;
         return _races.Values
             .Where(race => race.SessionId == sessionId && race.HasStarted(utcNow) && race.Lanes.Any(lane => lane.PilotId == pilotId))
-            .Select(race => new OpenPracticeRaceStart(race.RaceId, race.SessionId, race.StartSoftwareTime, race.StartUtcTime!.Value))
+            .Select(race => new OpenPracticeRaceStart(race.RaceId, race.SessionId, race.StartUtcTime!.Value))
             .ToList();
     }
 
@@ -925,7 +909,7 @@ public class TimingProjection : ITimingProjection
             ? trackOrdinals.Where(x => x.Value == 0).Select(x => (Guid?)x.Key).FirstOrDefault()
             : null;
 
-        return new OpenPracticeRace(race.RaceId, race.SessionId, race.LapCount, race.Countdown, race.StartUtcTime.Value, race.StartSoftwareTime, race.EndUtcTime, status, pilots, utcNow, lapGateTimerId, doneUtcTime);
+        return new OpenPracticeRace(race.RaceId, race.SessionId, race.LapCount, race.Countdown, race.StartUtcTime.Value, race.EndUtcTime, status, pilots, utcNow, lapGateTimerId, doneUtcTime);
     }
 
     /// <summary>A race pilot's timing, with when they finished and were down, so when the race was done can be worked out.</summary>
@@ -991,7 +975,7 @@ public class TimingProjection : ITimingProjection
             .Where(x => x.UtcTime >= startUtcTime && (!stopUtcTime.HasValue || x.UtcTime <= stopUtcTime.Value) && IsLapGateDetection(x))
             .OrderBy(x => x.UtcTime);
 
-        TimeSpan RaceTimeOf(Detection detection) => CalculateDuration(null, null, race.StartSoftwareTime, startUtcTime, detection.TimerId, detection.HardwareTime, detection.SoftwareTime, detection.UtcTime);
+        TimeSpan RaceTimeOf(Detection detection) => (detection.UtcTime - startUtcTime).Duration();
 
         Detection? holeshot = null;
         Detection? lapStart = null;

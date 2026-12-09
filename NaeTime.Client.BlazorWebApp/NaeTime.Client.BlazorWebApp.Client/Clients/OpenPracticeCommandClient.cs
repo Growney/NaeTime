@@ -86,9 +86,9 @@ public class OpenPracticeCommandClient : IOpenPracticeCommandHandler
         return PostNoContentAsync(url);
     }
 
-    public Task MarkEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId, long softwareTime, DateTime utcTime)
+    public Task MarkEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId, DateTime utcTime)
     {
-        var url = $"/api/openpractice/mark-end-of-pilot-pack?sessionId={sessionId}&pilotId={pilotId}&packEndId={packEndId}&softwareTime={softwareTime}&utcTime={Uri.EscapeDataString(utcTime.ToUniversalTime().ToString("o"))}";
+        var url = $"/api/openpractice/mark-end-of-pilot-pack?sessionId={sessionId}&pilotId={pilotId}&packEndId={packEndId}&utcTime={Uri.EscapeDataString(utcTime.ToUniversalTime().ToString("o"))}";
         return PostNoContentAsync(url);
     }
 
@@ -135,10 +135,10 @@ public class OpenPracticeCommandClient : IOpenPracticeCommandHandler
         res.EnsureSuccessStatusCode();
     }
 
-    public async Task AddLaneDetection(Guid sessionId, byte lane, Guid timerId, Guid pilotId, Guid detectionId, long softwareTime, DateTime utcTime, ulong? hardwareTime = null)
+    public async Task AddLaneDetection(Guid sessionId, byte lane, Guid timerId, Guid pilotId, Guid detectionId, DateTime utcTime, ulong? hardwareTime = null, uint? clockEpoch = null)
     {
         long utcTimeMs = new DateTimeOffset(DateTime.SpecifyKind(utcTime.Kind == DateTimeKind.Local ? utcTime.ToUniversalTime() : utcTime, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
-        string url = $"/api/openpractice/add-lane-detection?sessionId={sessionId}&lane={lane}&timerId={timerId}&pilotId={pilotId}&detectionId={detectionId}&softwareTime={softwareTime}&utcTimeMs={utcTimeMs}{HardwareTimeQuery(hardwareTime)}";
+        string url = $"/api/openpractice/add-lane-detection?sessionId={sessionId}&lane={lane}&timerId={timerId}&pilotId={pilotId}&detectionId={detectionId}&utcTimeMs={utcTimeMs}{HardwareTimeQuery(hardwareTime, clockEpoch)}";
         using var res = await _http.PostAsync(url, null).ConfigureAwait(false);
         if (res.StatusCode == System.Net.HttpStatusCode.BadRequest)
         {
@@ -148,12 +148,13 @@ public class OpenPracticeCommandClient : IOpenPracticeCommandHandler
         res.EnsureSuccessStatusCode();
     }
 
-    private static string HardwareTimeQuery(ulong? hardwareTime) => hardwareTime.HasValue ? $"&hardwareTime={hardwareTime.Value}" : string.Empty;
+    private static string HardwareTimeQuery(ulong? hardwareTime, uint? clockEpoch)
+        => (hardwareTime.HasValue ? $"&hardwareTime={hardwareTime.Value}" : string.Empty) + (hardwareTime.HasValue && clockEpoch.HasValue ? $"&clockEpoch={clockEpoch.Value}" : string.Empty);
 
-    public async Task AddRaceLaneDetection(Guid sessionId, Guid raceId, byte lane, Guid timerId, Guid detectionId, DateTime utcTime, ulong? hardwareTime = null)
+    public async Task AddRaceLaneDetection(Guid sessionId, Guid raceId, byte lane, Guid timerId, Guid detectionId, DateTime utcTime, ulong? hardwareTime = null, uint? clockEpoch = null)
     {
         long utcTimeMs = new DateTimeOffset(DateTime.SpecifyKind(utcTime.Kind == DateTimeKind.Local ? utcTime.ToUniversalTime() : utcTime, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
-        string url = $"/api/openpractice/add-race-lane-detection?sessionId={sessionId}&raceId={raceId}&lane={lane}&timerId={timerId}&detectionId={detectionId}&utcTimeMs={utcTimeMs}{HardwareTimeQuery(hardwareTime)}";
+        string url = $"/api/openpractice/add-race-lane-detection?sessionId={sessionId}&raceId={raceId}&lane={lane}&timerId={timerId}&detectionId={detectionId}&utcTimeMs={utcTimeMs}{HardwareTimeQuery(hardwareTime, clockEpoch)}";
         using var res = await _http.PostAsync(url, null).ConfigureAwait(false);
         if (res.StatusCode == System.Net.HttpStatusCode.BadRequest)
         {

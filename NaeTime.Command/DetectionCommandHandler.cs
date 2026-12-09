@@ -11,13 +11,13 @@ using System.Text;
 
 namespace NaeTime.Command;
 
-public class DetectionCommandHandler(IAggregateRepository repository, ISoftwareTimer softwareTimer) : IDetectionCommandHandler
+public class DetectionCommandHandler(IAggregateRepository repository, IReferenceClock clock) : IDetectionCommandHandler
 {
-    public Task Move(Guid detectionId, long softwareTime, DateTime utcTime) => ConcurrencyException.Retry(async () =>
+    public Task Move(Guid detectionId, DateTime utcTime) => ConcurrencyException.Retry(async () =>
     {
         Aggregates.Detection aggregate = await repository.Get<Aggregates.Detection, Guid>(detectionId) ?? throw new InvalidOperationException("Detection not found");
 
-        aggregate.Move(softwareTime, utcTime);
+        aggregate.Move(utcTime);
 
         await repository.Save(aggregate);
     });
@@ -49,15 +49,15 @@ public class DetectionCommandHandler(IAggregateRepository repository, ISoftwareT
         await repository.Save(aggregate);
     });
 
-    public Task Trigger(Guid id, Guid timerId, byte laneId, ulong hardwareTimer, long softwareTimer, DateTime utcTime)
+    public Task Trigger(Guid id, Guid timerId, byte laneId, ulong hardwareTime, uint? clockEpoch, DateTime utcTime, TimeSpan? timeUncertainty)
     {
-        Aggregates.Detection aggregate = repository.CreateNew<Aggregates.Detection>(() => new Aggregates.Detection(id, timerId, laneId, hardwareTimer, softwareTimer, utcTime));
+        Aggregates.Detection aggregate = repository.CreateNew<Aggregates.Detection>(() => new Aggregates.Detection(id, timerId, laneId, hardwareTime, clockEpoch, utcTime, timeUncertainty));
         return repository.Save(aggregate);
     }
 
     public Task Trigger(Guid id, Guid timerId, byte laneId)
     {
-        Aggregates.Detection aggregate = repository.CreateNew<Aggregates.Detection>(() => new Aggregates.Detection(id, timerId, laneId, softwareTimer.ElapsedMilliseconds, DateTime.UtcNow));
+        Aggregates.Detection aggregate = repository.CreateNew<Aggregates.Detection>(() => new Aggregates.Detection(id, timerId, laneId, clock.UtcNow));
         return repository.Save(aggregate);
     }
 }

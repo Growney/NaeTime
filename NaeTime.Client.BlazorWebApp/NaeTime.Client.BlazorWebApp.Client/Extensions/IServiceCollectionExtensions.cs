@@ -17,6 +17,7 @@ public static class IServiceCollectionExtensions
         services.AddScoped<ISessionQueryHandler, SessionQueryClient>();
         services.AddScoped<ITrackQueryHandler, TrackQueryClient>();
         services.AddScoped<IRssiQueryHandler, RssiQueryClient>();
+        services.AddScoped<IClockSyncQueryHandler, ClockSyncQueryClient>();
 
         // Command handlers
         services.AddScoped<IImmersionRCLapRFCommandHandler, ImmersionRCCommandClient>();

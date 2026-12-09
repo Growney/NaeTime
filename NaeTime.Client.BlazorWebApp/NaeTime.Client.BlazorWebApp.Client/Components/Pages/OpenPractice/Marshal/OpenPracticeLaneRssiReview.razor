@@ -553,21 +553,14 @@
             return;
         }
 
-        // The software timer at the time, so the lap times either side of the new detection are right. Placed by hardware time it
-        // also gets the timer's clock, so its laps are timed against the timer's other detections on that.
-        long? softwareTime = _timeline.GetSoftwareTime(_pending.TimerId, chartMs);
-        ulong? hardwareTime = _timeline.GetHardwareTime(_pending.TimerId, chartMs);
-        if (!softwareTime.HasValue)
-        {
-            _error = "There are no readings near that time to time the detection from.";
-            return;
-        }
+        // Placed by hardware time it also gets the timer's clock, so its laps are timed against the timer's other detections on that.
+        (ulong HardwareTime, uint ClockEpoch)? hardware = _timeline.GetHardwareTime(_pending.TimerId, chartMs);
 
         _busy = true;
         try
         {
             Guid detectionId = Guid.NewGuid();
-            await OpenPracticeCommandHandler.AddLaneDetection(Id, LaneId, _pending.TimerId, _pendingPilotId.Value, detectionId, softwareTime.Value, utcTime, hardwareTime);
+            await OpenPracticeCommandHandler.AddLaneDetection(Id, LaneId, _pending.TimerId, _pendingPilotId.Value, detectionId, utcTime, hardware?.HardwareTime, hardware?.ClockEpoch);
             // Selected once the timing service has it.
             _pending = null;
             _selectedDetectionId = detectionId;

@@ -17,13 +17,13 @@ public class Detection : AggregateRoot<Guid>
     {
 
     }
-    public Detection(Guid id, Guid timerId, byte laneId, ulong hardwareTimer, long softwareTimer, DateTime utcTime)
+    public Detection(Guid id, Guid timerId, byte laneId, ulong hardwareTime, uint? clockEpoch, DateTime utcTime, TimeSpan? timeUncertainty)
     {
-        Raise(new HardwareDetectionOccured(id, timerId, laneId, hardwareTimer, softwareTimer, utcTime));
+        Raise(new HardwareDetectionOccured(id, timerId, laneId, hardwareTime, clockEpoch, utcTime, timeUncertainty));
     }
-    public Detection(Guid id, Guid timerId, byte laneId, long softwareTimer, DateTime utcTime, ulong? hardwareTime = null)
+    public Detection(Guid id, Guid timerId, byte laneId, DateTime utcTime, ulong? hardwareTime = null, uint? clockEpoch = null)
     {
-        Raise(new DetectionManuallyTriggered(id, timerId, laneId, softwareTimer, utcTime, hardwareTime));
+        Raise(new DetectionManuallyTriggered(id, timerId, laneId, utcTime, hardwareTime, hardwareTime.HasValue ? clockEpoch : null));
     }
 
     private void When(HardwareDetectionOccured detection)
@@ -80,13 +80,13 @@ public class Detection : AggregateRoot<Guid>
         _isValid = statusSet.IsValid;
     }
 
-    public void Move(long SoftwareTime, DateTime UtcTime)
+    public void Move(DateTime utcTime)
     {
         if (!_canBeMoved)
         {
             throw new InvalidOperationException("Detection cannot be moved");
         }
 
-        Raise(new DetectionMoved(Id, SoftwareTime, UtcTime));
+        Raise(new DetectionMoved(Id, utcTime));
     }
 }

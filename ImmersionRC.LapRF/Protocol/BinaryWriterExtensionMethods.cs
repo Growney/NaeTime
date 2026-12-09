@@ -24,6 +24,12 @@ public static class BinaryWriterExtensionMethods
         //Field value
         writer.Write(bytes);
     }
+    /// <summary>A field with no value, which asks the LapRF for the field's value (such as the time).</summary>
+    public static void WriteEmptyField(this BinaryWriter writer, byte fieldId)
+    {
+        writer.Write(fieldId);
+        writer.Write((byte)0);
+    }
     public static byte[] FinalisePacketData(this MemoryStream stream)
     {
         Crc16 crc16 = new();

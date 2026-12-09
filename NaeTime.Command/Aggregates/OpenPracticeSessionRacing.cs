@@ -26,7 +26,7 @@ public class OpenPracticeSessionRacing : AggregateRoot<Guid>
         Id = sessionId;
     }
 
-    public void StartRace(Guid raceId, IReadOnlyList<OpenPracticeRaceLaneConfiguration> lanes, uint lapCount, TimeSpan countdown, long nowSoftwareTime, DateTime nowUtcTime)
+    public void StartRace(Guid raceId, IReadOnlyList<OpenPracticeRaceLaneConfiguration> lanes, uint lapCount, TimeSpan countdown, DateTime nowUtcTime)
     {
         ThrowIfIdNotSet();
         if (_isInProgress)
@@ -71,7 +71,7 @@ public class OpenPracticeSessionRacing : AggregateRoot<Guid>
         }
 
         Raise(new OpenPracticeRaceConfigured(Id, raceId, lanes, lapCount));
-        Raise(new OpenPracticeRaceCountdownStarted(Id, raceId, countdown, nowSoftwareTime + (long)countdown.TotalMilliseconds, nowUtcTime + countdown));
+        Raise(new OpenPracticeRaceCountdownStarted(Id, raceId, countdown, nowUtcTime + countdown));
     }
     private void When(OpenPracticeRaceConfigured configured)
     {

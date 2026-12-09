@@ -12,7 +12,7 @@ public enum OpenPracticeRaceStatus
 /// The moment an impromptu race started. For the pilots in the race it breaks their timing, like the end of a pack,
 /// so the lap they were on when the race started isn't joined to their race laps.
 /// </summary>
-public record OpenPracticeRaceStart(Guid RaceId, Guid SessionId, long SoftwareTime, DateTime UtcTime) : ITimingOccasion;
+public record OpenPracticeRaceStart(Guid RaceId, Guid SessionId, DateTime UtcTime) : ITimingOccasion;
 
 /// <summary>
 /// A lap of the race, timed from lap gate pass to lap gate pass. The first lap starts at the pilot's whole shot (their first pass of the lap gate after the start).
@@ -106,7 +106,7 @@ public record OpenPracticeRacePilot(byte Lane, Guid PilotId, byte? BandId, int F
 /// When the race was done: the first moment no pilot was in the air (every pilot had finished or was down). Passes after it from
 /// pilots who were down then are held for the marshal to include. Null while any pilot is still racing.
 /// </param>
-public record OpenPracticeRace(Guid RaceId, Guid SessionId, uint LapCount, TimeSpan Countdown, DateTime StartUtcTime, long StartSoftwareTime, DateTime? EndUtcTime, OpenPracticeRaceStatus Status, IReadOnlyList<OpenPracticeRacePilot> Pilots, DateTime AsOfUtcTime, Guid? LapGateTimerId, DateTime? DoneUtcTime)
+public record OpenPracticeRace(Guid RaceId, Guid SessionId, uint LapCount, TimeSpan Countdown, DateTime StartUtcTime, DateTime? EndUtcTime, OpenPracticeRaceStatus Status, IReadOnlyList<OpenPracticeRacePilot> Pilots, DateTime AsOfUtcTime, Guid? LapGateTimerId, DateTime? DoneUtcTime)
 {
     public bool IsInProgress => Status is OpenPracticeRaceStatus.CountingDown or OpenPracticeRaceStatus.Running;
 

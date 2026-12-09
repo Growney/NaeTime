@@ -7,6 +7,7 @@ public class NodeTCPCommunication : INodeCommunication
 {
     private TcpClient? _client = new();
     private readonly byte[] _rxBuffer = new byte[1024];
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     // IP address or domain name. A domain name is looked up on every connect,
     // so the node is found again if its DHCP address changes.
@@ -61,7 +62,7 @@ public class NodeTCPCommunication : INodeCommunication
         return _rxBuffer.AsMemory(0, readBytes);
     }
 
-    public ValueTask SendAsync(ReadOnlyMemory<byte> data, CancellationToken token)
+    public async ValueTask SendAsync(ReadOnlyMemory<byte> data, CancellationToken token)
     {
         if (_client == null)
         {
@@ -70,6 +71,15 @@ public class NodeTCPCommunication : INodeCommunication
 
         NetworkStream stream = _client.GetStream();
 
-        return stream.WriteAsync(data, token);
+        // Commands and clock synchronisation are sent from different tasks, so packets mustn't interleave.
+        await _sendLock.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await stream.WriteAsync(data, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
     }
 }

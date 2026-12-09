@@ -18,11 +18,13 @@ namespace protocol {
 // --- Command ids -----------------------------------------------------------
 constexpr uint8_t TUNE_LANE = 0x01;
 constexpr uint8_t CONFIGURE_NODE = 0x02;
+// Payload: current_us(8) boot_id(4) lane_count(1) enabled_mask(1), then for each enabled lane: lane(1) read_us(8) rssi(2)
 constexpr uint8_t NODE_STATUS = 0x03;
 constexpr uint8_t CONFIGURE_LANE_ENTRY_THRESHOLD = 0x04;
 constexpr uint8_t CONFIGURE_LANE_EXIT_THRESHOLD = 0x05;
 constexpr uint8_t CONFIGURE_LANE_ENABLED = 0x06;
 constexpr uint8_t REQUEST_LANE_CONFIGURATIONS = 0x07;
+// Payload: lane(1) pass_count(2) start_us(8) end_us(8) boot_id(4)
 constexpr uint8_t LANE_PASS_EVENT = 0x08;
 constexpr uint8_t CONFIGURE_LANE_PASS_COLOUR = 0x09;
 constexpr uint8_t CONFIGURE_ADC_ATTENUATION = 0x0A;
@@ -31,6 +33,11 @@ constexpr uint8_t REQUEST_NODE_CONFIGURATION = 0x0B;
 constexpr uint8_t REQUEST_MODULE_CONFIGURATION = 0x0C;
 // Payload: module_count(1) lanes_per_module(module_count); ACK/ERROR echo it
 constexpr uint8_t CONFIGURE_MODULE_LANES = 0x0D;
+// Clock synchronisation. Payload: sequence(4). Answered straight away with RESPONSE:
+//   TIME_SYNC(1) sequence(4) boot_id(4) received_us(8) sent_us(8)
+// where received_us is esp_timer when the request was handled and sent_us just before the response was sent,
+// so the server can take the time spent answering out of the round trip.
+constexpr uint8_t TIME_SYNC = 0x0E;
 
 constexpr uint8_t RESPONSE = 0xFC;
 constexpr uint8_t STATUS = 0xFD;
@@ -50,7 +57,7 @@ constexpr uint8_t ESCAPE_BYTE = 0x5C;
 constexpr uint8_t ESCAPE_ADDER = 0x40;
 
 constexpr size_t HEADER_SIZE = 5;          // id(1) crc(2) length(2)
-constexpr size_t MAX_PAYLOAD_SIZE = 256;   // largest is NodeStatus: 10 + 8 * 11 = 98
+constexpr size_t MAX_PAYLOAD_SIZE = 256;   // largest is NodeStatus: 14 + 8 * 11 = 102
 constexpr size_t MAX_PACKET_SIZE = HEADER_SIZE + MAX_PAYLOAD_SIZE;
 constexpr size_t MAX_ESCAPED_SIZE = 2 + MAX_PACKET_SIZE * 2;
 

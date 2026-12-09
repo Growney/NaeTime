@@ -6,47 +6,39 @@ namespace NaeTime.Client.BlazorWebApp.Client.Components.Hardware;
 public enum RssiClock
 {
     /// <summary>
-    /// The timer's own clock (microseconds since it started), stamped when the reading was taken or the pass detected. The most
-    /// accurate, as it isn't delayed by getting the reading to the server, but each timer has its own.
+    /// The timer's own clock (microseconds since it started), stamped when the reading was taken or the pass detected. Exact
+    /// between the timer's own readings and passes, and a detection added here gets the timer's clock, so its laps are timed on it.
     /// </summary>
     Hardware,
-    /// <summary>The server's software timer (milliseconds since it started), stamped when the reading or pass reached the server.</summary>
-    Software,
-    /// <summary>The server's clock when the reading or pass reached the server.</summary>
-    Utc,
+    /// <summary>
+    /// The server's reference clock, which every timer's clock is synchronised to: when the reading was taken or the pass happened.
+    /// Timers whose clock couldn't be synchronised are placed by when their readings reached the server.
+    /// </summary>
+    Synchronised,
 }
 
 /// <summary>
 /// Places a lane's RSSI readings and detections on the review charts' time axis by a chosen <see cref="RssiClock"/>.
 /// <para>
-/// The charts share one axis, in milliseconds since the Unix epoch, so they scroll together and race bounds (kept in UTC) can be
-/// shown on them. By UTC, a time is placed at itself. By another clock, each timer's clock is lined up with UTC by an offset worked
-/// out from that timer's readings, so within a chart everything is spaced exactly by that clock. The offset is the smallest gap
-/// between a reading being taken and reaching the server (UTC minus the clock, low percentile so the odd outlier doesn't count),
-/// so a hardware time lands at about when it really happened.
-/// </para>
-/// <para>
-/// A clock restarts when a timer is power cycled (hardware) or the server restarts (software), so each timer's readings are split
-/// into segments wherever its clock jumps, each lined up on its own.
+/// The charts share one axis, in milliseconds since the Unix epoch, so they scroll together and race bounds (kept on the reference
+/// clock) can be shown on them. Synchronised, a time is placed at itself. By hardware, each run of a timer's clock (its clock epoch:
+/// a new one every time the timer restarts) is a segment lined up with the reference clock by its readings' median offset, so
+/// within a chart everything is spaced exactly by the timer's clock.
 /// </para>
 /// </summary>
 public sealed class RssiTimeline
 {
-    // A jump of this much between the clock and UTC from one reading to the next means the clock restarted.
-    private const double ClockJumpMs = 30_000;
-    // How far past a segment's readings a detection can be and still be placed by it.
+    // How far past a segment's readings a point can be and still be placed by it.
     private const double SegmentMarginMs = 5_000;
-    private const double OffsetPercentile = 0.01;
 
     /// <summary>
-    /// A stretch of a timer's clock with no restart. A clock time <c>c</c> in it is placed at <c>c + OffsetMs</c> on the chart.
+    /// A run of a timer's clock (<paramref name="ClockEpoch"/>). A clock time <c>c</c> (ms) in it is placed at <c>c + OffsetMs</c> on the chart.
     /// </summary>
-    public sealed record ClockSegment(double StartChartMs, double EndChartMs, double OffsetMs, double StartUtcMs, double EndUtcMs);
+    public sealed record ClockSegment(uint ClockEpoch, double StartChartMs, double EndChartMs, double OffsetMs);
 
-    public static readonly RssiTimeline Empty = new([], RssiClock.Utc);
+    public static readonly RssiTimeline Empty = new([], RssiClock.Synchronised);
 
-    private readonly Dictionary<Guid, List<ClockSegment>> _hardwareSegments = new();
-    private readonly Dictionary<Guid, List<ClockSegment>> _softwareSegments = new();
+    private readonly Dictionary<Guid, List<ClockSegment>> _segments = new();
 
     public RssiClock Clock { get; }
 
@@ -61,93 +53,63 @@ public sealed class RssiTimeline
         Clock = clock;
         Readings = readings;
 
-        double[] times = new double[readings.Count];
-        Dictionary<Guid, List<int>> byTimer = new();
-        for (int i = 0; i < readings.Count; i++)
+        foreach (IGrouping<Guid, RssiValue> timer in readings.GroupBy(x => x.TimerId))
         {
-            if (!byTimer.TryGetValue(readings[i].TimerId, out List<int>? indexes))
-            {
-                byTimer[readings[i].TimerId] = indexes = new();
-            }
-            indexes.Add(i);
+            _segments[timer.Key] = timer
+                .Where(x => x.HardwareTime.HasValue && x.ClockEpoch.HasValue)
+                .GroupBy(x => x.ClockEpoch!.Value)
+                .Select(BuildSegment)
+                .ToList();
         }
 
-        foreach ((Guid timerId, List<int> indexes) in byTimer)
+        double[] times = new double[readings.Count];
+        for (int i = 0; i < readings.Count; i++)
         {
-            // Software time first, as it's what readings without a hardware time fall back to.
-            (List<ClockSegment> software, double[] softwareTimes) = BuildSegments(indexes.Select(i => ((double?)readings[i].SoftwareTime, ToMs(readings[i].UtcTime))).ToList());
-            (List<ClockSegment> hardware, double[] hardwareTimes) = BuildSegments(indexes.Select(i => (readings[i].HardwareTime.HasValue ? readings[i].HardwareTime!.Value / 1000.0 : (double?)null, ToMs(readings[i].UtcTime))).ToList());
-            _softwareSegments[timerId] = software;
-            _hardwareSegments[timerId] = hardware;
-
-            for (int n = 0; n < indexes.Count; n++)
-            {
-                int i = indexes[n];
-                times[i] = clock switch
-                {
-                    RssiClock.Hardware => !double.IsNaN(hardwareTimes[n]) ? hardwareTimes[n] : softwareTimes[n],
-                    RssiClock.Software => softwareTimes[n],
-                    _ => ToMs(readings[i].UtcTime),
-                };
-            }
+            RssiValue reading = readings[i];
+            times[i] = clock == RssiClock.Hardware && FindByEpoch(reading.TimerId, reading.ClockEpoch) is ClockSegment segment && reading.HardwareTime.HasValue
+                ? reading.HardwareTime.Value / 1000.0 + segment.OffsetMs
+                : ToMs(reading.UtcTime);
         }
         ReadingTimes = times;
     }
 
-    /// <summary>The segments of the timer's chosen clock, for labelling its axis; empty when placed by UTC.</summary>
-    public IReadOnlyList<ClockSegment> GetSegments(Guid timerId) => Clock switch
-    {
-        RssiClock.Hardware => _hardwareSegments.GetValueOrDefault(timerId) ?? [],
-        RssiClock.Software => _softwareSegments.GetValueOrDefault(timerId) ?? [],
-        _ => [],
-    };
+    /// <summary>The segments of the timer's clock, for labelling its axis; empty when synchronised.</summary>
+    public IReadOnlyList<ClockSegment> GetSegments(Guid timerId) => Clock == RssiClock.Hardware ? _segments.GetValueOrDefault(timerId) ?? [] : [];
 
     /// <summary>
-    /// Where the detection is placed on its timer's chart. It's estimated (placed by another clock) when it doesn't have a time on
-    /// the chosen clock, such as a manual detection with no hardware time, or there are no readings to line its timer's clock up with.
+    /// Where the detection is placed on its timer's chart. It's estimated when it isn't placed by the chosen clock: by hardware, a
+    /// detection without a hardware time (or from a run of the clock with no readings); synchronised, a timer's pass whose clock
+    /// wasn't synchronised (it's when the pass reached the server).
     /// </summary>
     public (double ChartMs, bool IsEstimated) GetDetectionTime(Detection detection)
     {
         double utcMs = ToMs(detection.UtcTime);
-        if (Clock == RssiClock.Utc || !detection.TimerId.HasValue)
+        if (Clock == RssiClock.Synchronised)
         {
-            return (utcMs, Clock != RssiClock.Utc);
+            return (utcMs, detection.HardwareTime.HasValue && !detection.TimeUncertainty.HasValue);
         }
-        Guid timerId = detection.TimerId.Value;
-        if (Clock == RssiClock.Hardware && detection.HardwareTime.HasValue && FindByUtc(_hardwareSegments, timerId, utcMs) is ClockSegment hardware)
+        if (detection.TimerId.HasValue && detection.HardwareTime.HasValue && FindByEpoch(detection.TimerId.Value, detection.ClockEpoch) is ClockSegment segment)
         {
-            return (detection.HardwareTime.Value / 1000.0 + hardware.OffsetMs, false);
-        }
-        if (FindByUtc(_softwareSegments, timerId, utcMs) is ClockSegment software)
-        {
-            return (detection.SoftwareTime + software.OffsetMs, Clock == RssiClock.Hardware);
+            return (detection.HardwareTime.Value / 1000.0 + segment.OffsetMs, false);
         }
         return (utcMs, true);
     }
 
-    /// <summary>The UTC time for a point on the charts. Exact when placed by UTC; otherwise as near as the clocks line up.</summary>
+    /// <summary>The reference clock time for a point on the charts. Exact when synchronised; by hardware, as near as the timer's clock lines up.</summary>
     public DateTime GetUtcTime(double chartMs) => FromMs(chartMs);
 
-    /// <summary>The server's software timer at a point on the timer's chart; null if it has no readings to work it out from.</summary>
-    public long? GetSoftwareTime(Guid timerId, double chartMs)
-    {
-        // By UTC or hardware the chart is lined up with UTC, as the software segments are, so either way it's the chart time less the offset.
-        ClockSegment? segment = Clock == RssiClock.Software ? FindByChart(_softwareSegments, timerId, chartMs) : FindByUtc(_softwareSegments, timerId, chartMs);
-        return segment == null ? null : (long)Math.Round(chartMs - segment.OffsetMs);
-    }
-
     /// <summary>
-    /// The timer's hardware clock (microseconds) at a point on its chart, when placed by hardware time; otherwise null, as a point
-    /// placed by when readings reached the server can't say exactly when the timer saw it.
+    /// The timer's clock (microseconds) and the run of it at a point on its chart, when placed by hardware time; otherwise null, so
+    /// a detection placed synchronised isn't tied to the timer's clock.
     /// </summary>
-    public ulong? GetHardwareTime(Guid timerId, double chartMs)
+    public (ulong HardwareTime, uint ClockEpoch)? GetHardwareTime(Guid timerId, double chartMs)
     {
-        if (Clock != RssiClock.Hardware || FindByChart(_hardwareSegments, timerId, chartMs) is not ClockSegment segment)
+        if (Clock != RssiClock.Hardware || FindByChart(timerId, chartMs) is not ClockSegment segment)
         {
             return null;
         }
         double hardwareMs = chartMs - segment.OffsetMs;
-        return hardwareMs < 0 ? null : (ulong)Math.Round(hardwareMs * 1000);
+        return hardwareMs < 0 ? null : ((ulong)Math.Round(hardwareMs * 1000), segment.ClockEpoch);
     }
 
     /// <summary>
@@ -173,84 +135,49 @@ public sealed class RssiTimeline
     /// <summary>A point on the timer's chart, as the clock being reviewed reads it.</summary>
     public string DescribeChartTime(Guid timerId, double chartMs) => Clock switch
     {
-        RssiClock.Hardware when GetHardwareTime(timerId, chartMs) is ulong hardware => $"hardware {FormatClock(hardware / 1000.0)}",
-        RssiClock.Software when GetSoftwareTime(timerId, chartMs) is long software => $"software {FormatClock(software)}",
-        RssiClock.Utc => GetUtcTime(chartMs).ToLocalTime().ToString("HH:mm:ss.fff"),
+        RssiClock.Hardware when GetHardwareTime(timerId, chartMs) is (ulong hardware, _) => $"hardware {FormatClock(hardware / 1000.0)}",
+        RssiClock.Synchronised => GetUtcTime(chartMs).ToLocalTime().ToString("HH:mm:ss.fff"),
         _ => $"≈ {GetUtcTime(chartMs).ToLocalTime():HH:mm:ss.fff}",
     };
 
-    /// <summary>A detection's times on each clock, to compare them.</summary>
+    /// <summary>A detection's times on each clock, and how well they're synchronised, to compare them.</summary>
     public static string DescribeDetectionTimes(Detection detection)
-        => $"UTC {detection.UtcTime.ToLocalTime():HH:mm:ss.fff} · software {FormatClock(detection.SoftwareTime)} · hardware {(detection.HardwareTime.HasValue ? FormatClock(detection.HardwareTime.Value / 1000.0) : "none")}";
-
-    /// <summary>
-    /// Splits a timer's points (clock time, UTC; null clock times are skipped) wherever the clock jumps, and lines each segment up
-    /// with UTC. Returns where each point lands on the chart (NaN for those without a clock time).
-    /// </summary>
-    private static (List<ClockSegment> Segments, double[] ChartTimes) BuildSegments(IReadOnlyList<(double? ClockMs, double UtcMs)> points)
     {
-        List<ClockSegment> segments = new();
-        double[] chartTimes = Enumerable.Repeat(double.NaN, points.Count).ToArray();
-        List<int> current = new();
-
-        void Close()
-        {
-            if (current.Count == 0)
-            {
-                return;
-            }
-            List<double> gaps = current.Select(i => points[i].UtcMs - points[i].ClockMs!.Value).Order().ToList();
-            double offset = gaps[(int)Math.Floor((gaps.Count - 1) * OffsetPercentile)];
-            foreach (int i in current)
-            {
-                chartTimes[i] = points[i].ClockMs!.Value + offset;
-            }
-            segments.Add(new ClockSegment(
-                current.Min(i => points[i].ClockMs!.Value) + offset,
-                current.Max(i => points[i].ClockMs!.Value) + offset,
-                offset,
-                current.Min(i => points[i].UtcMs),
-                current.Max(i => points[i].UtcMs)));
-            current.Clear();
-        }
-
-        for (int i = 0; i < points.Count; i++)
-        {
-            if (!points[i].ClockMs.HasValue)
-            {
-                continue;
-            }
-            if (current.Count > 0)
-            {
-                (double? lastClock, double lastUtc) = points[current[^1]];
-                double clockStep = points[i].ClockMs!.Value - lastClock!.Value;
-                double utcStep = points[i].UtcMs - lastUtc;
-                if (clockStep < -1 || Math.Abs(clockStep - utcStep) > ClockJumpMs)
-                {
-                    Close();
-                }
-            }
-            current.Add(i);
-        }
-        Close();
-        return (segments, chartTimes);
+        string synchronisation = detection.TimeUncertainty is TimeSpan uncertainty
+            ? $" ±{uncertainty.TotalMilliseconds:0.0} ms"
+            : detection.HardwareTime.HasValue ? " (not synchronised: when it reached the server)" : string.Empty;
+        string hardware = detection.HardwareTime.HasValue ? FormatClock(detection.HardwareTime.Value / 1000.0) : "none";
+        return $"{detection.UtcTime.ToLocalTime():HH:mm:ss.fff}{synchronisation} · hardware {hardware}";
     }
 
-    private static ClockSegment? FindByUtc(Dictionary<Guid, List<ClockSegment>> segments, Guid timerId, double utcMs)
-        => Nearest(segments, timerId, x => utcMs < x.StartUtcMs ? x.StartUtcMs - utcMs : utcMs > x.EndUtcMs ? utcMs - x.EndUtcMs : 0);
-
-    private static ClockSegment? FindByChart(Dictionary<Guid, List<ClockSegment>> segments, Guid timerId, double chartMs)
-        => Nearest(segments, timerId, x => chartMs < x.StartChartMs ? x.StartChartMs - chartMs : chartMs > x.EndChartMs ? chartMs - x.EndChartMs : 0);
-
-    // The segment nearest the time, if it's close enough to be trusted.
-    private static ClockSegment? Nearest(Dictionary<Guid, List<ClockSegment>> segments, Guid timerId, Func<ClockSegment, double> distance)
+    /// <summary>
+    /// Lines a run of the timer's clock up with the reference clock: the median gap between the reading times, which for a
+    /// synchronised clock is its offset, and for one that isn't is about the time readings took to reach the server.
+    /// </summary>
+    private static ClockSegment BuildSegment(IGrouping<uint, RssiValue> epoch)
     {
-        if (!segments.TryGetValue(timerId, out List<ClockSegment>? timerSegments) || timerSegments.Count == 0)
+        List<double> gaps = epoch.Select(x => ToMs(x.UtcTime) - x.HardwareTime!.Value / 1000.0).Order().ToList();
+        double offset = gaps[gaps.Count / 2];
+        return new ClockSegment(
+            epoch.Key,
+            epoch.Min(x => x.HardwareTime!.Value) / 1000.0 + offset,
+            epoch.Max(x => x.HardwareTime!.Value) / 1000.0 + offset,
+            offset);
+    }
+
+    private ClockSegment? FindByEpoch(Guid timerId, uint? clockEpoch)
+        => clockEpoch.HasValue && _segments.TryGetValue(timerId, out List<ClockSegment>? segments) ? segments.FirstOrDefault(x => x.ClockEpoch == clockEpoch.Value) : null;
+
+    // The segment nearest the point on the chart, if it's close enough to be trusted.
+    private ClockSegment? FindByChart(Guid timerId, double chartMs)
+    {
+        if (!_segments.TryGetValue(timerId, out List<ClockSegment>? segments) || segments.Count == 0)
         {
             return null;
         }
-        ClockSegment nearest = timerSegments.MinBy(distance)!;
-        return distance(nearest) <= SegmentMarginMs ? nearest : null;
+        double Distance(ClockSegment x) => chartMs < x.StartChartMs ? x.StartChartMs - chartMs : chartMs > x.EndChartMs ? chartMs - x.EndChartMs : 0;
+        ClockSegment nearest = segments.MinBy(Distance)!;
+        return Distance(nearest) <= SegmentMarginMs ? nearest : null;
     }
 
     public static double ToMs(DateTime utcTime)

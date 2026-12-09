@@ -91,7 +91,7 @@ public class OpenPracticePilotTiming : AggregateRoot<OpenPracticePilotTiming.Pil
         }
         Raise(new OpenPracticeSessionPilotMaximumLapTimeSet(Id.OpenPracticeSessionId, Id.PilotId, maximumLapTime));
     }
-    public void MarkEndOfPilotPack(Guid packEndId, long softwareTime, DateTime utcTime)
+    public void MarkEndOfPilotPack(Guid packEndId, DateTime utcTime)
     {
         ThrowIfIdNotSet();
         if (_packEnds.Contains(packEndId))
@@ -99,7 +99,7 @@ public class OpenPracticePilotTiming : AggregateRoot<OpenPracticePilotTiming.Pil
             throw new InvalidOperationException("Packend already exists");
         }
 
-        Raise(new OpenPracticePilotPackEndAdded(Id.OpenPracticeSessionId, Id.PilotId, packEndId, softwareTime, utcTime));
+        Raise(new OpenPracticePilotPackEndAdded(Id.OpenPracticeSessionId, Id.PilotId, packEndId, utcTime));
     }
     public void RemoveEndOfPilotPack(Guid packEndId)
     {

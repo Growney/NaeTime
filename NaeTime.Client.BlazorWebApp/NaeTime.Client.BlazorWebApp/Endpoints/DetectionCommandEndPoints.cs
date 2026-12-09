@@ -7,10 +7,10 @@ public static class DetectionCommandEndPoints
 {
     public static void MapDetectionCommandHandlerEndpoints(this WebApplication app)
     {
-        // POST /api/detection/trigger?id={id}&timerId={timerId}&laneId={laneId}&hardwareTimer={hardwareTimer}&softwareTimer={softwareTimer}&utcTime={utcTime}
-        app.MapPost("/api/detection/trigger", async (IDetectionCommandHandler handler, [FromQuery] Guid id, [FromQuery] Guid timerId, [FromQuery] byte laneId, [FromQuery] ulong hardwareTimer, [FromQuery] long softwareTimer, [FromQuery] DateTime utcTime) =>
+        // POST /api/detection/trigger?id={id}&timerId={timerId}&laneId={laneId}&hardwareTime={hardwareTime}&clockEpoch={clockEpoch}&utcTime={utcTime}&timeUncertaintyTicks={ticks}
+        app.MapPost("/api/detection/trigger", async (IDetectionCommandHandler handler, [FromQuery] Guid id, [FromQuery] Guid timerId, [FromQuery] byte laneId, [FromQuery] ulong hardwareTime, [FromQuery] uint? clockEpoch, [FromQuery] DateTime utcTime, [FromQuery] long? timeUncertaintyTicks) =>
         {
-            await handler.Trigger(id, timerId, laneId, hardwareTimer, softwareTimer, utcTime).ConfigureAwait(false);
+            await handler.Trigger(id, timerId, laneId, hardwareTime, clockEpoch, utcTime.ToUniversalTime(), timeUncertaintyTicks.HasValue ? TimeSpan.FromTicks(timeUncertaintyTicks.Value) : null).ConfigureAwait(false);
             return Results.NoContent();
         });
 
@@ -42,10 +42,10 @@ public static class DetectionCommandEndPoints
             return Results.NoContent();
         });
 
-        // POST /api/detection/move?detectionId={detectionId}&softwareTime={softwareTime}&utcTime={utcTime}
-        app.MapPost("/api/detection/move", async (IDetectionCommandHandler handler, [FromQuery] Guid detectionId, [FromQuery] long softwareTime, [FromQuery] DateTime utcTime) =>
+        // POST /api/detection/move?detectionId={detectionId}&utcTime={utcTime}
+        app.MapPost("/api/detection/move", async (IDetectionCommandHandler handler, [FromQuery] Guid detectionId, [FromQuery] DateTime utcTime) =>
         {
-            await handler.Move(detectionId, softwareTime, utcTime).ConfigureAwait(false);
+            await handler.Move(detectionId, utcTime.ToUniversalTime()).ConfigureAwait(false);
             return Results.NoContent();
         });
     }

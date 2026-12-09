@@ -9,26 +9,32 @@ internal class NodeConnection : INodeConnection
 
     private readonly INodeCommunication _communication;
     private readonly INodeProtocol _protocol;
-    private readonly ISoftwareTimer _softwareTimer;
+    private readonly IReferenceClock _clock;
+    private readonly ClockSyncMonitor _clockSyncMonitor;
     private readonly IDetectionCommandHandler _detectionCommandHandler;
     private readonly INaeTimeNodeCommandHandler _commandHandler;
     private readonly IRssiChannel _rssiChannel;
     private readonly Guid _timerId;
 
+    // Clock synchronisation: a few round trips a second, more often just after connecting so the clock is synchronised quickly.
+    private const int _syncRequestsPerRound = 3;
+    private static readonly TimeSpan _syncRoundInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan _initialSyncRoundInterval = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan _initialSyncPeriod = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan _syncResponseTimeout = TimeSpan.FromMilliseconds(250);
+
     private readonly CancellationTokenSource _cancellationTokenSource;
     public bool IsConnected { get; private set; }
+    private DateTime _connectedUtcTime;
 
     private Task[] _runningTasks =[];
 
-    private readonly string _rssiStream;
-
-    public NodeConnection(Guid timerId, ISoftwareTimer softwareTimer, INodeCommunication communication, INodeProtocol protocol, IDetectionCommandHandler detectionCommandHandler, INaeTimeNodeCommandHandler commandHandler, IRssiChannel rssiChannel)
+    public NodeConnection(Guid timerId, IReferenceClock clock, ClockSyncMonitor clockSyncMonitor, INodeCommunication communication, INodeProtocol protocol, IDetectionCommandHandler detectionCommandHandler, INaeTimeNodeCommandHandler commandHandler, IRssiChannel rssiChannel)
     {
         _timerId = timerId;
 
-        _rssiStream = $"NaeTime-Node-{_timerId}-Rssi";
-
-        _softwareTimer = softwareTimer ?? throw new ArgumentNullException(nameof(softwareTimer));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _clockSyncMonitor = clockSyncMonitor ?? throw new ArgumentNullException(nameof(clockSyncMonitor));
         _communication = communication ?? throw new ArgumentNullException(nameof(communication));
         _protocol = protocol ?? throw new ArgumentNullException(nameof(protocol));
         _detectionCommandHandler = detectionCommandHandler ?? throw new ArgumentNullException(nameof(detectionCommandHandler));
@@ -39,10 +45,50 @@ internal class NodeConnection : INodeConnection
     }
     public Task Start()
     {
+        _clockSyncMonitor.Register(_timerId, _protocol.TimingProtocol.ClockSynchroniser);
 
         CancellationToken token = _cancellationTokenSource.Token;
-        _runningTasks = [MaintainConnectionAsync(token), WaitForRSSIAsync(token), WaitForPassAsync(token)];
+        _runningTasks = [MaintainConnectionAsync(token), WaitForRSSIAsync(token), WaitForPassAsync(token), SynchroniseClockAsync(token)];
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Keeps asking the node for its clock while connected. Each round sends a few requests one after another; the synchroniser keeps
+    /// the quickest round trip, as it was delayed least.
+    /// </summary>
+    private async Task SynchroniseClockAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                bool justConnected = false;
+                if (IsConnected)
+                {
+                    for (int i = 0; i < _syncRequestsPerRound && IsConnected && !token.IsCancellationRequested; i++)
+                    {
+                        await _protocol.TimingProtocol.SynchroniseClockAsync(_syncResponseTimeout, token).ConfigureAwait(false);
+                    }
+                    justConnected = _clock.UtcNow - _connectedUtcTime < _initialSyncPeriod;
+                }
+
+                await Task.Delay(justConnected ? _initialSyncRoundInterval : _syncRoundInterval, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch
+            {
+                // Lost the connection mid request; MaintainConnectionAsync reconnects.
+                try
+                {
+                    await Task.Delay(_syncRoundInterval, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+        }
     }
     private async Task MaintainConnectionAsync(CancellationToken token)
     {
@@ -60,6 +106,7 @@ internal class NodeConnection : INodeConnection
             try
             {
                 await _communication.ConnectAsync(token).ConfigureAwait(false);
+                _connectedUtcTime = _clock.UtcNow;
                 IsConnected = true;
                 await _commandHandler.MarkAsConnected(_timerId).ConfigureAwait(false);
 
@@ -118,7 +165,8 @@ internal class NodeConnection : INodeConnection
 
                 ReceivedSignalStrengthIndicator status = rssi.Value;
 
-                _rssiChannel.AppendRssi(_timerId, status.Lane, status.Level, _softwareTimer.ElapsedMilliseconds, status.RealTimeClockTime, status.UtcTime);
+                ResolvedTime time = _protocol.TimingProtocol.ClockSynchroniser.Resolve(status.RealTimeClockTime, status.ReceivedUtcTime, status.BootId);
+                _rssiChannel.AppendRssi(_timerId, status.Lane, status.Level, status.RealTimeClockTime, time.ClockEpoch, time.UtcTime);
             }
             catch
             {
@@ -139,7 +187,9 @@ internal class NodeConnection : INodeConnection
                     continue;
                 }
 
-                await _detectionCommandHandler.Trigger(Guid.NewGuid(), _timerId, passingRecord.Lane, passingRecord.Time, _softwareTimer.ElapsedMilliseconds, DateTime.UtcNow).ConfigureAwait(false);
+                ResolvedTime time = _protocol.TimingProtocol.ClockSynchroniser.Resolve(passingRecord.Time, passingRecord.ReceivedUtcTime, passingRecord.BootId);
+                _clockSyncMonitor.RecordPass(_timerId, passingRecord.Lane, time, passingRecord.ReceivedUtcTime);
+                await _detectionCommandHandler.Trigger(Guid.NewGuid(), _timerId, passingRecord.Lane, passingRecord.Time, time.ClockEpoch, time.UtcTime, time.Uncertainty).ConfigureAwait(false);
             }
             catch
             {
@@ -226,6 +276,7 @@ internal class NodeConnection : INodeConnection
     public Task Stop()
     {
         _cancellationTokenSource.Cancel();
+        _clockSyncMonitor.Unregister(_timerId, _protocol.TimingProtocol.ClockSynchroniser);
 
         return Task.WhenAll(_runningTasks);
     }

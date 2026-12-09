@@ -24,4 +24,8 @@ internal enum RadioFrequencySetupField
     Threshold = 0x23,
     Attenuation = 0x24,
     Frequency = 0x25,
+}/// <summary>Fields of the get/set time record (0xDA0C).</summary>
+internal enum TimeField
+{
+    RealTimeClockTime = 0x02,
 }

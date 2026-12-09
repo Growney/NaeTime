@@ -23,7 +23,8 @@ internal class NodeProbe : INaeTimeNodeProbe
 
         NodeTCPCommunication communication = new(NetworkHost.Normalize(host), port);
         NodeConfigurationProtocol configurationProtocol = new(communication);
-        NodeProtocol protocol = new(communication, new NodeTimingProtocol(), configurationProtocol);
+        ReferenceClock clock = new();
+        NodeProtocol protocol = new(communication, new NodeTimingProtocol(communication, clock, new ClockSynchroniser(hasExplicitEpochs: true)), configurationProtocol, clock);
 
         using CancellationTokenSource runSource = CancellationTokenSource.CreateLinkedTokenSource(token);
         Task? runTask = null;

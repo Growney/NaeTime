@@ -23,7 +23,7 @@ public class StatusProtocolTests
 
         var protocol = new StatusProtocol();
 
-        protocol.HandleRecordData(reader);
+        protocol.HandleRecordData(reader, DateTime.UtcNow);
 
         Assert.Equal(voltage, protocol.CurrentStatus?.InputVoltage);
         Assert.Equal(gateState, protocol.CurrentStatus?.GateState);

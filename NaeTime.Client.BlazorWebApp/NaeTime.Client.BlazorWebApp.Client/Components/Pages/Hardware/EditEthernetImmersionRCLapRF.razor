@@ -1,4 +1,5 @@
 ﻿@page "/hardware/immersionrclaprf/ethernet8/{id:guid}"
+@using NaeTime.Client.BlazorWebApp.Client.Components.Hardware
 
 @if(_immersionRCLapRF != null)
 {
@@ -13,6 +14,9 @@
                     <MudNumericField T=ushort Value="_immersionRCLapRF.Port" ValueChanged=PortChanged Label="Port" Required="true" Min="1" Max="65535"></MudNumericField>
                 </MudForm>
             </MudPaper>
+        </MudItem>
+        <MudItem xs=12 md=9 lg=6>
+            <ClockSyncDiagnostics TimerId="Id" />
         </MudItem>
     </MudGrid>
 }

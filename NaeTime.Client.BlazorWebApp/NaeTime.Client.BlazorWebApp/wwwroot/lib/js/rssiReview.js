@@ -541,7 +541,7 @@ window.rssiReview = (function () {
             scheduleRender(review);
         },
 
-        // How a timer's chart is labelled: mode 'utc' (wall clock), or 'hardware' / 'software' with the segments of that clock,
+        // How a timer's chart is labelled: mode 'utc' (wall clock), or 'hardware' with the segments of the timer's clock,
         // { start, end, offset } in chart time, where the clock reads chart time less the offset.
         setClock: function (review, timerId, mode, segments) {
             var entry = review.charts.get(timerId);

@@ -47,6 +47,7 @@ builder.Services.AddSingleton<IRssiConsumer>(x => x.GetRequiredService<RssiRecor
 builder.Services.AddHostedService(x => x.GetRequiredService<RssiRecorder>());
 builder.Services.AddTransient<IRssiQueryHandler, RssiQueryHandler>();
 builder.Services.AddTransient<IRssiCommandHandler, RssiCommandHandler>();
+builder.Services.AddTransient<IClockSyncQueryHandler, ClockSyncQueryHandler>();
 
 builder.Services.AddAnnouncer<ServerSpeech, ServerTonePlayer>();
 builder.Services.AddHostedService<IntegrationEventDistributionService>();

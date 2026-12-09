@@ -49,4 +49,7 @@ bool saveModuleLanes(const uint8_t lanesPerModule[node::MODULE_COUNT]);
 bool loadHostname(char* out, size_t size);
 bool saveHostname(const char* hostname);
 
+// Counts this boot: increments the saved boot count and returns the new value. Returns false if it couldn't be saved.
+bool nextBootCount(uint32_t& bootCount);
+
 }  // namespace settings

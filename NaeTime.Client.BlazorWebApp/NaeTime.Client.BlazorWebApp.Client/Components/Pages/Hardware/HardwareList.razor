@@ -60,22 +60,7 @@
     }
 
     private void EditDetector(Guid id, NaeTime.Query.Abstractions.Models.DetectorType type)
-    {
-        switch(type)
-        {
-            case NaeTime.Query.Abstractions.Models.DetectorType.EthernetLapRF8Channel:
-                NavigationManager.NavigateTo($"/hardware/immersionrclaprf/ethernet8/{id}");
-                break;
-            case NaeTime.Query.Abstractions.Models.DetectorType.NaeTimeSerial:
-                NavigationManager.NavigateTo($"/hardware/naetimeserial/{id}");
-                break;
-            case NaeTime.Query.Abstractions.Models.DetectorType.NaeTimeEthernet:
-                NavigationManager.NavigateTo($"/hardware/naetimenode/network/{id}");
-                break;
-            default:
-                throw new NotSupportedException($"Detector type {type} is not supported.");
-        };
-    }
+        => NavigationManager.NavigateTo(NaeTime.Client.BlazorWebApp.Client.Components.Hardware.DetectorRoutes.EditUrl(id, type));
 
     private void EditInterface(Guid id, NaeTime.Query.Abstractions.Models.InterfaceType type)
     {

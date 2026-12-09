@@ -1,8 +1,9 @@
 using System.Diagnostics;
 
 namespace NaeTime.Query.Abstractions.Models;
+/// <param name="IsEstimate">The duration is timed from when a pass reached the server, as its timer's clock wasn't synchronised.</param>
 [DebuggerDisplay("{Type}")]
-public record TimingMoment(Guid SessionId, Guid TrackId, Guid PilotId, Guid? MomentId, TimingMoment.TimingMomentType Type, TimeSpan? Duration = null, byte? SplitNumber = null)
+public record TimingMoment(Guid SessionId, Guid TrackId, Guid PilotId, Guid? MomentId, TimingMoment.TimingMomentType Type, TimeSpan? Duration = null, byte? SplitNumber = null, bool IsEstimate = false)
 {
     public enum TimingMomentType
     {

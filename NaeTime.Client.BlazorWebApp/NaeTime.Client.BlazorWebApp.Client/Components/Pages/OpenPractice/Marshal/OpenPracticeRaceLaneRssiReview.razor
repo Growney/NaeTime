@@ -514,12 +514,12 @@
             return;
         }
         // Placed by hardware time it also gets the timer's clock, so its laps are timed against the timer's other detections on that.
-        ulong? hardwareTime = _timeline.GetHardwareTime(_pending.TimerId, chartMs);
+        (ulong HardwareTime, uint ClockEpoch)? hardware = _timeline.GetHardwareTime(_pending.TimerId, chartMs);
         _busy = true;
         try
         {
             Guid detectionId = Guid.NewGuid();
-            await OpenPracticeCommandHandler.AddRaceLaneDetection(Id, RaceId, LaneId, _pending.TimerId, detectionId, utcTime, hardwareTime);
+            await OpenPracticeCommandHandler.AddRaceLaneDetection(Id, RaceId, LaneId, _pending.TimerId, detectionId, utcTime, hardware?.HardwareTime, hardware?.ClockEpoch);
             // Selected once the timing service has it.
             _pending = null;
             _selectedDetectionId = detectionId;

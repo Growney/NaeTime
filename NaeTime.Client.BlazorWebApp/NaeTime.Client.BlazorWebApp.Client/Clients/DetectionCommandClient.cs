@@ -17,9 +17,9 @@ public class DetectionCommandClient : IDetectionCommandHandler
         res.EnsureSuccessStatusCode();
     }
 
-    public Task Trigger(Guid id, Guid timerId, byte laneId, ulong hardwareTimer, long softwareTimer, DateTime utcTime)
+    public Task Trigger(Guid id, Guid timerId, byte laneId, ulong hardwareTime, uint? clockEpoch, DateTime utcTime, TimeSpan? timeUncertainty)
     {
-        var url = $"/api/detection/trigger?id={id}&timerId={timerId}&laneId={laneId}&hardwareTimer={hardwareTimer}&softwareTimer={softwareTimer}&utcTime={Uri.EscapeDataString(utcTime.ToString("O"))}";
+        var url = $"/api/detection/trigger?id={id}&timerId={timerId}&laneId={laneId}&hardwareTime={hardwareTime}{(clockEpoch.HasValue ? $"&clockEpoch={clockEpoch.Value}" : string.Empty)}&utcTime={Uri.EscapeDataString(utcTime.ToUniversalTime().ToString("O"))}{(timeUncertainty.HasValue ? $"&timeUncertaintyTicks={timeUncertainty.Value.Ticks}" : string.Empty)}";
         return PostNoContentAsync(url);
     }
 
@@ -47,9 +47,9 @@ public class DetectionCommandClient : IDetectionCommandHandler
         return PostNoContentAsync(url);
     }
 
-    public Task Move(Guid detectionId, long softwareTime, DateTime utcTime)
+    public Task Move(Guid detectionId, DateTime utcTime)
     {
-        var url = $"/api/detection/move?detectionId={detectionId}&softwareTime={softwareTime}&utcTime={Uri.EscapeDataString(utcTime.ToString("O"))}";
+        var url = $"/api/detection/move?detectionId={detectionId}&utcTime={Uri.EscapeDataString(utcTime.ToUniversalTime().ToString("O"))}";
         return PostNoContentAsync(url);
     }
 }

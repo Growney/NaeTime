@@ -7,5 +7,5 @@ public record OpenPracticeSessionPilotMinimumLapTimeSet(Guid SessionId, Guid Pil
 public record OpenPracticeSessionPilotMaximumLapTimeReset(Guid SessionId, Guid PilotId);
 public record OpenPracticeSessionPilotMaximumLapTimeSet(Guid SessionId, Guid PilotId, TimeSpan MaximumLapTime);
 
-public record OpenPracticePilotPackEndAdded(Guid SessionId, Guid PilotId, Guid PackEndId, long SoftwareTime, DateTime UtcTime);
+public record OpenPracticePilotPackEndAdded(Guid SessionId, Guid PilotId, Guid PackEndId, DateTime UtcTime);
 public record OpenPracticePilotPackEndRemoved(Guid SessionId, Guid PilotId, Guid PackEndId);

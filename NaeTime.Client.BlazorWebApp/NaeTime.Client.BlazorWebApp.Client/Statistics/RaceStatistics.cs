@@ -182,7 +182,7 @@ public class RaceStatistics
     }
 
     /// <summary>
-    /// The software clock is used when it's consistent with the start, as it isn't affected by changes to the wall clock.
+    /// From the race start to the whole shot, both on the server's reference clock (the whole shot synchronised from its timer's clock).
     /// </summary>
     private static TimeSpan? GetHoleshotTime(OpenPracticeRace race, OpenPracticeRacePilot pilot)
     {
@@ -190,8 +190,7 @@ public class RaceStatistics
         {
             return null;
         }
-        long softwareMilliseconds = pilot.Holeshot.SoftwareTime - race.StartSoftwareTime;
-        TimeSpan holeshot = softwareMilliseconds >= 0 ? TimeSpan.FromMilliseconds(softwareMilliseconds) : pilot.Holeshot.UtcTime - race.StartUtcTime;
+        TimeSpan holeshot = pilot.Holeshot.UtcTime - race.StartUtcTime;
         return holeshot < TimeSpan.Zero ? TimeSpan.Zero : holeshot;
     }
 }

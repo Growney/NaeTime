@@ -1,8 +1,9 @@
 ﻿using NaeTime.Bytes;
+using NaeTime.Hardware.Abstractions;
 using NaeTime.Hardware.Node.Esp32.Abstractions;
 
 namespace NaeTime.Hardware.Node.Esp32;
-public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol timingProtocol, INodeConfigurationProtocol configurationProtocol) : INodeProtocol
+public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol timingProtocol, INodeConfigurationProtocol configurationProtocol, IReferenceClock clock) : INodeProtocol
 {
     public const byte START_OF_RECORD = 0x5a;
     public const byte END_OF_RECORD = 0x5b;
@@ -15,6 +16,9 @@ public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol 
     public INodeTimingProtocol TimingProtocol { get; } = timingProtocol;
     public INodeConfigurationProtocol ConfigurationProtocol { get; } = configurationProtocol;
     private readonly CRC16 _crc16 = new();
+    private readonly IReferenceClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+    // When the bytes being processed arrived, so timing records are stamped with it rather than when they were parsed.
+    private DateTime _receivedUtcTime;
 
     private readonly Stack<byte> _receivedStack = new();
 
@@ -39,6 +43,7 @@ public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol 
                 try
                 {
                     data = await _communication.ReceiveAsync(receiveTimeout.Token).ConfigureAwait(false);
+                    _receivedUtcTime = _clock.UtcNow;
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
@@ -175,13 +180,16 @@ public class NodeProtocol(INodeCommunication communication, INodeTimingProtocol 
                     case RecordType.REQUEST_MODULE_CONFIGURATION:
                         ConfigurationProtocol.HandleResponseData(recordHeader.RecordType,responseCommand, recordReader);
                         break;
+                    case RecordType.TIME_SYNC:
+                        TimingProtocol.HandleResponseData(recordHeader.RecordType, responseCommand, recordReader, _receivedUtcTime);
+                        break;
                     default:
                         break;
                 }
                 break;
             case RecordType.NODE_STATUS:
             case RecordType.LANE_PASS_EVENT:
-                TimingProtocol.HandleRecordData(recordHeader.RecordType,recordReader);
+                TimingProtocol.HandleRecordData(recordHeader.RecordType, recordReader, _receivedUtcTime);
                 break;
             default:
                 break;

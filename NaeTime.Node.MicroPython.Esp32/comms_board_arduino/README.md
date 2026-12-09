@@ -2,8 +2,10 @@
 
 Arduino (C++) port of `../comms_board` (MicroPython) for the ESP32-P4 comms board.
 
-The TCP protocol (port 5005) and the UI board UART protocol are unchanged, so
-the NaeTime server and the UI board work with either firmware.
+The UI board UART protocol is unchanged. The TCP protocol (port 5005) is the
+MicroPython one plus clock synchronisation (see "Clock and timing"): every
+`NODE_STATUS` and `LANE_PASS_EVENT` carries a boot id, so the current server
+only works with this firmware.
 
 ## What's different from the MicroPython node
 
@@ -18,6 +20,32 @@ the NaeTime server and the UI board work with either firmware.
 | Settings | JSON files on the filesystem | NVS (`Preferences`): saved MicroPython settings are **not** carried over |
 | `CONFIGURE_NODE` polling rate | sets the poll delay | ignored (logged); the ADC hardware sets the rate |
 | Hostname | fixed `naetime-node` | configurable in the UI board's Network menu, default `naetimenode-xxxx` (last 2 MAC bytes), advertised over mDNS |
+| Clock | `ticks_us()`, which wraps every 2^30 µs (about 18 minutes) | `esp_timer` (64-bit, never wraps), with a boot id and `TIME_SYNC` so the server can synchronise it |
+
+## Clock and timing
+
+Every time the node sends is `esp_timer` (µs since boot, 64-bit, so it never
+wraps). The server maps it onto its own clock so passes on different nodes (the
+two ends of a split) can be compared; laps on one node are timed on its own
+clock.
+
+- **Boot id**: a 32-bit id chosen at boot (`esp_random()` mixed with a boot count
+  saved in NVS, so it's different every boot even with little entropy). It's
+  printed at boot and sent with every clock time, so the server never compares
+  times from before and after a restart.
+- **`TIME_SYNC` (0x0E)**: payload `sequence(4)`. Answered straight away with
+  `RESPONSE`: `TIME_SYNC(1) sequence(4) boot_id(4) received_us(8) sent_us(8)`.
+  The server sends a few a second and keeps the quickest round trip in each
+  2 second window, which pins the clock to within half a round trip (well under
+  a millisecond on a wired network).
+- `NODE_STATUS`: `current_us(8) boot_id(4) lane_count(1) enabled_mask(1)`, then
+  for each enabled lane `lane(1) read_us(8) rssi(2)`. `current_us` is taken as
+  the status is sent, so it's also used as a one way sample.
+- `LANE_PASS_EVENT`: `lane(1) pass_count(2) start_us(8) end_us(8) boot_id(4)`.
+
+The server's Hardware page shows each timer's synchronisation and recent passes.
+To check two nodes agree, tune a lane on each to the same frequency and fly
+through a gate both can see: each pass shows on both, with the gap between them.
 
 ## Hostname
 

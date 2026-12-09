@@ -12,6 +12,7 @@
 #include <ETH.h>
 #include <esp_ldo_regulator.h>
 #include <esp_mac.h>
+#include <esp_random.h>
 #include <esp_timer.h>
 
 #include <vector>
@@ -42,6 +43,8 @@ bool dhcpEnabled = false;
 char hostname[node::MAX_HOSTNAME_LENGTH + 1] = "";
 bool mdnsStarted = false;
 uint8_t nodeId = 1;
+// Identifies this boot (see chooseBootId). Sent with every esp_timer time so the server knows when the clock started again.
+uint32_t bootId = 0;
 uint32_t transmitDelayMs = node::DEFAULT_TRANSMIT_DELAY_MS;
 
 bool laneSavePending = false;
@@ -595,6 +598,22 @@ void handleConfigureNetwork(Transport& t, const protocol::Packet& p) {
     sendAck(t, p);
 }
 
+// Answered straight away with esp_timer when the request was handled and just before the answer is sent, so the server
+// can map esp_timer onto its own clock to within half the round trip (see TIME_SYNC in Protocol.h).
+void handleTimeSync(Transport& t, const protocol::Packet& p) {
+    const uint64_t receivedUs = uint64_t(esp_timer_get_time());
+    if (!expectPayload(p, 4, "TIME_SYNC")) return;
+
+    uint8_t payload[1 + 4 + 4 + 8 + 8];
+    protocol::Writer w(payload, sizeof(payload));
+    w.u8(protocol::TIME_SYNC);
+    w.bytes(p.payload, 4);  // sequence, echoed back as sent
+    w.u32(bootId);
+    w.u64(receivedUs);
+    w.u64(uint64_t(esp_timer_get_time()));
+    t.sendPacket(protocol::RESPONSE, payload, w.size());
+}
+
 void handleCommand(Transport& t, const protocol::Packet& p) {
     switch (p.commandId) {
         case protocol::TUNE_LANE: handleTuneLane(t, p); break;
@@ -611,6 +630,7 @@ void handleCommand(Transport& t, const protocol::Packet& p) {
         case protocol::QUERY_NETWORK_STATUS: handleQueryNetworkStatus(t); break;
         case protocol::CONFIGURE_NETWORK: handleConfigureNetwork(t, p); break;
         case protocol::TRIGGER_TEST_DETECTION: handleTriggerTestDetection(t, p); break;
+        case protocol::TIME_SYNC: handleTimeSync(t, p); break;
         default: Serial.printf("Unknown command received 0x%02X on %s\n", p.commandId, t.name()); break;
     }
 }
@@ -618,10 +638,11 @@ void handleCommand(Transport& t, const protocol::Packet& p) {
 // --- Periodic work -------------------------------------------------------------
 
 void sendNodeStatus() {
-    uint8_t payload[10 + node::LANE_COUNT * 11];
+    uint8_t payload[14 + node::LANE_COUNT * 11];
     protocol::Writer w(payload, sizeof(payload));
 
     w.u64(uint64_t(esp_timer_get_time()));
+    w.u32(bootId);
     w.u8(layout.laneCount);
     w.u8(activeLaneMask());
     for (int lane = 0; lane < layout.laneCount; ++lane) {
@@ -641,12 +662,13 @@ void processPassEvents() {
                       event.passCount, event.startUs, event.endUs);
         if (validLane(event.lane)) flashPassColour(lanes[event.lane]);
 
-        uint8_t payload[19];
+        uint8_t payload[23];
         protocol::Writer w(payload, sizeof(payload));
         w.u8(event.lane);
         w.u16(event.passCount);
         w.u64(event.startUs);
         w.u64(event.endUs);
+        w.u32(bootId);
         tcp.sendPacket(protocol::LANE_PASS_EVENT, payload, w.size());
     }
 }
@@ -694,6 +716,16 @@ void startRfPower() {
     }
 }
 
+// The boot id tells the server esp_timer started again, so times from before and after a restart are never compared.
+// The P4 has no radio to feed the RNG, so the saved boot count is mixed in to make it different every boot.
+void chooseBootId() {
+    uint32_t bootCount = 0;
+    const bool counted = settings::nextBootCount(bootCount);
+    bootId = esp_random() ^ (bootCount * 2654435761u) ^ uint32_t(esp_timer_get_time());
+    Serial.printf("Boot id: %08lx (boot count %lu%s)\n", (unsigned long)bootId, (unsigned long)bootCount,
+                  counted ? "" : ", not saved");
+}
+
 }  // namespace
 
 void setup() {
@@ -702,6 +734,7 @@ void setup() {
     Serial.println("NaeTime comms board (Arduino)");
 
     startRfPower();
+    chooseBootId();
     uart.begin(node::UI_UART_BAUD, node::UI_UART_RX_PIN, node::UI_UART_TX_PIN);
     startNetwork();
 

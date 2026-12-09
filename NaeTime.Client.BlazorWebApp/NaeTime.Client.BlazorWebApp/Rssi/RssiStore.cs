@@ -42,7 +42,7 @@ internal sealed class RssiStore
                   TimerId BLOB NOT NULL,
                   Lane INTEGER NOT NULL,
                   Rssi REAL NOT NULL,
-                  SoftwareTime INTEGER NOT NULL,
+                  ClockEpoch INTEGER NULL,
                   HardwareTime INTEGER NULL,
                   UtcTicks INTEGER NOT NULL
               );
@@ -67,14 +67,14 @@ internal sealed class RssiStore
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
-            @"INSERT INTO RssiReadings (SessionId, RaceId, TimerId, Lane, Rssi, SoftwareTime, HardwareTime, UtcTicks)
-              VALUES ($sessionId, $raceId, $timerId, $lane, $rssi, $softwareTime, $hardwareTime, $utcTicks);";
+            @"INSERT INTO RssiReadings (SessionId, RaceId, TimerId, Lane, Rssi, ClockEpoch, HardwareTime, UtcTicks)
+              VALUES ($sessionId, $raceId, $timerId, $lane, $rssi, $clockEpoch, $hardwareTime, $utcTicks);";
         SqliteParameter sessionId = command.Parameters.Add("$sessionId", SqliteType.Blob);
         SqliteParameter raceId = command.Parameters.Add("$raceId", SqliteType.Blob);
         SqliteParameter timerId = command.Parameters.Add("$timerId", SqliteType.Blob);
         SqliteParameter lane = command.Parameters.Add("$lane", SqliteType.Integer);
         SqliteParameter rssi = command.Parameters.Add("$rssi", SqliteType.Real);
-        SqliteParameter softwareTime = command.Parameters.Add("$softwareTime", SqliteType.Integer);
+        SqliteParameter clockEpoch = command.Parameters.Add("$clockEpoch", SqliteType.Integer);
         SqliteParameter hardwareTime = command.Parameters.Add("$hardwareTime", SqliteType.Integer);
         SqliteParameter utcTicks = command.Parameters.Add("$utcTicks", SqliteType.Integer);
         command.Prepare();
@@ -86,7 +86,7 @@ internal sealed class RssiStore
             timerId.Value = reading.Value.TimerId;
             lane.Value = reading.Value.Lane;
             rssi.Value = reading.Value.Rssi;
-            softwareTime.Value = reading.Value.SoftwareTime;
+            clockEpoch.Value = reading.Value.ClockEpoch.HasValue ? (long)reading.Value.ClockEpoch.Value : DBNull.Value;
             hardwareTime.Value = reading.Value.HardwareTime.HasValue ? unchecked((long)reading.Value.HardwareTime.Value) : DBNull.Value;
             utcTicks.Value = ToUtcTicks(reading.Value.UtcTime);
             command.ExecuteNonQuery();
@@ -184,7 +184,7 @@ internal sealed class RssiStore
         using SqliteConnection connection = Open();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
-            @"SELECT TimerId, Lane, Rssi, SoftwareTime, HardwareTime, UtcTicks
+            @"SELECT TimerId, Lane, Rssi, ClockEpoch, HardwareTime, UtcTicks
               FROM RssiReadings
               WHERE RaceId = $raceId AND ($lane IS NULL OR Lane = $lane)
               ORDER BY UtcTicks, Id;";
@@ -219,7 +219,7 @@ internal sealed class RssiStore
         using SqliteConnection connection = Open();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
-            @"SELECT TimerId, Lane, Rssi, SoftwareTime, HardwareTime, UtcTicks
+            @"SELECT TimerId, Lane, Rssi, ClockEpoch, HardwareTime, UtcTicks
               FROM RssiReadings
               WHERE SessionId = $sessionId AND Lane = $lane AND UtcTicks >= $fromTicks AND UtcTicks <= $toTicks
               ORDER BY UtcTicks, Id;";
@@ -240,8 +240,8 @@ internal sealed class RssiStore
                 reader.GetGuid(0),
                 (byte)reader.GetInt64(1),
                 (float)reader.GetDouble(2),
-                reader.GetInt64(3),
                 reader.IsDBNull(4) ? null : unchecked((ulong)reader.GetInt64(4)),
+                reader.IsDBNull(3) ? null : (uint)reader.GetInt64(3),
                 FromUtcTicks(reader.GetInt64(5))));
         }
         return values;

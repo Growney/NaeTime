@@ -8,5 +8,5 @@ public interface IStatusProtocol
     ReceivedSignalStrengthIndicator? GetLastReceivedSignalStrengthIndicator(byte laneId);
     Task<ReceivedSignalStrengthIndicator?> WaitForNextReceivedSignalStrengthIndicatorAsync(CancellationToken cancellationToken);
 
-    internal void HandleRecordData(ReadOnlySpanReader<byte> recordReader);
+    internal void HandleRecordData(ReadOnlySpanReader<byte> recordReader, DateTime receivedUtcTime);
 }

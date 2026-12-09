@@ -15,6 +15,7 @@ constexpr const char* KEY_NETWORK = "network";
 constexpr const char* KEY_ATTENUATION = "adc_atten";
 constexpr const char* KEY_HOSTNAME = "hostname";
 constexpr const char* KEY_MODULE_LANES = "module_lanes";
+constexpr const char* KEY_BOOT_COUNT = "boot_count";
 
 // Bump when LaneSettings or NetworkSettings change layout so old blobs are ignored
 constexpr uint8_t BLOB_VERSION = 1;
@@ -133,6 +134,15 @@ bool saveHostname(const char* hostname) {
     const size_t written = prefs.putString(KEY_HOSTNAME, hostname);
     prefs.end();
     return written == strlen(hostname);
+}
+
+bool nextBootCount(uint32_t& bootCount) {
+    Preferences prefs;
+    if (!prefs.begin(NAMESPACE, false)) return false;
+    bootCount = prefs.getUInt(KEY_BOOT_COUNT, 0) + 1;
+    const size_t written = prefs.putUInt(KEY_BOOT_COUNT, bootCount);
+    prefs.end();
+    return written == sizeof(uint32_t);
 }
 
 }  // namespace settings

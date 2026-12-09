@@ -7,6 +7,7 @@ internal class NodeSerialCommunication(string commPort) : INodeCommunication
 {
     private readonly string _commPort = commPort ?? throw new ArgumentNullException(nameof(commPort));
     private readonly byte[] _rxBuffer = new byte[1024];
+    private readonly Lock _sendLock = new();
     private SerialPort? _serialPort;
 
     public Task ConnectAsync(CancellationToken token)
@@ -40,7 +41,11 @@ internal class NodeSerialCommunication(string commPort) : INodeCommunication
         {
             throw new InvalidOperationException("Serial port is not open");
         }
-        _serialPort.BaseStream.Write(data.Span);
+        // Commands and clock synchronisation are sent from different tasks, so packets mustn't interleave.
+        lock (_sendLock)
+        {
+            _serialPort.BaseStream.Write(data.Span);
+        }
         return ValueTask.CompletedTask;
     }
 }

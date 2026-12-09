@@ -1,0 +1,109 @@
+@using NaeTime.Events.Integration
+@using NaeTime.Events.Integration.Abstractions
+@using NaeTime.Query.Abstractions.Models
+@implements IDisposable
+
+@*
+    An icon per detector for the app bar: red while disconnected and green while connected (as on the open practice screen),
+    with a dot for its clock synchronisation. Clicking one opens the detector's page.
+*@
+
+@foreach (Detector detector in _detectors)
+{
+    bool isConnected = _connected.GetValueOrDefault(detector.Id);
+    TimerClockSync? sync = _sync.GetValueOrDefault(detector.Id);
+    string name = detector.Name ?? detector.Type.ToString();
+    <MudTooltip Text="@($"{name}: {(isConnected ? $"connected · clock {ClockSyncStatusDisplay.Describe(sync).ToLowerInvariant()}" : "disconnected")}")">
+        <MudBadge Dot="true" Overlap="true" Bordered="true" Visible="isConnected" Color="@ClockSyncStatusDisplay.Color(sync)">
+            <MudIconButton Icon="@Icons.Material.Filled.Memory" Color="@(isConnected ? Color.Success : Color.Error)" Size="Size.Small"
+                           Href="@DetectorRoutes.EditUrl(detector.Id, detector.Type)" aria-label="@name" />
+        </MudBadge>
+    </MudTooltip>
+}
+
+@code {
+    private static readonly TimeSpan _refreshInterval = TimeSpan.FromSeconds(2);
+    // Detectors are rarely added or removed, so the list is only re-read every so often.
+    private const int _refreshesPerDetectorReload = 15;
+
+    [Inject]
+    private IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
+    [Inject]
+    private IClockSyncQueryHandler ClockSyncQueryHandler { get; set; } = null!;
+    [Inject]
+    private IEventChannel EventChannel { get; set; } = null!;
+
+    private IReadOnlyList<Detector> _detectors = [];
+    private readonly Dictionary<Guid, bool> _connected = new();
+    private Dictionary<Guid, TimerClockSync> _sync = new();
+    private readonly CancellationTokenSource _cancellationTokenSource = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _ = EventChannel.On<TimerConnectionStatusChanged>(async x =>
+        {
+            _connected[x.TimerId] = x.IsConnected;
+            await InvokeAsync(StateHasChanged);
+        }, _cancellationTokenSource.Token);
+
+        await LoadDetectorsAsync();
+        await RefreshSyncAsync();
+        _ = PollAsync(_cancellationTokenSource.Token);
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        using PeriodicTimer timer = new(_refreshInterval);
+        int refreshes = 0;
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (++refreshes % _refreshesPerDetectorReload == 0)
+                {
+                    await LoadDetectorsAsync();
+                }
+                await RefreshSyncAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task LoadDetectorsAsync()
+    {
+        try
+        {
+            _detectors = (await HardwareQueryHandler.GetAllDetectors()).OrderBy(x => x.Name).ToList();
+            foreach (Detector detector in _detectors)
+            {
+                TimerDetails details = await HardwareQueryHandler.GetDetails(detector.Id);
+                _connected[detector.Id] = details.IsConnected;
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // Tried again on the next reload.
+        }
+    }
+
+    private async Task RefreshSyncAsync()
+    {
+        try
+        {
+            _sync = (await ClockSyncQueryHandler.GetTimerClockSync()).ToDictionary(x => x.TimerId);
+        }
+        catch (HttpRequestException)
+        {
+            // Shown again on the next refresh.
+        }
+    }
+
+    public void Dispose()
+    {
+        _cancellationTokenSource.Cancel();
+        _cancellationTokenSource.Dispose();
+    }
+}

@@ -24,15 +24,14 @@
         <MudToggleGroup T="RssiClock" Value="Timeline.Clock" ValueChanged="ClockChanged" SelectionMode="SelectionMode.SingleSelection"
                         Size="Size.Small" Outlined="true" Color="Color.Primary" CheckMark="false" Class="clock-toggle">
             <MudToggleItem Value="RssiClock.Hardware" Text="Hardware" />
-            <MudToggleItem Value="RssiClock.Software" Text="Software" />
-            <MudToggleItem Value="RssiClock.Utc" Text="UTC" />
+            <MudToggleItem Value="RssiClock.Synchronised" Text="Synchronised" />
         </MudToggleGroup>
     </MudTooltip>
     <MudText Typo="Typo.caption" Class="mud-text-secondary ml-2">
         @if (_viewStart.HasValue && _viewEnd.HasValue)
         {
-            @* The view's span in wall clock time: exact by UTC, otherwise as near as the timer's clock lines up with it. *@
-            @($"{(Timeline.Clock == RssiClock.Utc ? string.Empty : "≈ ")}{_viewStart.Value.ToLocalTime():HH:mm:ss.fff} – {_viewEnd.Value.ToLocalTime():HH:mm:ss.fff}")
+            @* The view's span in wall clock time: exact synchronised, otherwise as near as the timer's clock lines up with it. *@
+            @($"{(Timeline.Clock == RssiClock.Synchronised ? string.Empty : "≈ ")}{_viewStart.Value.ToLocalTime():HH:mm:ss.fff} – {_viewEnd.Value.ToLocalTime():HH:mm:ss.fff}")
         }
     </MudText>
     <div class="flex-grow-1"></div>
@@ -120,9 +119,8 @@
 
     private static string ClockDescription(RssiClock clock) => clock switch
     {
-        RssiClock.Hardware => "Placed by each timer's own clock, when it took the reading or saw the pass: the most accurate, as delays getting them to the server don't count. Each chart is labelled with its timer's clock.",
-        RssiClock.Software => "Placed by the server's software timer, when the reading or pass reached the server.",
-        _ => "Placed by the server's clock, when the reading or pass reached the server.",
+        RssiClock.Hardware => "Placed by each timer's own clock, when it took the reading or saw the pass. Exact between a timer's own readings and passes, and a detection added here is timed on the timer's clock. Each chart is labelled with its timer's clock.",
+        _ => "Placed by the server's clock, which every timer's clock is synchronised to: when the reading was taken or the pass happened, so the timers line up with each other. Passes marked ≈ are from a timer that wasn't synchronised, placed when they reached the server.",
     };
 
     private void OnViewChanged((DateTime StartUtcTime, DateTime EndUtcTime) view)

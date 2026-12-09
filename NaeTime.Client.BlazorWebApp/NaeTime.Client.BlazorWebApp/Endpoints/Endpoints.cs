@@ -21,6 +21,7 @@ public static class Endpoints
         application.MapELRSBackpackInterfaceCommandHandlerEndpoints();
         application.MapDetectionCommandHandlerEndpoints();
         application.MapRssiEndpoints();
+        application.MapClockSyncEndpoints();
 
         return application;
     }

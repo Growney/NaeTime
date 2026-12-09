@@ -13,6 +13,8 @@
     REQUEST_NODE_CONFIGURATION = 0x0B,
     REQUEST_MODULE_CONFIGURATION = 0x0C,
     CONFIGURE_MODULE_LANES = 0x0D,
+    // Payload: sequence(4). RESPONSE: sequence(4) boot_id(4) received_us(8) sent_us(8)
+    TIME_SYNC = 0x0E,
 
     RESPONSE = 0xFC,
     STATUS = 0xFD,

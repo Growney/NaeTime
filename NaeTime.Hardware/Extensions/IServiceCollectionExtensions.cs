@@ -8,7 +8,8 @@ public static class IServiceCollectionExtensions
 {
     public static IServiceCollection AddHardwareCore(this IServiceCollection services)
     {
-        services.TryAddSingleton<ISoftwareTimer, SoftwareTimer>();
+        services.TryAddSingleton<IReferenceClock, ReferenceClock>();
+        services.TryAddSingleton<ClockSyncMonitor>();
         services.AddHostedService<RssiDistributionService>();
         services.AddSingleton<RssiChannel>();
         services.AddSingleton<IRssiChannel>(s=> s.GetRequiredService<RssiChannel>());
