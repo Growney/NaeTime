@@ -51,7 +51,7 @@ public class DetectionCommandHandler(IAggregateRepository repository, ISoftwareT
 
     public Task Trigger(Guid id, Guid timerId, byte laneId, ulong hardwareTimer, long softwareTimer, DateTime utcTime)
     {
-        Aggregates.Detection aggregate = repository.CreateNew<Aggregates.Detection>(() => new Aggregates.Detection(id, timerId, laneId, softwareTimer, utcTime));
+        Aggregates.Detection aggregate = repository.CreateNew<Aggregates.Detection>(() => new Aggregates.Detection(id, timerId, laneId, hardwareTimer, softwareTimer, utcTime));
         return repository.Save(aggregate);
     }
 
