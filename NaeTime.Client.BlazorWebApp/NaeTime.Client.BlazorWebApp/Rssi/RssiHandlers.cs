@@ -1,0 +1,21 @@
+using NaeTime.Command.Abstractions;
+using NaeTime.Query.Abstractions;
+using NaeTime.Query.Abstractions.Models;
+
+namespace NaeTime.Client.BlazorWebApp.Rssi;
+
+internal sealed class RssiQueryHandler(RssiStore store) : IRssiQueryHandler
+{
+    public Task<IReadOnlyList<RaceRssiSummary>> GetSessionRaceRssi(Guid sessionId) => Task.FromResult(store.GetSessionRaceSummaries(sessionId));
+
+    public Task<IReadOnlyList<RssiValue>> GetRaceRssi(Guid raceId, byte? lane = null) => Task.FromResult(store.GetRaceReadings(raceId, lane));
+
+    public Task<IReadOnlyList<RssiPeriod>> GetSessionLaneRssiPeriods(Guid sessionId, byte lane) => Task.FromResult(store.GetSessionLanePeriods(sessionId, lane));
+
+    public Task<IReadOnlyList<RssiValue>> GetSessionLaneRssi(Guid sessionId, byte lane, DateTime fromUtcTime, DateTime toUtcTime) => Task.FromResult(store.GetSessionLaneReadings(sessionId, lane, fromUtcTime, toUtcTime));
+}
+
+internal sealed class RssiCommandHandler(RssiRecorder recorder) : IRssiCommandHandler
+{
+    public Task DeleteRaceRssi(Guid raceId) => recorder.DeleteRaceAsync(raceId);
+}

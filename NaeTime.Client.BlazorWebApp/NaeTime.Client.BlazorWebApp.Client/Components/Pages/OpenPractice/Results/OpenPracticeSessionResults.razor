@@ -162,6 +162,9 @@
             </MudPaper>
         }
 
+        @* Race RSSI kept for review; shown for any race with readings stored, cancelled ones included. *@
+        <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Race.OpenPracticeRaceRssiStorage SessionId="Id" Races="_races" />
+
         @* Leaderboard *@
         <MudPaper Class="section table-section" Elevation="0" Outlined="true">
             <MudText Typo="Typo.h6" Class="section-title">Leaderboard</MudText>
@@ -362,6 +365,7 @@
     private Query.Abstractions.Models.SessionTimingInformation? _timingInformation;
     private SessionStatistics? _stats;
     private RaceStatistics _raceStats = RaceStatistics.Empty;
+    private IReadOnlyList<Query.Abstractions.Models.OpenPracticeRace> _races = [];
     private PilotColours? _colours;
     private DateTime _clockBase = DateTime.Today;
 
@@ -486,7 +490,8 @@
         if (_session != null && _timingInformation != null)
         {
             _stats = SessionStatistics.Calculate(_session.AttendingPilots, _timingInformation);
-            _raceStats = RaceStatistics.Calculate(TimingService.GetSessionRaces(Id) ?? []);
+            _races = TimingService.GetSessionRaces(Id) ?? [];
+            _raceStats = RaceStatistics.Calculate(_races);
             _colours = new PilotColours(_stats.PilotOrder, _pilots);
             BuildCharts();
         }

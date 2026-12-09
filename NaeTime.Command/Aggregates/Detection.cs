@@ -21,9 +21,9 @@ public class Detection : AggregateRoot<Guid>
     {
         Raise(new HardwareDetectionOccured(id, timerId, laneId, hardwareTimer, softwareTimer, utcTime));
     }
-    public Detection(Guid id, Guid timerId, byte laneId, long softwareTimer, DateTime utcTime)
+    public Detection(Guid id, Guid timerId, byte laneId, long softwareTimer, DateTime utcTime, ulong? hardwareTime = null)
     {
-        Raise(new DetectionManuallyTriggered(id, timerId, laneId, softwareTimer, utcTime));
+        Raise(new DetectionManuallyTriggered(id, timerId, laneId, softwareTimer, utcTime, hardwareTime));
     }
 
     private void When(HardwareDetectionOccured detection)

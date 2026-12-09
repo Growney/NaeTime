@@ -1,0 +1,624 @@
+@page "/open-practice/{id:guid}/lane/{lane:int}/rssi"
+@implements IDisposable
+@using NaeTime.Query.Abstractions.Models
+@using NaeTime.Hardware.Frequency
+@using NaeTime.Client.BlazorWebApp.Client.Components.Hardware
+
+@* Review a lane's stored open practice RSSI against its detections, on every timer on the track, to find and fix missed or extra
+   detections. Detections during a race the lane was in belong to the race, so they're read only here and corrected from the
+   race's own review (OpenPracticeRaceLaneRssiReview). *@
+<div class="review-page">
+    <div class="review-header">
+        <MudTooltip Text="Back to marshalling">
+            <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="@($"/open-practice/{Id}/marshal")" />
+        </MudTooltip>
+        <div class="flex-grow-1">
+            <MudText Typo="Typo.h6">Lane @Lane · RSSI review</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@GetLaneSummary()</MudText>
+        </div>
+        <MudTooltip Text="Load the latest stored readings">
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_loading" OnClick="ReloadAsync">Reload</MudButton>
+        </MudTooltip>
+    </div>
+
+    @if (_error != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" ShowCloseIcon="true" CloseIconClicked="() => _error = null">@_error</MudAlert>
+    }
+
+    @if (_periods.Count > 0)
+    {
+        <div class="period-list">
+            @foreach (RssiPeriod period in _periods)
+            {
+                RssiPeriod thisPeriod = period;
+                string times = $"{period.FirstUtcTime.ToLocalTime():HH:mm:ss}–{period.LastUtcTime.ToLocalTime():HH:mm:ss}";
+                if (OwningRaceOf(period) is OpenPracticeRace race)
+                {
+                    @* A race's readings are reviewed on the race's own screen. *@
+                    <MudTooltip Text="Detections in a race are reviewed and corrected from the race's review">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info" EndIcon="@Icons.Material.Filled.OpenInNew" Href="@RaceReviewHref(race.RaceId)">
+                            @RaceNames.Get(_races, race)
+                            <span class="period-times">@times</span>
+                        </MudButton>
+                    </MudTooltip>
+                }
+                else
+                {
+                    bool isSelected = PeriodKey(period) == _periodKey;
+                    <MudButton Size="Size.Small" Variant="@(isSelected ? Variant.Filled : Variant.Outlined)" Color="@(isSelected ? Color.Primary : Color.Default)"
+                               Disabled="_loading" OnClick="() => SelectPeriodAsync(thisPeriod)">
+                        @PeriodName(period)
+                        <span class="period-times">@times</span>
+                    </MudButton>
+                }
+            }
+        </div>
+    }
+    else if (!_loading)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">
+            No RSSI is stored for this lane yet. While the session is active the last @((int)RssiPracticeBufferMinutes) minutes of open practice are kept,
+            and every reading from a race is kept until it's deleted.
+        </MudAlert>
+    }
+
+    @if (_timers.Count > 0 && _periodKey != null)
+    {
+        <RssiReviewView @ref="_view" @key="_track?.Id"
+                        Timers="_timers"
+                        Timeline="_timeline"
+                        ClockChanged="ChangeClock"
+                        RangeStart="_rangeStart"
+                        RangeEnd="_rangeEnd"
+                        RangeKey="_periodKey"
+                        Detections="_chartDetections"
+                        Regions="_regions"
+                        SelectedDetectionId="_selectedDetectionId"
+                        Pending="_pending"
+                        DetectionClicked="SelectDetection"
+                        TimeClicked="PlaceDetection" />
+
+        @* What's selected and what can be done with it *@
+        <MudPaper Outlined="true" Class="pa-3">
+            @if (SelectedDetection() is Detection detection)
+            {
+                OpenPracticeRace? detectionRace = OwningRace(detection.UtcTime);
+                <div class="selection">
+                    <div class="flex-grow-1">
+                        <MudText Typo="Typo.subtitle2">
+                            @PilotName(detection.PilotId) · @TimerName(detection.TimerId) · @detection.UtcTime.ToLocalTime().ToString("HH:mm:ss.fff")
+                        </MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            @(detection.IsValid ? "Valid" : "Invalid") · @RssiTimeline.DescribeDetectionTimes(detection)
+                            @if (detectionRace != null)
+                            {
+                                @($" · part of {RaceNames.Get(_races, detectionRace)}, so it can only be changed from the race's review")
+                            }
+                        </MudText>
+                    </div>
+                    @if (detectionRace != null)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Info" Size="Size.Small" EndIcon="@Icons.Material.Filled.OpenInNew" Href="@RaceReviewHref(detectionRace.RaceId)">Review the race</MudButton>
+                    }
+                    else if (detection.IsValid)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Block" Disabled="_busy" OnClick="() => SetValidAsync(detection, false)">Invalidate</MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" Disabled="_busy" OnClick="() => SetValidAsync(detection, true)">Mark valid</MudButton>
+                    }
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="ClearSelection" />
+                </div>
+            }
+            else if (_blockedRace != null)
+            {
+                <div class="selection">
+                    <div class="flex-grow-1">
+                        <MudText Typo="Typo.subtitle2">That's during @RaceNames.Get(_races, _blockedRace)</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Detections in a race are added and corrected from the race's review, so its result stays right.</MudText>
+                    </div>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Info" Size="Size.Small" EndIcon="@Icons.Material.Filled.OpenInNew" Href="@RaceReviewHref(_blockedRace.RaceId)">Review the race</MudButton>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="ClearSelection" />
+                </div>
+            }
+            else if (_pending is not null)
+            {
+                <div class="selection">
+                    <div class="flex-grow-1">
+                        <MudText Typo="Typo.subtitle2">New detection on @TimerName(_pending.TimerId) at @_timeline.DescribeChartTime(_pending.TimerId, PendingMs)</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            Added as a valid detection for the pilot chosen.
+                            @(_timeline.GetHardwareTime(_pending.TimerId, PendingMs).HasValue ? "Its laps are timed against the timer's other detections by its hardware time." : null)
+                        </MudText>
+                    </div>
+                    <MudSelect T="Guid?" @bind-Value="_pendingPilotId" Label="Pilot" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Class="pilot-select">
+                        @foreach (Guid pilotId in PilotChoices())
+                        {
+                            <MudSelectItem T="Guid?" Value="pilotId">@PilotName(pilotId)</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudTooltip Text="Move to the strongest reading within half a second, where the pilot passed closest to the timer">
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.VerticalAlignTop" OnClick="SnapToPeak">Snap to peak</MudButton>
+                    </MudTooltip>
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" Disabled="@(_busy || !_pendingPilotId.HasValue)" OnClick="AddDetectionAsync">Add detection</MudButton>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="ClearSelection" />
+                </div>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Select a detection to invalidate it, or click a chart where a detection was missed to add one.</MudText>
+            }
+        </MudPaper>
+
+        @* The period's detections, to jump to *@
+        <MudPaper Outlined="true" Class="pa-2">
+            <MudText Typo="Typo.subtitle2" Class="px-2 pt-1">Detections in this period (@_periodDetections.Count)</MudText>
+            @if (_periodDetections.Count > 0)
+            {
+                <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Hardware time</th>
+                            <th>Timer</th>
+                            <th>Pilot</th>
+                            <th>Status</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (Detection periodDetection in _periodDetections)
+                        {
+                            Detection row = periodDetection;
+                            OpenPracticeRace? rowRace = OwningRace(row.UtcTime);
+                            <tr class="detection-row @(row.Id == _selectedDetectionId ? "selected" : null)" @onclick="() => GoToDetectionAsync(row)">
+                                <td class="time">@row.UtcTime.ToLocalTime().ToString("HH:mm:ss.fff")</td>
+                                <td class="time">@(row.HardwareTime.HasValue ? RssiTimeline.FormatClock(row.HardwareTime.Value / 1000.0) : "–")</td>
+                                <td>@TimerName(row.TimerId)</td>
+                                <td>@PilotName(row.PilotId)</td>
+                                <td>
+                                    <MudChip T="string" Size="Size.Small" Color="@(row.IsValid ? Color.Success : Color.Error)" Variant="Variant.Outlined">@(row.IsValid ? "Valid" : "Invalid")</MudChip>
+                                </td>
+                                <td style="text-align:right" @onclick:stopPropagation="true">
+                                    @if (rowRace != null)
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Info" EndIcon="@Icons.Material.Filled.OpenInNew" Href="@RaceReviewHref(rowRace.RaceId)">In @RaceNames.Get(_races, rowRace)</MudButton>
+                                    }
+                                    else
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="@(row.IsValid ? Color.Error : Color.Success)" Disabled="_busy"
+                                                   OnClick="() => SetValidAsync(row, !row.IsValid)">@(row.IsValid ? "Invalidate" : "Mark valid")</MudButton>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        </MudPaper>
+    }
+    else if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+</div>
+
+@code {
+    private const double RssiPracticeBufferMinutes = 3;
+    // Detections this close to a period are shown with it, so one right at its edge isn't missed.
+    private static readonly TimeSpan _periodMargin = TimeSpan.FromSeconds(2);
+    // How far from a time to look for a pilot's detection to suggest them for a new one.
+    private static readonly TimeSpan _pilotSuggestionWindow = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan _peakSearchWindow = TimeSpan.FromMilliseconds(500);
+
+    [Parameter]
+    public Guid Id { get; set; }
+    [Parameter]
+    public int Lane { get; set; }
+
+    [Inject]
+    private TimingService TimingService { get; set; } = null!;
+    [Inject]
+    private ITimingQueryHandler TimingQueryHandler { get; set; } = null!;
+    [Inject]
+    private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
+    [Inject]
+    private IRssiQueryHandler RssiQueryHandler { get; set; } = null!;
+    [Inject]
+    private IDetectionCommandHandler DetectionCommandHandler { get; set; } = null!;
+    [Inject]
+    private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
+
+    private RssiReviewView? _view;
+
+    private OpenPracticeSession? _session;
+    private IEnumerable<Pilot> _pilots = [];
+    private Track? _track;
+    private IReadOnlyList<Detector> _timers = [];
+    private IReadOnlyList<OpenPracticeRace> _races = [];
+    // The lane's detections on the track's timers, in time order.
+    private IReadOnlyList<Detection> _laneDetections = [];
+
+    private IReadOnlyList<RssiPeriod> _periods = [];
+    private string? _periodKey;
+    private IReadOnlyList<RssiValue> _readings = [];
+    // Hardware time by default: it's when the timer actually took each reading, so detections line up with the RSSI best.
+    private RssiClock _clock = RssiClock.Hardware;
+    private RssiTimeline _timeline = RssiTimeline.Empty;
+    private DateTime _rangeStart;
+    private DateTime _rangeEnd;
+    private IReadOnlyList<Detection> _periodDetections = [];
+    private IReadOnlyList<RssiReviewCharts.ReviewDetection> _chartDetections = [];
+    private IReadOnlyList<RssiReviewCharts.ReviewRegion> _regions = [];
+
+    private Guid? _selectedDetectionId;
+    private RssiReviewCharts.PendingDetection? _pending;
+    private Guid? _pendingPilotId;
+    // The race a click on the charts landed in, so no detection can be added there.
+    private OpenPracticeRace? _blockedRace;
+
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+
+    private byte LaneId => (byte)Lane;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Timing comes from the timing service: read what it has now, then again whenever it says the session changed.
+        TimingService.Changed += OnTimingChanged;
+        try
+        {
+            _pilots = await PilotQueryHandler.GetAllPilots();
+            _session = await TimingQueryHandler.GetByIdAsync(Id);
+            ReadTiming();
+            await LoadPeriodsAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't load the lane's RSSI: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnTimingChanged(TimingChange change)
+    {
+        if (change.Affects(Id, TimingData.PilotTiming | TimingData.Races))
+        {
+            _ = InvokeAsync(() =>
+            {
+                ReadTiming();
+                StateHasChanged();
+            });
+        }
+    }
+
+    /// <summary>Reads the track, races and the lane's detections from the timing service.</summary>
+    private void ReadTiming()
+    {
+        _track = TimingService.GetSessionTrack(Id);
+        // Keep the same list while the track's timers are the same, so the charts aren't rebuilt.
+        if (_track != null && !_timers.Select(x => x.Id).SequenceEqual(_track.Detectors.Select(x => x.Id)))
+        {
+            _timers = _track.Detectors;
+        }
+        _races = TimingService.GetSessionRaces(Id) ?? [];
+
+        HashSet<Guid> timerIds = _timers.Select(x => x.Id).ToHashSet();
+        _laneDetections = (TimingService.GetSessionTiming(Id)?.PilotDetections.Values ?? [])
+            .SelectMany(x => x.Values)
+            .Where(x => x.Lane == LaneId && x.TimerId.HasValue && timerIds.Contains(x.TimerId.Value))
+            .OrderBy(x => x.UtcTime)
+            .ToList();
+        UpdatePeriodDetections();
+    }
+
+    private void UpdatePeriodDetections()
+    {
+        if (_periodKey == null)
+        {
+            _periodDetections = [];
+            _chartDetections = [];
+            _regions = [];
+            return;
+        }
+        _periodDetections = _laneDetections.Where(x => x.UtcTime >= _rangeStart - _periodMargin && x.UtcTime <= _rangeEnd + _periodMargin).ToList();
+        _chartDetections = _periodDetections
+            .Select(x =>
+            {
+                // Estimated when the detection has no time on the clock chosen, such as a manual one with no hardware time.
+                (double chartMs, bool isEstimated) = _timeline.GetDetectionTime(x);
+                return new RssiReviewCharts.ReviewDetection(x.Id, x.TimerId!.Value, RssiTimeline.FromMs(chartMs), x.IsValid, (isEstimated ? "≈ " : string.Empty) + PilotName(x.PilotId));
+            })
+            .ToList();
+        // Shade the races the lane was in, as their detections are read only here.
+        _regions = _races
+            .Where(x => x.Status != OpenPracticeRaceStatus.Cancelled && x.Pilots.Any(p => p.Lane == LaneId))
+            .Where(x => x.StartUtcTime <= _rangeEnd && (x.EndUtcTime ?? DateTime.MaxValue) >= _rangeStart)
+            .Select(x => new RssiReviewCharts.ReviewRegion(x.StartUtcTime, x.EndUtcTime, $"{RaceNames.Get(_races, x)} · review from the race", RssiReviewCharts.ReviewRegionKind.Race))
+            .ToList();
+    }
+
+    /// <summary>The race (not cancelled) the lane was in at the time, whose detections are corrected from its own review.</summary>
+    private OpenPracticeRace? OwningRace(DateTime utcTime) => _races.FirstOrDefault(x => x.OwnsDetection(LaneId, utcTime));
+
+    /// <summary>The race a stored period belongs to, when it's one that's reviewed on its own screen.</summary>
+    private OpenPracticeRace? OwningRaceOf(RssiPeriod period)
+        => period.RaceId.HasValue ? _races.FirstOrDefault(x => x.RaceId == period.RaceId && x.Status != OpenPracticeRaceStatus.Cancelled) : null;
+
+    private string RaceReviewHref(Guid raceId) => $"/open-practice/{Id}/race/{raceId}/lane/{Lane}/rssi";
+
+    private async Task LoadPeriodsAsync()
+    {
+        _periods = (await RssiQueryHandler.GetSessionLaneRssiPeriods(Id, LaneId))
+            .OrderByDescending(x => x.LastUtcTime)
+            .ToList();
+
+        // Stay on the period being reviewed if it's still stored, otherwise show the practice buffer, otherwise the latest period
+        // that isn't reviewed on a race's screen.
+        RssiPeriod? period = _periods.FirstOrDefault(x => PeriodKey(x) == _periodKey)
+            ?? _periods.FirstOrDefault(x => !x.RaceId.HasValue)
+            ?? _periods.FirstOrDefault(x => OwningRaceOf(x) == null);
+        if (period == null)
+        {
+            _periodKey = null;
+            _readings = [];
+            _timeline = RssiTimeline.Empty;
+            UpdatePeriodDetections();
+            return;
+        }
+        await LoadReadingsAsync(period);
+    }
+
+    private async Task LoadReadingsAsync(RssiPeriod period)
+    {
+        _readings = await RssiQueryHandler.GetSessionLaneRssi(Id, LaneId, period.FirstUtcTime, period.LastUtcTime);
+        _timeline = new RssiTimeline(_readings, _clock);
+        _rangeStart = period.FirstUtcTime;
+        _rangeEnd = period.LastUtcTime;
+        _periodKey = PeriodKey(period);
+        UpdatePeriodDetections();
+    }
+
+    private async Task SelectPeriodAsync(RssiPeriod period)
+    {
+        _loading = true;
+        try
+        {
+            ClearSelection();
+            await LoadReadingsAsync(period);
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't load the readings: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        _loading = true;
+        try
+        {
+            await LoadPeriodsAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't load the lane's RSSI: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string PeriodKey(RssiPeriod period) => period.RaceId?.ToString() ?? "practice";
+
+    private string PeriodName(RssiPeriod period)
+        => period.RaceId.HasValue
+            ? RaceNames.Get(_races, _races.FirstOrDefault(x => x.RaceId == period.RaceId))
+            : $"Open practice · last {RssiPracticeBufferMinutes:0} min";
+
+    private async Task GoToDetectionAsync(Detection detection)
+    {
+        if (_view != null)
+        {
+            await _view.GoToAsync(_chartDetections.FirstOrDefault(x => x.Id == detection.Id));
+        }
+    }
+
+    private void SelectDetection(Guid detectionId)
+    {
+        _selectedDetectionId = detectionId;
+        _pending = null;
+        _blockedRace = null;
+    }
+
+    private void PlaceDetection(RssiReviewCharts.PendingDetection pending)
+    {
+        _selectedDetectionId = null;
+        DateTime utcTime = _timeline.GetUtcTime(RssiTimeline.ToMs(pending.ChartTime));
+        _blockedRace = OwningRace(utcTime);
+        if (_blockedRace != null)
+        {
+            _pending = null;
+            return;
+        }
+        _pending = pending;
+        _pendingPilotId = SuggestPilot(utcTime);
+    }
+
+    // Where the new detection is on its chart.
+    private double PendingMs => _pending is null ? 0 : RssiTimeline.ToMs(_pending.ChartTime);
+
+    /// <summary>Places everything by another clock. A new detection being placed is cleared, as it was placed against the old one.</summary>
+    private void ChangeClock(RssiClock clock)
+    {
+        _clock = clock;
+        _timeline = new RssiTimeline(_readings, clock);
+        _pending = null;
+        UpdatePeriodDetections();
+    }
+
+    private void ClearSelection()
+    {
+        _selectedDetectionId = null;
+        _pending = null;
+        _blockedRace = null;
+    }
+
+    private Detection? SelectedDetection() => _selectedDetectionId.HasValue ? _laneDetections.FirstOrDefault(x => x.Id == _selectedDetectionId) : null;
+
+    private async Task SetValidAsync(Detection detection, bool isValid)
+    {
+        if (OwningRace(detection.UtcTime) != null)
+        {
+            return;
+        }
+        _busy = true;
+        try
+        {
+            // The timing service picks up the change and the markers are redrawn from it.
+            await DetectionCommandHandler.SetStatus(detection.Id, isValid);
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't change the detection: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// The pilot most likely flying in the lane at the time: the pilot of the lane's nearest detection, otherwise whoever is in
+    /// the lane now.
+    /// </summary>
+    private Guid? SuggestPilot(DateTime utcTime)
+    {
+        Detection? nearest = _laneDetections
+            .Where(x => x.PilotId.HasValue)
+            .MinBy(x => Math.Abs((x.UtcTime - utcTime).TotalMilliseconds));
+        if (nearest != null && (nearest.UtcTime - utcTime).Duration() <= _pilotSuggestionWindow)
+        {
+            return nearest.PilotId;
+        }
+
+        return _session?.Lanes.FirstOrDefault(x => x.Lane == LaneId)?.PilotId ?? nearest?.PilotId;
+    }
+
+    private IEnumerable<Guid> PilotChoices()
+    {
+        IEnumerable<Guid> choices = _session?.AttendingPilots ?? [];
+        if (_pendingPilotId.HasValue)
+        {
+            choices = choices.Append(_pendingPilotId.Value);
+        }
+        return choices.Distinct().OrderBy(x => PilotName(x));
+    }
+
+    private void SnapToPeak()
+    {
+        if (_pending is null)
+        {
+            return;
+        }
+        // Don't snap into a race, where it couldn't be added.
+        double? peak = _timeline.FindPeak(_pending.TimerId, PendingMs, _peakSearchWindow.TotalMilliseconds, time => OwningRace(_timeline.GetUtcTime(time)) == null);
+        if (peak.HasValue)
+        {
+            _pending = _pending with { ChartTime = RssiTimeline.FromMs(peak.Value) };
+        }
+    }
+
+    private async Task AddDetectionAsync()
+    {
+        if (_pending is null || !_pendingPilotId.HasValue)
+        {
+            return;
+        }
+        double chartMs = PendingMs;
+        DateTime utcTime = _timeline.GetUtcTime(chartMs);
+        if (OwningRace(utcTime) != null)
+        {
+            return;
+        }
+
+        // The software timer at the time, so the lap times either side of the new detection are right. Placed by hardware time it
+        // also gets the timer's clock, so its laps are timed against the timer's other detections on that.
+        long? softwareTime = _timeline.GetSoftwareTime(_pending.TimerId, chartMs);
+        ulong? hardwareTime = _timeline.GetHardwareTime(_pending.TimerId, chartMs);
+        if (!softwareTime.HasValue)
+        {
+            _error = "There are no readings near that time to time the detection from.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            Guid detectionId = Guid.NewGuid();
+            await OpenPracticeCommandHandler.AddLaneDetection(Id, LaneId, _pending.TimerId, _pendingPilotId.Value, detectionId, softwareTime.Value, utcTime, hardwareTime);
+            // Selected once the timing service has it.
+            _pending = null;
+            _selectedDetectionId = detectionId;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            _error = $"Couldn't add the detection: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private string GetLaneSummary()
+    {
+        if (_session == null)
+        {
+            return string.Empty;
+        }
+        OpenPracticeLane? lane = _session.Lanes.FirstOrDefault(x => x.Lane == LaneId);
+        List<string> parts = [_session.Name];
+        if (lane != null)
+        {
+            parts.Add(ChannelText(lane.BandId, lane.FrequencyInMHz));
+            if (lane.PilotId.HasValue)
+            {
+                parts.Add($"{PilotName(lane.PilotId)} now");
+            }
+        }
+        parts.Add($"{_timers.Count} {(_timers.Count == 1 ? "timer" : "timers")}");
+        return string.Join(" · ", parts);
+    }
+
+    private static string ChannelText(byte? bandId, int frequencyInMHz)
+    {
+        string? channel = Band.Bands
+            .Where(x => x.Id == bandId)
+            .SelectMany(x => x.Frequencies)
+            .Where(x => x.FrequencyInMhz == frequencyInMHz)
+            .Select(x => x.Name)
+            .FirstOrDefault();
+        return channel != null ? $"{channel} · {frequencyInMHz} MHz" : $"{frequencyInMHz} MHz";
+    }
+
+    private string PilotName(Guid? pilotId) => pilotId.HasValue ? PilotNames.Get(_pilots, pilotId.Value) : "No pilot";
+
+    private string TimerName(Guid? timerId) => _timers.FirstOrDefault(x => x.Id == timerId)?.Name ?? "Timer";
+
+    public void Dispose()
+    {
+        TimingService.Changed -= OnTimingChanged;
+    }
+}

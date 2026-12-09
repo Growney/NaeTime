@@ -44,5 +44,22 @@ public interface IOpenPracticeCommandHandler
     /// Adds a pass of the lap gate the timer missed, <paramref name="raceTime"/> after the race started, for a pilot in the race.
     /// </summary>
     public Task AddRacePass(Guid sessionId, Guid raceId, Guid pilotId, Guid detectionId, TimeSpan raceTime);
+    /// <summary>
+    /// Adds a detection the timer missed in one of the session's lanes, at a time in the past, for the pilot that was flying in
+    /// the lane then. Used to correct timing after reviewing the lane's RSSI.
+    /// </summary>
+    /// <param name="softwareTime">The server's software timer at <paramref name="utcTime"/>, so lap times can be worked out against the timer's other detections.</param>
+    /// <param name="hardwareTime">
+    /// The timer's own clock (microseconds) at the detection, when it was placed against that clock, so its laps are timed against
+    /// the timer's other detections on it; otherwise null.
+    /// </param>
+    /// <remarks>Refused during a race the lane was in: those detections are added with <see cref="AddRaceLaneDetection"/>.</remarks>
+    public Task AddLaneDetection(Guid sessionId, byte lane, Guid timerId, Guid pilotId, Guid detectionId, long softwareTime, DateTime utcTime, ulong? hardwareTime = null);
+    /// <summary>
+    /// Adds a detection the timer missed in one of a race's lanes, on any of the track's timers, for the pilot racing in the lane.
+    /// The time must be from the race's start to when it finished (or now, while it's running).
+    /// </summary>
+    /// <param name="hardwareTime">As for <see cref="AddLaneDetection"/>.</param>
+    public Task AddRaceLaneDetection(Guid sessionId, Guid raceId, byte lane, Guid timerId, Guid detectionId, DateTime utcTime, ulong? hardwareTime = null);
 
 }

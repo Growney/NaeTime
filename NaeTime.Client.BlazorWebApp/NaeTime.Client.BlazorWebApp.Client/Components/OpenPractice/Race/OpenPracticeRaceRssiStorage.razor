@@ -1,0 +1,134 @@
+@using NaeTime.Query.Abstractions.Models
+
+@* The RSSI readings stored for the session's races, with a way to delete each race's readings to free up space. *@
+@if (_summaries.Count > 0)
+{
+    <MudPaper Class="section" Elevation="0" Outlined="true">
+        <MudText Typo="Typo.h6" Class="section-title">Stored RSSI</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+            Every RSSI reading from a race's lanes is kept, from its countdown until it ends, so the race can be reviewed later.
+            Delete a race's readings once you no longer need them.
+        </MudText>
+        <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+            <thead>
+                <tr>
+                    <th>Race</th>
+                    <th>Recorded</th>
+                    <th>Readings</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (RaceRssiSummary summary in _summaries)
+                {
+                    OpenPracticeRace? race = Races.FirstOrDefault(x => x.RaceId == summary.RaceId);
+                    <tr>
+                        <td>@RaceName(race)</td>
+                        <td>@summary.FirstUtcTime.ToLocalTime().ToString("HH:mm:ss") – @summary.LastUtcTime.ToLocalTime().ToString("HH:mm:ss")</td>
+                        <td>@summary.ReadingCount.ToString("N0")</td>
+                        <td style="text-align:right">
+                            @if (race?.IsInProgress == true)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.FiberManualRecord">Recording</MudChip>
+                            }
+                            else if (_confirming == summary.RaceId)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Error" Disabled="_deleting" OnClick="() => DeleteAsync(summary.RaceId)">
+                                    Delete @summary.ReadingCount.ToString("N0") readings
+                                </MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="_deleting" OnClick="() => _confirming = null">Cancel</MudButton>
+                            }
+                            else
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="() => _confirming = summary.RaceId">
+                                    Delete
+                                </MudButton>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+        @if (_error != null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_error</MudAlert>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid SessionId { get; set; }
+
+    /// <summary>The session's races, in the order they started, to name the races with stored readings.</summary>
+    [Parameter]
+    public IReadOnlyList<OpenPracticeRace> Races { get; set; } = [];
+
+    [Inject]
+    private IRssiQueryHandler RssiQueryHandler { get; set; } = null!;
+    [Inject]
+    private IRssiCommandHandler RssiCommandHandler { get; set; } = null!;
+
+    private IReadOnlyList<RaceRssiSummary> _summaries = [];
+    private string? _racesKey;
+    private Guid? _confirming;
+    private bool _deleting;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Look again when a race is added or changes status, as that's when readings start or stop being stored for it.
+        string racesKey = string.Join(",", Races.Select(x => $"{x.RaceId}:{x.Status}"));
+        if (racesKey != _racesKey)
+        {
+            _racesKey = racesKey;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            // Newest first, like the race results.
+            _summaries = (await RssiQueryHandler.GetSessionRaceRssi(SessionId))
+                .OrderByDescending(x => x.FirstUtcTime)
+                .ToList();
+            _error = null;
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't load the stored RSSI: {ex.Message}";
+        }
+    }
+
+    private async Task DeleteAsync(Guid raceId)
+    {
+        _deleting = true;
+        try
+        {
+            await RssiCommandHandler.DeleteRaceRssi(raceId);
+            _confirming = null;
+            await LoadAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            _error = $"Couldn't delete the race's RSSI: {ex.Message}";
+        }
+        finally
+        {
+            _deleting = false;
+        }
+    }
+
+    /// <summary>Finished races are numbered as they are in the race results; other races are named by their status and start time.</summary>
+    private string RaceName(OpenPracticeRace? race)
+    {
+        if (race is null)
+        {
+            return "Unknown race";
+        }
+        string name = RaceNames.Get(Races, race);
+        return race.Status == OpenPracticeRaceStatus.Finished ? name : $"{name} · {race.StartUtcTime.ToLocalTime():HH:mm}";
+    }
+}

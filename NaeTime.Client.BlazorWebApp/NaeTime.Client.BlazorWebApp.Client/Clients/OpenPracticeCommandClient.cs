@@ -135,6 +135,34 @@ public class OpenPracticeCommandClient : IOpenPracticeCommandHandler
         res.EnsureSuccessStatusCode();
     }
 
+    public async Task AddLaneDetection(Guid sessionId, byte lane, Guid timerId, Guid pilotId, Guid detectionId, long softwareTime, DateTime utcTime, ulong? hardwareTime = null)
+    {
+        long utcTimeMs = new DateTimeOffset(DateTime.SpecifyKind(utcTime.Kind == DateTimeKind.Local ? utcTime.ToUniversalTime() : utcTime, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
+        string url = $"/api/openpractice/add-lane-detection?sessionId={sessionId}&lane={lane}&timerId={timerId}&pilotId={pilotId}&detectionId={detectionId}&softwareTime={softwareTime}&utcTimeMs={utcTimeMs}{HardwareTimeQuery(hardwareTime)}";
+        using var res = await _http.PostAsync(url, null).ConfigureAwait(false);
+        if (res.StatusCode == System.Net.HttpStatusCode.BadRequest)
+        {
+            ProblemDetailsDto? problem = await res.Content.ReadFromJsonAsync<ProblemDetailsDto>().ConfigureAwait(false);
+            throw new InvalidOperationException(problem?.Detail ?? problem?.Title ?? "The detection could not be added.");
+        }
+        res.EnsureSuccessStatusCode();
+    }
+
+    private static string HardwareTimeQuery(ulong? hardwareTime) => hardwareTime.HasValue ? $"&hardwareTime={hardwareTime.Value}" : string.Empty;
+
+    public async Task AddRaceLaneDetection(Guid sessionId, Guid raceId, byte lane, Guid timerId, Guid detectionId, DateTime utcTime, ulong? hardwareTime = null)
+    {
+        long utcTimeMs = new DateTimeOffset(DateTime.SpecifyKind(utcTime.Kind == DateTimeKind.Local ? utcTime.ToUniversalTime() : utcTime, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
+        string url = $"/api/openpractice/add-race-lane-detection?sessionId={sessionId}&raceId={raceId}&lane={lane}&timerId={timerId}&detectionId={detectionId}&utcTimeMs={utcTimeMs}{HardwareTimeQuery(hardwareTime)}";
+        using var res = await _http.PostAsync(url, null).ConfigureAwait(false);
+        if (res.StatusCode == System.Net.HttpStatusCode.BadRequest)
+        {
+            ProblemDetailsDto? problem = await res.Content.ReadFromJsonAsync<ProblemDetailsDto>().ConfigureAwait(false);
+            throw new InvalidOperationException(problem?.Detail ?? problem?.Title ?? "The detection could not be added.");
+        }
+        res.EnsureSuccessStatusCode();
+    }
+
     public Task CancelRace(Guid sessionId, Guid raceId)
         => PostNoContentAsync($"/api/openpractice/cancel-race?sessionId={sessionId}&raceId={raceId}");
 

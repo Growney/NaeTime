@@ -109,6 +109,17 @@ public record OpenPracticeRacePilot(byte Lane, Guid PilotId, byte? BandId, int F
 public record OpenPracticeRace(Guid RaceId, Guid SessionId, uint LapCount, TimeSpan Countdown, DateTime StartUtcTime, long StartSoftwareTime, DateTime? EndUtcTime, OpenPracticeRaceStatus Status, IReadOnlyList<OpenPracticeRacePilot> Pilots, DateTime AsOfUtcTime, Guid? LapGateTimerId, DateTime? DoneUtcTime)
 {
     public bool IsInProgress => Status is OpenPracticeRaceStatus.CountingDown or OpenPracticeRaceStatus.Running;
+
+    /// <summary>
+    /// Whether detections in <paramref name="lane"/> at <paramref name="utcTime"/> belong to this race rather than to open practice:
+    /// the lane is racing, and the time is from the start until the race finished (open ended while it's still going). A cancelled
+    /// race never owns detections, as its laps are timed as practice.
+    /// </summary>
+    public bool OwnsDetection(byte lane, DateTime utcTime)
+        => Status != OpenPracticeRaceStatus.Cancelled
+        && Pilots.Any(x => x.Lane == lane)
+        && utcTime >= StartUtcTime
+        && (!EndUtcTime.HasValue || utcTime <= EndUtcTime.Value);
     public bool AllPilotsFinished => Pilots.Count > 0 && Pilots.All(x => x.IsFinished);
     /// <summary>No pilot is in the air (every pilot has finished or is down), as of when the race was read, so the race can be completed.</summary>
     public bool AllPilotsDone => DoneUtcTime.HasValue;

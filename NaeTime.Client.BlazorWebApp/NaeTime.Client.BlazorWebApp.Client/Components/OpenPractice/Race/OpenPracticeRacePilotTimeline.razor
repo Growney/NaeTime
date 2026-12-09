@@ -14,6 +14,12 @@
             {
                 <MudChip T="string" Size="Size.Small" Color="@PositionColour" Variant="Variant.Filled" Class="ma-0">P@(_position)</MudChip>
             }
+            @if (Race.Status != OpenPracticeRaceStatus.Cancelled)
+            {
+                <MudTooltip Text="Review the lane's RSSI against its detections for this race">
+                    <MudIconButton Icon="@Icons.Material.Filled.QueryStats" Size="Size.Small" Href="@($"/open-practice/{Race.SessionId}/race/{Race.RaceId}/lane/{_pilot.Lane}/rssi")" />
+                </MudTooltip>
+            }
             @if (OnShowOverall.HasDelegate)
             {
                 <MudTooltip Text="Back to the pilot's overall practice timeline">

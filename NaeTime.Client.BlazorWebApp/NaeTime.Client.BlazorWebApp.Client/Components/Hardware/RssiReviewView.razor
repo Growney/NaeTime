@@ -1,0 +1,152 @@
+@using NaeTime.Query.Abstractions.Models
+
+@* The charts for reviewing a lane's stored RSSI, with the controls to move about them: step between detections, zoom, fit, and a
+   scroll bar. What a click does (select a detection, place a new one) is up to the page. *@
+<div class="review-controls">
+    <MudTooltip Text="Previous detection">
+        <MudIconButton Icon="@Icons.Material.Filled.SkipPrevious" Size="Size.Small" Disabled="@(PreviousDetection() == null)" OnClick="() => GoToAsync(PreviousDetection())" />
+    </MudTooltip>
+    <MudTooltip Text="Next detection">
+        <MudIconButton Icon="@Icons.Material.Filled.SkipNext" Size="Size.Small" Disabled="@(NextDetection() == null)" OnClick="() => GoToAsync(NextDetection())" />
+    </MudTooltip>
+    <MudDivider Vertical="true" FlexItem="true" />
+    <MudTooltip Text="Zoom in">
+        <MudIconButton Icon="@Icons.Material.Filled.ZoomIn" Size="Size.Small" OnClick="() => _charts!.ZoomAsync(0.5)" />
+    </MudTooltip>
+    <MudTooltip Text="Zoom out">
+        <MudIconButton Icon="@Icons.Material.Filled.ZoomOut" Size="Size.Small" OnClick="() => _charts!.ZoomAsync(2)" />
+    </MudTooltip>
+    <MudTooltip Text="Show it all">
+        <MudIconButton Icon="@Icons.Material.Filled.FitScreen" Size="Size.Small" OnClick="() => _charts!.ShowRangeAsync(RangeStart, RangeEnd)" />
+    </MudTooltip>
+    <MudDivider Vertical="true" FlexItem="true" />
+    <MudTooltip Text="@ClockDescription(Timeline.Clock)">
+        <MudToggleGroup T="RssiClock" Value="Timeline.Clock" ValueChanged="ClockChanged" SelectionMode="SelectionMode.SingleSelection"
+                        Size="Size.Small" Outlined="true" Color="Color.Primary" CheckMark="false" Class="clock-toggle">
+            <MudToggleItem Value="RssiClock.Hardware" Text="Hardware" />
+            <MudToggleItem Value="RssiClock.Software" Text="Software" />
+            <MudToggleItem Value="RssiClock.Utc" Text="UTC" />
+        </MudToggleGroup>
+    </MudTooltip>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary ml-2">
+        @if (_viewStart.HasValue && _viewEnd.HasValue)
+        {
+            @* The view's span in wall clock time: exact by UTC, otherwise as near as the timer's clock lines up with it. *@
+            @($"{(Timeline.Clock == RssiClock.Utc ? string.Empty : "≈ ")}{_viewStart.Value.ToLocalTime():HH:mm:ss.fff} – {_viewEnd.Value.ToLocalTime():HH:mm:ss.fff}")
+        }
+    </MudText>
+    <div class="flex-grow-1"></div>
+    <div class="legend">
+        <span><span class="legend-line valid"></span>Valid</span>
+        <span><span class="legend-line invalid"></span>Invalid</span>
+        <span><span class="legend-line pending"></span>New</span>
+        @if (Regions.Any(x => x.Kind == RssiReviewCharts.ReviewRegionKind.Race))
+        {
+            <span><span class="legend-swatch race"></span>Race · read only here</span>
+        }
+        @if (Regions.Any(x => x.Kind == RssiReviewCharts.ReviewRegionKind.Outside))
+        {
+            <span><span class="legend-swatch outside"></span>Outside the race</span>
+        }
+    </div>
+</div>
+
+<RssiReviewCharts @ref="_charts"
+                  Timers="Timers"
+                  Timeline="Timeline"
+                  RangeStart="RangeStart"
+                  RangeEnd="RangeEnd"
+                  RangeKey="RangeKey"
+                  Detections="Detections"
+                  Regions="Regions"
+                  SelectedDetectionId="SelectedDetectionId"
+                  Pending="Pending"
+                  DetectionClicked="DetectionClicked"
+                  TimeClicked="TimeClicked"
+                  ViewChanged="OnViewChanged" />
+
+<MudSlider T="double" Min="RssiReviewCharts.ToMs(RangeStart)" Max="@Math.Max(RssiReviewCharts.ToMs(RangeEnd), RssiReviewCharts.ToMs(RangeStart) + 1)" Step="100"
+           Value="ViewCentreMs()" ValueChanged="x => _charts!.CentreOnAsync(RssiReviewCharts.FromMs(x))" Immediate="true" Size="Size.Small" />
+
+<MudText Typo="Typo.caption" Class="mud-text-secondary">
+    Drag a chart to scroll and use the mouse wheel to zoom (shift + wheel scrolls). Click a detection to select it, or click
+    anywhere else on a timer's chart to add a detection there.
+</MudText>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Detector> Timers { get; set; } = [];
+    /// <summary>The readings, placed by the clock being reviewed. The page builds it, as it needs it to place detections too.</summary>
+    [Parameter]
+    public RssiTimeline Timeline { get; set; } = RssiTimeline.Empty;
+    /// <summary>A different clock was chosen to review by.</summary>
+    [Parameter]
+    public EventCallback<RssiClock> ClockChanged { get; set; }
+    [Parameter]
+    public DateTime RangeStart { get; set; }
+    [Parameter]
+    public DateTime RangeEnd { get; set; }
+    /// <summary>Identifies what's being reviewed: whenever it changes the whole range is fitted in view.</summary>
+    [Parameter]
+    public string? RangeKey { get; set; }
+    [Parameter]
+    public IReadOnlyList<RssiReviewCharts.ReviewDetection> Detections { get; set; } = [];
+    [Parameter]
+    public IReadOnlyList<RssiReviewCharts.ReviewRegion> Regions { get; set; } = [];
+    [Parameter]
+    public Guid? SelectedDetectionId { get; set; }
+    [Parameter]
+    public RssiReviewCharts.PendingDetection? Pending { get; set; }
+    /// <summary>A detection was clicked, or stepped to with previous / next.</summary>
+    [Parameter]
+    public EventCallback<Guid> DetectionClicked { get; set; }
+    [Parameter]
+    public EventCallback<RssiReviewCharts.PendingDetection> TimeClicked { get; set; }
+
+    private RssiReviewCharts? _charts;
+    private DateTime? _viewStart;
+    private DateTime? _viewEnd;
+
+    /// <summary>Selects the detection and scrolls it into the middle of the view.</summary>
+    public async Task GoToAsync(RssiReviewCharts.ReviewDetection? detection)
+    {
+        if (detection == null || _charts == null)
+        {
+            return;
+        }
+        await DetectionClicked.InvokeAsync(detection.Id);
+        await _charts.CentreOnAsync(detection.ChartTime);
+    }
+
+    private static string ClockDescription(RssiClock clock) => clock switch
+    {
+        RssiClock.Hardware => "Placed by each timer's own clock, when it took the reading or saw the pass: the most accurate, as delays getting them to the server don't count. Each chart is labelled with its timer's clock.",
+        RssiClock.Software => "Placed by the server's software timer, when the reading or pass reached the server.",
+        _ => "Placed by the server's clock, when the reading or pass reached the server.",
+    };
+
+    private void OnViewChanged((DateTime StartUtcTime, DateTime EndUtcTime) view)
+    {
+        _viewStart = view.StartUtcTime;
+        _viewEnd = view.EndUtcTime;
+    }
+
+    private double ViewCentreMs()
+        => _viewStart.HasValue && _viewEnd.HasValue
+            ? (RssiReviewCharts.ToMs(_viewStart.Value) + RssiReviewCharts.ToMs(_viewEnd.Value)) / 2
+            : RssiReviewCharts.ToMs(RangeStart);
+
+    private DateTime ViewCentre() => RssiReviewCharts.FromMs(ViewCentreMs());
+
+    private RssiReviewCharts.ReviewDetection? PreviousDetection()
+    {
+        DateTime centre = ViewCentre().AddMilliseconds(-1);
+        return Detections.Where(x => x.ChartTime < centre).MaxBy(x => x.ChartTime);
+    }
+
+    private RssiReviewCharts.ReviewDetection? NextDetection()
+    {
+        DateTime centre = ViewCentre().AddMilliseconds(1);
+        return Detections.Where(x => x.ChartTime > centre).MinBy(x => x.ChartTime);
+    }
+}

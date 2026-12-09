@@ -20,6 +20,7 @@ public static class Endpoints
         application.MapTrackQueryHandlerEndpoints();
         application.MapELRSBackpackInterfaceCommandHandlerEndpoints();
         application.MapDetectionCommandHandlerEndpoints();
+        application.MapRssiEndpoints();
 
         return application;
     }

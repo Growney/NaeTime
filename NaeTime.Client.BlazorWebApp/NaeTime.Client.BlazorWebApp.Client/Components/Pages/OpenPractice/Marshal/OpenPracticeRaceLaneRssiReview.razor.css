@@ -1,0 +1,65 @@
+.review-page {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 16px 24px;
+    height: 100%;
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.review-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.race-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 8px;
+}
+
+.race-fact {
+    display: flex;
+    flex-direction: column;
+    padding: 6px 10px;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 6px;
+}
+
+.race-fact-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mud-palette-text-secondary);
+}
+
+.race-fact-value {
+    font-size: 16px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.selection {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.detection-row {
+    cursor: pointer;
+}
+
+.detection-row.selected {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.detection-row.outside {
+    opacity: 0.6;
+}
+
+.detection-row .time {
+    font-variant-numeric: tabular-nums;
+}

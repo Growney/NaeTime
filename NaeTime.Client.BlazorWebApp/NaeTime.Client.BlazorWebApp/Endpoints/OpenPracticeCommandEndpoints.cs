@@ -168,6 +168,35 @@ public static class OpenPracticeCommandEndpoints
             return Results.NoContent();
         });
 
+        // utcTimeMs is milliseconds since the Unix epoch, so the time can't be misread in another time zone; hardwareTime is the
+        // timer's own clock in microseconds, when the detection was placed against it.
+        app.MapPost("/api/openpractice/add-lane-detection", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] int lane, [FromQuery] Guid timerId, [FromQuery] Guid pilotId, [FromQuery] Guid detectionId, [FromQuery] long softwareTime, [FromQuery] long utcTimeMs, [FromQuery] ulong? hardwareTime) =>
+        {
+            try
+            {
+                await handler.AddLaneDetection(sessionId, (byte)lane, timerId, pilotId, detectionId, softwareTime, DateTimeOffset.FromUnixTimeMilliseconds(utcTimeMs).UtcDateTime, hardwareTime).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.DataAnnotations.ValidationException or InvalidOperationException or ArgumentException)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
+            return Results.NoContent();
+        });
+
+        // utcTimeMs is milliseconds since the Unix epoch; hardwareTime as for add-lane-detection.
+        app.MapPost("/api/openpractice/add-race-lane-detection", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid raceId, [FromQuery] int lane, [FromQuery] Guid timerId, [FromQuery] Guid detectionId, [FromQuery] long utcTimeMs, [FromQuery] ulong? hardwareTime) =>
+        {
+            try
+            {
+                await handler.AddRaceLaneDetection(sessionId, raceId, (byte)lane, timerId, detectionId, DateTimeOffset.FromUnixTimeMilliseconds(utcTimeMs).UtcDateTime, hardwareTime).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.DataAnnotations.ValidationException or InvalidOperationException or ArgumentException)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
+            return Results.NoContent();
+        });
+
         app.MapPost("/api/openpractice/cancel-race",async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid raceId) =>
         {
             await handler.CancelRace(sessionId, raceId).ConfigureAwait(false);

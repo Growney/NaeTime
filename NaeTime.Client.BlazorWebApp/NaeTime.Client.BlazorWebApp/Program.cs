@@ -7,6 +7,9 @@ using NaeTime.Hardware.Abstractions;
 using Toolbelt.Blazor.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Builder;
 using NaeTime.Client.BlazorWebApp;
+using NaeTime.Client.BlazorWebApp.Rssi;
+using NaeTime.Command.Abstractions;
+using NaeTime.Query.Abstractions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -36,6 +39,14 @@ builder.Services.AddBackpack();
 builder.Services.AddEsp32NodeTimers();
 
 builder.Services.AddSingleton<IRssiConsumer, RssiDistributionService>();
+
+// Keeps the RSSI readings from the lanes in use (race lanes and a rolling open practice buffer) for review.
+builder.Services.AddSingleton<RssiStore>();
+builder.Services.AddSingleton<RssiRecorder>();
+builder.Services.AddSingleton<IRssiConsumer>(x => x.GetRequiredService<RssiRecorder>());
+builder.Services.AddHostedService(x => x.GetRequiredService<RssiRecorder>());
+builder.Services.AddTransient<IRssiQueryHandler, RssiQueryHandler>();
+builder.Services.AddTransient<IRssiCommandHandler, RssiCommandHandler>();
 
 builder.Services.AddAnnouncer<ServerSpeech, ServerTonePlayer>();
 builder.Services.AddHostedService<IntegrationEventDistributionService>();

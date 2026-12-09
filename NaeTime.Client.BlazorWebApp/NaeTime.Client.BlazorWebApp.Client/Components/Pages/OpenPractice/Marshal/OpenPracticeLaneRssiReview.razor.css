@@ -1,0 +1,50 @@
+.review-page {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 16px 24px;
+    height: 100%;
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.review-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.period-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.period-times {
+    margin-left: 6px;
+    opacity: 0.7;
+    font-size: 0.85em;
+}
+
+.selection {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+::deep .pilot-select {
+    max-width: 220px;
+}
+
+.detection-row {
+    cursor: pointer;
+}
+
+.detection-row.selected {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.detection-row .time {
+    font-variant-numeric: tabular-nums;
+}

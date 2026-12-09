@@ -250,7 +250,7 @@ public class TimingProjection : ITimingProjection
     {
         (Guid? sessionId, Guid? pilotId, bool? isLaneEnabled, Guid? trackId) = GetActiveDetails(triggered.Lane);
 
-        _detections[triggered.Id] = new Detection(triggered.Id, sessionId, trackId, pilotId, triggered.TimerId, isLaneEnabled ?? true, triggered.Lane, null, triggered.SoftwareTime, triggered.UtcTime);
+        _detections[triggered.Id] = new Detection(triggered.Id, sessionId, trackId, pilotId, triggered.TimerId, isLaneEnabled ?? true, triggered.Lane, triggered.HardwareTime, triggered.SoftwareTime, triggered.UtcTime);
     }
     private void When(DetectionSessionOverridden overridden)
     {

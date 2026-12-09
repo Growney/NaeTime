@@ -1,0 +1,23 @@
+.rssi-review-charts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.rssi-review-chart {
+    position: relative;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 6px;
+    overflow: hidden;
+    user-select: none;
+}
+
+.rssi-review-chart-name {
+    position: absolute;
+    left: 8px;
+    bottom: 18px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--mud-palette-text-secondary);
+    pointer-events: none;
+}

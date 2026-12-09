@@ -46,6 +46,11 @@
                            Color="@(_showFrequency ? Color.Primary : Color.Default)"
                            OnClick="() => _showFrequency = !_showFrequency" />
         </MudTooltip>
+        <MudTooltip Text="Review this lane's RSSI against its detections on every timer">
+            <MudIconButton Icon="@Icons.Material.Filled.QueryStats"
+                           Size="Size.Small"
+                           Href="@($"/open-practice/{Session.Id}/lane/{LaneId}/rssi")" />
+        </MudTooltip>
         <MudTooltip Text="@(_lane.IsEnabled ? "Lane enabled" : "Lane disabled")">
             <MudSwitch Color="Color.Primary" T="bool" Value="_lane.IsEnabled" ValueChanged="x => EnabledChanged(x)" Class="lane-switch" />
         </MudTooltip>

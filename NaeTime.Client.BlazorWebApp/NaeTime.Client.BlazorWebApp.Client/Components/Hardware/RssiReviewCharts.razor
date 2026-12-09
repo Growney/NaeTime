@@ -1,0 +1,242 @@
+@using NaeTime.Query.Abstractions.Models
+@implements IAsyncDisposable
+
+@* Stored RSSI for one lane, one chart per timer, using the same chart as the live RSSI (see RssiChart) but scrolled through
+   rather than streamed. The charts scroll and zoom together, with the lane's detections marked on the timer they came from. *@
+<div class="rssi-review-charts">
+    @foreach (Detector timer in Timers)
+    {
+        <div @key="timer.Id" class="rssi-review-chart">
+            <div class="rssi-review-chart-name">@(timer.Name ?? "Timer")</div>
+            <canvas @ref="_canvases[timer.Id]" style="width:100%; height:@(ChartHeight)px; touch-action: pan-y; cursor: crosshair; display:block"></canvas>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// A detection to mark on its timer's chart, at <paramref name="ChartTime"/>: where the <see cref="RssiTimeline"/> places it by
+    /// the clock being reviewed.
+    /// </summary>
+    public record ReviewDetection(Guid Id, Guid TimerId, DateTime ChartTime, bool IsValid, string Label);
+
+    /// <summary>Where a new detection would be added: on the timer's chart at <paramref name="ChartTime"/> (see <see cref="RssiTimeline"/>).</summary>
+    public record PendingDetection(Guid TimerId, DateTime ChartTime);
+
+    public enum ReviewRegionKind
+    {
+        /// <summary>A race's span, when reviewing something else.</summary>
+        Race,
+        /// <summary>Outside what's being reviewed, such as a race's countdown.</summary>
+        Outside,
+    }
+
+    /// <summary>A shaded span of the charts; <paramref name="End"/> is null when it runs on past the end.</summary>
+    public record ReviewRegion(DateTime Start, DateTime? End, string? Label, ReviewRegionKind Kind);
+
+    /// <summary>The timers to show, in the order to show them. Fixed once shown: give the component a new key to change them.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Detector> Timers { get; set; } = [];
+
+    /// <summary>The readings to show, from any of the timers, placed by the clock being reviewed.</summary>
+    [Parameter]
+    public RssiTimeline Timeline { get; set; } = RssiTimeline.Empty;
+
+    /// <summary>The span the readings cover; the view is kept within it.</summary>
+    [Parameter]
+    public DateTime RangeStart { get; set; }
+    [Parameter]
+    public DateTime RangeEnd { get; set; }
+
+    /// <summary>Identifies the span being reviewed: whenever it changes the whole range is fitted in view.</summary>
+    [Parameter]
+    public string? RangeKey { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ReviewDetection> Detections { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<ReviewRegion> Regions { get; set; } = [];
+
+    [Parameter]
+    public Guid? SelectedDetectionId { get; set; }
+
+    [Parameter]
+    public PendingDetection? Pending { get; set; }
+
+    [Parameter]
+    public int ChartHeight { get; set; } = 180;
+
+    /// <summary>A detection marker was clicked.</summary>
+    [Parameter]
+    public EventCallback<Guid> DetectionClicked { get; set; }
+
+    /// <summary>A timer's chart was clicked away from any detection.</summary>
+    [Parameter]
+    public EventCallback<PendingDetection> TimeClicked { get; set; }
+
+    /// <summary>The charts were scrolled or zoomed to show this span, in chart time.</summary>
+    [Parameter]
+    public EventCallback<(DateTime StartUtcTime, DateTime EndUtcTime)> ViewChanged { get; set; }
+
+    [Inject]
+    private IJSRuntime JSRuntime { get; set; } = null!;
+
+    private readonly Dictionary<Guid, ElementReference> _canvases = new();
+    private DotNetObjectReference<RssiReviewCharts>? _reference;
+    private IJSObjectReference? _review;
+
+    // What the charts were last given, so only changes are sent to them.
+    private RssiTimeline? _shownTimeline;
+    private (DateTime Start, DateTime End)? _shownRange;
+    private string? _shownRangeKey;
+    private IReadOnlyList<ReviewDetection>? _shownDetections;
+    private IReadOnlyList<ReviewRegion>? _shownRegions;
+    private Guid? _shownSelectedId;
+    private PendingDetection? _shownPending;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _reference = DotNetObjectReference.Create(this);
+            _review = await JSRuntime.InvokeAsync<IJSObjectReference>("rssiReview.create", _reference);
+            foreach (Detector timer in Timers)
+            {
+                await JSRuntime.InvokeVoidAsync("rssiReview.addChart", _review, timer.Id.ToString(), _canvases[timer.Id]);
+            }
+            await JSRuntime.InvokeVoidAsync("rssiReview.setSelected", _review, null);
+        }
+        if (_review == null)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(Timeline, _shownTimeline))
+        {
+            _shownTimeline = Timeline;
+            await PushReadingsAsync();
+        }
+        if (_shownRange != (RangeStart, RangeEnd))
+        {
+            _shownRange = (RangeStart, RangeEnd);
+            await JSRuntime.InvokeVoidAsync("rssiReview.setRange", _review, ToMs(RangeStart), ToMs(RangeEnd));
+        }
+        if (RangeKey != _shownRangeKey)
+        {
+            _shownRangeKey = RangeKey;
+            await ShowRangeAsync(RangeStart, RangeEnd);
+        }
+        if (!ReferenceEquals(Detections, _shownDetections))
+        {
+            _shownDetections = Detections;
+            await JSRuntime.InvokeVoidAsync("rssiReview.setDetections", _review, Detections
+                .Select(x => new { id = x.Id.ToString(), timerId = x.TimerId.ToString(), time = ToMs(x.ChartTime), isValid = x.IsValid, label = x.Label })
+                .ToArray());
+        }
+        if (!ReferenceEquals(Regions, _shownRegions))
+        {
+            _shownRegions = Regions;
+            await JSRuntime.InvokeVoidAsync("rssiReview.setRegions", _review, Regions
+                .Select(x => new
+                {
+                    start = ToMs(x.Start),
+                    end = x.End.HasValue ? ToMs(x.End.Value) : (double?)null,
+                    label = x.Label,
+                    kind = x.Kind == ReviewRegionKind.Race ? "race" : "outside",
+                })
+                .ToArray());
+        }
+        if (SelectedDetectionId != _shownSelectedId)
+        {
+            _shownSelectedId = SelectedDetectionId;
+            await JSRuntime.InvokeVoidAsync("rssiReview.setSelected", _review, SelectedDetectionId?.ToString());
+        }
+        if (Pending != _shownPending)
+        {
+            _shownPending = Pending;
+            await JSRuntime.InvokeVoidAsync("rssiReview.setPending", _review, Pending?.TimerId.ToString(), Pending is null ? 0 : ToMs(Pending.ChartTime));
+        }
+    }
+
+    public async Task ShowRangeAsync(DateTime start, DateTime end)
+    {
+        if (_review != null)
+        {
+            await JSRuntime.InvokeVoidAsync("rssiReview.showRange", _review, ToMs(start), ToMs(end));
+        }
+    }
+
+    public async Task CentreOnAsync(DateTime utcTime)
+    {
+        if (_review != null)
+        {
+            await JSRuntime.InvokeVoidAsync("rssiReview.centreOn", _review, ToMs(utcTime));
+        }
+    }
+
+    /// <summary>Zooms about the middle of the view: below 1 zooms in, above 1 zooms out.</summary>
+    public async Task ZoomAsync(double factor)
+    {
+        if (_review != null)
+        {
+            await JSRuntime.InvokeVoidAsync("rssiReview.zoom", _review, factor);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnDetectionClicked(string detectionId)
+        => Guid.TryParse(detectionId, out Guid id) ? DetectionClicked.InvokeAsync(id) : Task.CompletedTask;
+
+    [JSInvokable]
+    public Task OnTimeClicked(string timerId, double timeMs)
+        => Guid.TryParse(timerId, out Guid id) ? TimeClicked.InvokeAsync(new PendingDetection(id, FromMs(timeMs))) : Task.CompletedTask;
+
+    [JSInvokable]
+    public Task OnViewChanged(double startMs, double endMs) => ViewChanged.InvokeAsync((FromMs(startMs), FromMs(endMs)));
+
+    private async Task PushReadingsAsync()
+    {
+        Dictionary<Guid, List<(double Time, float Rssi)>> byTimer = new();
+        for (int i = 0; i < Timeline.Readings.Count; i++)
+        {
+            RssiValue reading = Timeline.Readings[i];
+            if (!byTimer.TryGetValue(reading.TimerId, out List<(double Time, float Rssi)>? values))
+            {
+                byTimer[reading.TimerId] = values = new();
+            }
+            values.Add((Timeline.ReadingTimes[i], reading.Rssi));
+        }
+        foreach (Detector timer in Timers)
+        {
+            // The chart needs its points in time order, which placing them by another clock might not quite keep.
+            List<(double Time, float Rssi)> values = byTimer.TryGetValue(timer.Id, out List<(double Time, float Rssi)>? timerValues) ? timerValues.OrderBy(x => x.Time).ToList() : [];
+            await JSRuntime.InvokeVoidAsync("rssiReview.setReadings", _review, timer.Id.ToString(),
+                values.Select(x => x.Time).ToArray(),
+                values.Select(x => x.Rssi).ToArray());
+            await JSRuntime.InvokeVoidAsync("rssiReview.setClock", _review, timer.Id.ToString(),
+                Timeline.Clock.ToString().ToLowerInvariant(),
+                Timeline.GetSegments(timer.Id).Select(x => new { start = x.StartChartMs, end = x.EndChartMs, offset = x.OffsetMs }).ToArray());
+        }
+    }
+
+    public static double ToMs(DateTime utcTime) => RssiTimeline.ToMs(utcTime);
+
+    public static DateTime FromMs(double ms) => RssiTimeline.FromMs(ms);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_review != null)
+        {
+            try
+            {
+                await JSRuntime.InvokeVoidAsync("rssiReview.dispose", _review);
+                await _review.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+        _reference?.Dispose();
+    }
+}

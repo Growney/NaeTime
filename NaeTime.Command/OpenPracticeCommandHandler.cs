@@ -54,6 +54,72 @@ public class OpenPracticeCommandHandler : IOpenPracticeCommandHandler
         await _repository.Save<OpenPracticeSessionRacing, Guid>(racing).ConfigureAwait(false);
     });
 
+    public async Task AddLaneDetection(Guid sessionId, byte lane, Guid timerId, Guid pilotId, Guid detectionId, long softwareTime, DateTime utcTime, ulong? hardwareTime = null)
+    {
+        Query.Abstractions.Models.OpenPracticeSession session = await _timingQueryHandler.GetByIdAsync(sessionId).ConfigureAwait(false) ?? throw new ArgumentException($"Session {sessionId} does not exist.", nameof(sessionId));
+        if (!session.Lanes.Any(x => x.Lane == lane))
+        {
+            throw new ArgumentException($"Lane {lane} does not exist in session {sessionId}.", nameof(lane));
+        }
+        Query.Abstractions.Models.Track? track = await _trackQueryHandler.GetTrack(session.TrackId).ConfigureAwait(false);
+        if (track is null || !track.Detectors.Any(x => x.Id == timerId))
+        {
+            throw new ValidationException("The timer isn't on the session's track.");
+        }
+        utcTime = utcTime.Kind == DateTimeKind.Local ? utcTime.ToUniversalTime() : DateTime.SpecifyKind(utcTime, DateTimeKind.Utc);
+        if (utcTime > DateTime.UtcNow)
+        {
+            throw new ValidationException("A detection can't be in the future.");
+        }
+        IReadOnlyList<Query.Abstractions.Models.OpenPracticeRace> races = await _timingQueryHandler.GetSessionRaces(sessionId).ConfigureAwait(false);
+        if (races.Any(x => x.OwnsDetection(lane, utcTime)))
+        {
+            throw new ValidationException("That time is during a race this lane was in, so correct it from the race's review.");
+        }
+
+        // Pinned to the session and pilot, as a manual detection would otherwise go to whoever is in the lane now.
+        Detection detection = _repository.CreateNew(() => new Detection(detectionId, timerId, lane, softwareTime, utcTime, hardwareTime));
+        detection.OverrideSession(sessionId);
+        detection.OverridePilot(pilotId);
+        detection.SetStatus(true);
+        await _repository.Save<Detection, Guid>(detection).ConfigureAwait(false);
+    }
+
+    public async Task AddRaceLaneDetection(Guid sessionId, Guid raceId, byte lane, Guid timerId, Guid detectionId, DateTime utcTime, ulong? hardwareTime = null)
+    {
+        Query.Abstractions.Models.OpenPracticeRace race = await _timingQueryHandler.GetRace(raceId).ConfigureAwait(false) ?? throw new ArgumentException($"Race {raceId} does not exist.", nameof(raceId));
+        if (race.SessionId != sessionId)
+        {
+            throw new ArgumentException($"Race {raceId} is not in session {sessionId}.", nameof(raceId));
+        }
+        Query.Abstractions.Models.OpenPracticeRacePilot racer = race.Pilots.FirstOrDefault(x => x.Lane == lane) ?? throw new ArgumentException($"Lane {lane} isn't in the race.", nameof(lane));
+        Query.Abstractions.Models.OpenPracticeSession session = await _timingQueryHandler.GetByIdAsync(sessionId).ConfigureAwait(false) ?? throw new ArgumentException($"Session {sessionId} does not exist.", nameof(sessionId));
+        Query.Abstractions.Models.Track? track = await _trackQueryHandler.GetTrack(session.TrackId).ConfigureAwait(false);
+        if (track is null || !track.Detectors.Any(x => x.Id == timerId))
+        {
+            throw new ValidationException("The timer isn't on the session's track.");
+        }
+
+        utcTime = utcTime.Kind == DateTimeKind.Local ? utcTime.ToUniversalTime() : DateTime.SpecifyKind(utcTime, DateTimeKind.Utc);
+        if (!race.OwnsDetection(lane, utcTime))
+        {
+            throw new ValidationException("A race detection must be between the race's start and when it finished.");
+        }
+        if (utcTime > DateTime.UtcNow)
+        {
+            throw new ValidationException("A detection can't be in the future.");
+        }
+
+        // Timed from the race start, as race passes are, so its lap times line up with the race's.
+        long softwareTime = race.StartSoftwareTime + (long)Math.Round((utcTime - race.StartUtcTime).TotalMilliseconds);
+        // Pinned to the race's session and pilot, as a manual detection would otherwise go to whoever is in the lane now.
+        Detection detection = _repository.CreateNew(() => new Detection(detectionId, timerId, lane, softwareTime, utcTime, hardwareTime));
+        detection.OverrideSession(sessionId);
+        detection.OverridePilot(racer.PilotId);
+        detection.SetStatus(true);
+        await _repository.Save<Detection, Guid>(detection).ConfigureAwait(false);
+    }
+
     public async Task AddRacePass(Guid sessionId, Guid raceId, Guid pilotId, Guid detectionId, TimeSpan raceTime)
     {
         Query.Abstractions.Models.OpenPracticeRace race = await _timingQueryHandler.GetRace(raceId).ConfigureAwait(false) ?? throw new ArgumentException($"Race {raceId} does not exist.", nameof(raceId));
