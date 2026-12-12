@@ -1,0 +1,288 @@
+@using NaeTime.Client.BlazorWebApp.Client.Services
+@using NaeTime.Query.Abstractions.Models
+@implements IDisposable
+
+@* Training a NaeTime node lane: the marshal puts the lane's drone in three states (off, on, held at the gate) and the timer's RSSI is
+   captured in each, from which the settings that depend on RSSI levels are suggested (see NodeLaneTraining). Nothing is sent to the
+   timer here: the suggestion is handed to the tuner, to check and save like any other change. *@
+
+<MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+    Put the lane's drone in each state and capture it (any step can be captured again). Each capture takes @NodeLaneTraining.CaptureDuration.TotalSeconds.ToString("0") seconds.
+</MudText>
+
+@foreach (TrainingStep step in Enum.GetValues<TrainingStep>())
+{
+    TrainingStep thisStep = step;
+    TrainingMeasurement? measured = Measured(step);
+    <div class="d-flex align-start gap-2 mb-2">
+        <MudAvatar Size="Size.Small" Color="@(measured != null ? Color.Success : Color.Default)">@((int)step + 1)</MudAvatar>
+        <div class="flex-grow-1">
+            <MudText Typo="Typo.body2"><b>@Title(step)</b></MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@Instructions(step)</MudText>
+            @if (_capturing == step)
+            {
+                <MudProgressLinear Value="_progress" Color="Color.Primary" Class="mt-1" />
+                <MudText Typo="Typo.caption" Class="d-block">Capturing… RSSI now @(_latest.HasValue ? NodeLaneTraining.Format(_latest.Value) : "-")</MudText>
+            }
+            else if (measured != null)
+            {
+                <MudText Typo="Typo.caption" Class="d-block">
+                    RSSI @NodeLaneTraining.Format(measured.Level) ±@NodeLaneTraining.Format(measured.Noise)
+                    <span class="mud-text-secondary">(@NodeLaneTraining.Format(measured.Lowest) to @NodeLaneTraining.Format(measured.Highest), @measured.Count readings)</span>
+                </MudText>
+            }
+        </div>
+        <MudButton Variant="@(measured == null && step == NextStep() ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" Size="Size.Small"
+                   Disabled="_capturing != null" OnClick="() => CaptureAsync(thisStep)">
+            @(measured == null ? "Capture" : "Again")
+        </MudButton>
+    </div>
+}
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-1" ShowCloseIcon="true" CloseIconClicked="() => _error = null">@_error</MudAlert>
+}
+
+@if (Suggest() is TrainingSuggestion suggestion)
+{
+    @foreach (TrainingNote note in suggestion.Notes)
+    {
+        <MudAlert Severity="@SeverityOf(note.Level)" Dense="true" Class="mb-1">@note.Text</MudAlert>
+    }
+    @if (suggestion.Settings is NaeTimeNodeLaneTuningSettings suggested)
+    {
+        <MudSimpleTable Dense="true" Elevation="0" Class="mt-1">
+            <thead>
+                <tr><th>Setting</th><th>Now</th><th>Suggested</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><MudTooltip Text="Half the rise from the drone on to it held at the gate: a pass flown through usually peaks lower than a drone held in it. Until the timer has seen passes, its entry level is set from this">Minimum peak height</MudTooltip></td>
+                    <td>@Value(Current.MinimumPeakHeight)</td>
+                    <td><b>@Value(suggested.MinimumPeakHeight)</b></td>
+                </tr>
+                <tr>
+                    <td><MudTooltip Text="Half way from the drone off level to the drone on level">Powered margin</MudTooltip></td>
+                    <td>@Value(Current.PoweredMargin)</td>
+                    <td><b>@Value(suggested.PoweredMargin)</b></td>
+                </tr>
+                <tr>
+                    <td><MudTooltip Text="Used when the lane is set to manual: half way from the drone on level to the gate level">Entry threshold (manual)</MudTooltip></td>
+                    <td>@Value(Current.EntryThreshold)</td>
+                    <td><b>@Value(suggested.EntryThreshold)</b></td>
+                </tr>
+                <tr>
+                    <td><MudTooltip Text="Used when the lane is set to manual: half way from the entry threshold back down to the drone on level">Exit threshold (manual)</MudTooltip></td>
+                    <td>@Value(Current.ExitThreshold)</td>
+                    <td><b>@Value(suggested.ExitThreshold)</b></td>
+                </tr>
+            </tbody>
+        </MudSimpleTable>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+            The other settings (the percentages, merge time and flying movement) describe how a pass rises and falls, which a drone held still doesn't show, so they're kept.
+            In automatic mode the timer learns the height of real passes from the first few it sees.
+        </MudText>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="() => OnUse.InvokeAsync(suggested)">Use these settings</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="_capturing != null" OnClick="StartAgain">Start again</MudButton>
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public Guid TimerId { get; set; }
+    [Parameter]
+    public byte LaneId { get; set; }
+    /// <summary>The lane's settings now, every one of them set; the suggestion changes some of them.</summary>
+    [Parameter]
+    public NaeTimeNodeLaneTuningSettings Current { get; set; } = NaeTimeNodeLaneTuningSettings.BuiltIn;
+    /// <summary>The suggested settings, when the marshal chooses to use them.</summary>
+    [Parameter]
+    public EventCallback<NaeTimeNodeLaneTuningSettings> OnUse { get; set; }
+
+    [Inject]
+    private RssiService RssiService { get; set; } = null!;
+
+    private static readonly TimeSpan _progressInterval = TimeSpan.FromMilliseconds(100);
+
+    // What each step captured, for every lane of the timer (the other lanes show crosstalk)
+    private readonly Dictionary<TrainingStep, IReadOnlyDictionary<byte, TrainingMeasurement>> _captures = new();
+    private readonly CancellationTokenSource _disposed = new();
+    private readonly object _lock = new();
+    // Every lane's readings while capturing
+    private RssiListener? _listener;
+    private Dictionary<byte, List<float>> _readings = new();
+    private float? _latest;
+    private TrainingStep? _capturing;
+    private double _progress;
+    private string? _error;
+    private (Guid TimerId, byte LaneId) _trained;
+
+    protected override void OnParametersSet()
+    {
+        // Captures are only good for the lane they were taken on
+        if (_trained != (TimerId, LaneId))
+        {
+            _trained = (TimerId, LaneId);
+            _captures.Clear();
+            _error = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _listener?.Dispose();
+        // Stops a capture in progress (not disposed, as that capture may still be about to wait on it)
+        _disposed.Cancel();
+    }
+
+    private static string Title(TrainingStep step) => step switch
+    {
+        TrainingStep.DroneOff => "Drone off",
+        TrainingStep.DroneOn => "Drone on",
+        TrainingStep.OverGate => "Over the gate",
+        _ => step.ToString(),
+    };
+
+    private static string Instructions(TrainingStep step) => step switch
+    {
+        TrainingStep.DroneOff => "Turn the lane's drone off (or just its video transmitter). Nothing else should be on this lane's channel.",
+        TrainingStep.DroneOn => "Power the drone on and put it where it waits before a race, away from the gate.",
+        TrainingStep.OverGate => "Hold the drone still where it flies through the gate, at flying height and facing the way it flies.",
+        _ => string.Empty,
+    };
+
+    private static Severity SeverityOf(TrainingNoteLevel level) => level switch
+    {
+        TrainingNoteLevel.Error => Severity.Error,
+        TrainingNoteLevel.Warning => Severity.Warning,
+        _ => Severity.Info,
+    };
+
+    private static string Value(ushort? value) => value.HasValue ? NodeLaneTraining.Format(value.Value) : "-";
+
+    private TrainingMeasurement? Measured(TrainingStep step)
+        => _captures.TryGetValue(step, out IReadOnlyDictionary<byte, TrainingMeasurement>? lanes) ? lanes.GetValueOrDefault(LaneId) : null;
+
+    /// <summary>The first step not captured yet, if any.</summary>
+    private TrainingStep? NextStep()
+        => Enum.GetValues<TrainingStep>().Select(x => (TrainingStep?)x).FirstOrDefault(x => Measured(x!.Value) == null);
+
+    /// <returns>Null until every step has been captured.</returns>
+    private TrainingSuggestion? Suggest()
+    {
+        if (Measured(TrainingStep.DroneOff) is not TrainingMeasurement off
+            || Measured(TrainingStep.DroneOn) is not TrainingMeasurement on
+            || Measured(TrainingStep.OverGate) is not TrainingMeasurement gate)
+        {
+            return null;
+        }
+        TrainingSuggestion suggestion = NodeLaneTraining.Suggest(off, on, gate, Current);
+        if (suggestion.Settings == null)
+        {
+            return suggestion;
+        }
+        IReadOnlyList<TrainingNote> crosstalk = NodeLaneTraining.Crosstalk(LaneId, _captures[TrainingStep.DroneOn], _captures[TrainingStep.OverGate]);
+        return suggestion with { Notes = [.. suggestion.Notes, .. crosstalk] };
+    }
+
+    private void OnBatch(RssiBatch batch)
+    {
+        lock (_lock)
+        {
+            foreach (RssiValue value in batch.Readings)
+            {
+                if (value.TimerId != TimerId)
+                {
+                    continue;
+                }
+                if (!_readings.TryGetValue(value.Lane, out List<float>? readings))
+                {
+                    readings = new();
+                    _readings[value.Lane] = readings;
+                }
+                readings.Add(value.Rssi);
+                if (value.Lane == LaneId)
+                {
+                    _latest = value.Rssi;
+                }
+            }
+        }
+    }
+
+    private async Task CaptureAsync(TrainingStep step)
+    {
+        if (_capturing != null)
+        {
+            return;
+        }
+        _capturing = step;
+        _progress = 0;
+        _latest = null;
+        _error = null;
+        lock (_lock)
+        {
+            _readings = new();
+        }
+
+        Dictionary<byte, List<float>> readings;
+        // Every lane, as the other lanes show crosstalk
+        RssiListener listener = RssiService.Listen(RssiSubscription.EveryLane, OnBatch);
+        _listener = listener;
+        try
+        {
+            // Until the server is sending them (if it can't be reached, too few readings are reported below)
+            await listener.Ready;
+
+            DateTime started = DateTime.UtcNow;
+            TimeSpan elapsed;
+            while ((elapsed = DateTime.UtcNow - started) < NodeLaneTraining.CaptureDuration)
+            {
+                _progress = 100 * elapsed / NodeLaneTraining.CaptureDuration;
+                StateHasChanged();
+                await Task.Delay(_progressInterval, _disposed.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            listener.Dispose();
+            _listener = null;
+            _capturing = null;
+        }
+
+        lock (_lock)
+        {
+            readings = _readings;
+            _readings = new();
+        }
+
+        Dictionary<byte, TrainingMeasurement> measured = new();
+        foreach ((byte lane, List<float> laneReadings) in readings)
+        {
+            if (TrainingMeasurement.From(laneReadings) is TrainingMeasurement measurement)
+            {
+                measured[lane] = measurement;
+            }
+        }
+
+        int count = measured.GetValueOrDefault(LaneId)?.Count ?? 0;
+        if (count < NodeLaneTraining.MinimumReadings)
+        {
+            _error = $"Only {count} RSSI readings came from the timer for lane {LaneId} in {NodeLaneTraining.CaptureDuration.TotalSeconds:0} seconds. Check it's connected, then capture again.";
+            return;
+        }
+        _captures[step] = measured;
+    }
+
+    private void StartAgain()
+    {
+        _captures.Clear();
+        _error = null;
+    }
+}

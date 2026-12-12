@@ -43,20 +43,21 @@ internal class NaeTimeNodeLaneConfigurationResyncBackgroundService(ILogger<NaeTi
         }
 
         IEnumerable<NaeTimeNodeLaneConfiguration> timerConfigurations = await connection.GetAllLaneConfigurations();
+
+        // Read before the lanes are confirmed so each lane is confirmed once with everything it has. Firmware that predates
+        // automatic detection doesn't reply, so its lanes are confirmed after a short wait.
+        IReadOnlyList<NaeTimeNodeLaneDetection>? detections = await connection.GetLaneDetections();
+
         foreach (NaeTimeNodeLaneConfiguration laneConfiguration in timerConfigurations)
         {
-            await commandHandler.ConfirmLaneSetup(timerId, laneConfiguration.Lane, laneConfiguration.IsEnabled, laneConfiguration.BandId, laneConfiguration.FrequencyInMhz, laneConfiguration.EntryThreshold, laneConfiguration.ExitThreshold);
-            await commandHandler.ConfirmLanePassColour(timerId, laneConfiguration.Lane, laneConfiguration.PassColour);
-        }
-
-        // Firmware that predates automatic detection doesn't reply (after a short wait)
-        IReadOnlyList<NaeTimeNodeLaneDetection>? detections = await connection.GetLaneDetections();
-        if (detections != null)
-        {
-            foreach (NaeTimeNodeLaneDetection detection in detections)
-            {
-                await commandHandler.ConfirmLaneDetection(timerId, detection.Lane, detection.Settings);
-            }
+            NodeDetectionSettings? detection = detections?.FirstOrDefault(x => x.Lane == laneConfiguration.Lane)?.Settings;
+            await commandHandler.ConfirmLaneSettings(timerId, laneConfiguration.Lane, new NodeLaneSettings(
+                laneConfiguration.IsEnabled,
+                new LaneFrequency(laneConfiguration.BandId, laneConfiguration.FrequencyInMhz),
+                laneConfiguration.EntryThreshold,
+                laneConfiguration.ExitThreshold,
+                laneConfiguration.PassColour,
+                detection));
         }
 
         // Read after the lanes so firmware that predates node configuration (and never replies) doesn't hold up the lane resync

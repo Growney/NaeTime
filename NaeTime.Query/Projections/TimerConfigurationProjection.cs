@@ -61,45 +61,27 @@ public class TimerConfigurationProjection : ITimerConfigurationProjection
         SessionLaneConfiguration laneConfig = sessionLanes.GetOrAdd(status.Lane, new SessionLaneConfiguration { LaneNumber = status.Lane });
         laneConfig.IsEnabled = status.IsEnabled;
     }
-    private void When(ImmersionRCLapRFLaneThresholdConfigured configured)
+    // Frequency and status come from the session; only the timer's own settings are kept from the lane
+    private void When(ImmersionRCLapRFLaneSettingsConfirmed confirmed)
     {
-        ConcurrentDictionary<byte, ImmersionRCLapRFLane> timerLanes = _immersionRCTimerLaneConfigurations.GetOrAdd(configured.TimerId, new ConcurrentDictionary<byte, ImmersionRCLapRFLane>());
-        ImmersionRCLapRFLane laneConfig = timerLanes.GetOrAdd(configured.Lane, new ImmersionRCLapRFLane { LaneNumber = configured.Lane });
-        laneConfig.Threshold = configured.Threshold;
-    }
-    private void When(ImmersionRCLapRFLaneGainConfigured configured)
-    {
-        ConcurrentDictionary<byte, ImmersionRCLapRFLane> timerLanes = _immersionRCTimerLaneConfigurations.GetOrAdd(configured.TimerId, new ConcurrentDictionary<byte, ImmersionRCLapRFLane>());
-        ImmersionRCLapRFLane laneConfig = timerLanes.GetOrAdd(configured.Lane, new ImmersionRCLapRFLane { LaneNumber = configured.Lane });
-        laneConfig.Gain = configured.Gain;
-    }
-
-    private void When(NaeTimeNodeLaneEntryThresholdConfigured configured)
-    {
-        var timerLanes = _naeTimeNodeLaneConfigurations.GetOrAdd(configured.TimerId, new ConcurrentDictionary<byte, NaeTimeNodeLaneInfo>());
-        var lane = timerLanes.GetOrAdd(configured.Lane, new NaeTimeNodeLaneInfo { LaneNumber = configured.Lane });
-        lane.EntryThreshold = configured.Threshold;
+        ConcurrentDictionary<byte, ImmersionRCLapRFLane> timerLanes = _immersionRCTimerLaneConfigurations.GetOrAdd(confirmed.TimerId, new ConcurrentDictionary<byte, ImmersionRCLapRFLane>());
+        ImmersionRCLapRFLane laneConfig = timerLanes.GetOrAdd(confirmed.Lane, new ImmersionRCLapRFLane { LaneNumber = confirmed.Lane });
+        if (confirmed.Settings.Threshold is float threshold)
+        {
+            laneConfig.Threshold = threshold;
+        }
+        if (confirmed.Settings.Gain is ushort gain)
+        {
+            laneConfig.Gain = gain;
+        }
     }
 
-    private void When(NaeTimeNodeLaneExitThresholdConfigured configured)
+    private void When(NaeTimeNodeLaneSettingsConfirmed confirmed)
     {
-        var timerLanes = _naeTimeNodeLaneConfigurations.GetOrAdd(configured.TimerId, new ConcurrentDictionary<byte, NaeTimeNodeLaneInfo>());
-        var lane = timerLanes.GetOrAdd(configured.Lane, new NaeTimeNodeLaneInfo { LaneNumber = configured.Lane });
-        lane.ExitThreshold = configured.Threshold;
-    }
-
-    private void When(NaeTimeNodeLaneFrequencyTuned tuned)
-    {
-        var timerLanes = _naeTimeNodeLaneConfigurations.GetOrAdd(tuned.TimerId, new ConcurrentDictionary<byte, NaeTimeNodeLaneInfo>());
-        var lane = timerLanes.GetOrAdd(tuned.Lane, new NaeTimeNodeLaneInfo { LaneNumber = tuned.Lane });
-        // frequency and band are stored at session level for desired config; keep nothing here
-    }
-
-    private void When(NaeTimeNodeLaneEnabled enabled)
-    {
-        var timerLanes = _naeTimeNodeLaneConfigurations.GetOrAdd(enabled.TimerId, new ConcurrentDictionary<byte, NaeTimeNodeLaneInfo>());
-        var lane = timerLanes.GetOrAdd(enabled.Lane, new NaeTimeNodeLaneInfo { LaneNumber = enabled.Lane });
-        // Node-level enabled state isn't treated as desired; session controls desired IsEnabled. Keep thresholds only.
+        var timerLanes = _naeTimeNodeLaneConfigurations.GetOrAdd(confirmed.TimerId, new ConcurrentDictionary<byte, NaeTimeNodeLaneInfo>());
+        var lane = timerLanes.GetOrAdd(confirmed.Lane, new NaeTimeNodeLaneInfo { LaneNumber = confirmed.Lane });
+        lane.EntryThreshold = confirmed.Settings.EntryThreshold;
+        lane.ExitThreshold = confirmed.Settings.ExitThreshold;
     }
 
     public IEnumerable<NaeTime.Query.Abstractions.Models.DesiredImmersionRCLapRFLane> GetActiveImmersionRCLapRFLanesConfiguration(Guid timerId)

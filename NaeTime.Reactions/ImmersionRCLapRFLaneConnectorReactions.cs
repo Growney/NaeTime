@@ -2,16 +2,15 @@ using EventDbLite.Abstractions;
 using NaeTime.Events.Domain;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
-using NaeTime.Query.Abstractions.Models;
 using NaeTime.Query.Abstractions.Projections;
-using System;
-using System.Collections.Generic;
-using System.Text;
+using QueryModels = NaeTime.Query.Abstractions.Models;
 
 namespace NaeTime.Reactions;
 
 public class ImmersionRCLapRFLaneConnectorReactions
 {
+    private static readonly ImmersionRCLapRFLaneSettings _none = new(null, null, null, null);
+
     private readonly IEventChannel _eventChannel;
     private readonly IProjectionProvider _projectionProvider;
 
@@ -23,73 +22,64 @@ public class ImmersionRCLapRFLaneConnectorReactions
         _projectionProvider = projectionProvider ?? throw new ArgumentNullException(nameof(projectionProvider));
     }
 
-    private Task When(ImmersionRCLapRFLaneEnableRequested requested)
-        => PublishStatusChangeRequested(requested.TimerId, requested.Lane, true);
-    private Task When(ImmersionRCLapRFLaneDisableRequested requested)
-        => PublishStatusChangeRequested(requested.TimerId, requested.Lane, false);
-    private Task When(ImmersionRCLapRFLaneStatusMismatch mismatch)
-        => PublishStatusChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredStatus);
+    // The request carries every setting asked of the lane; only those the LapRF hasn't confirmed it has are sent
+    private async Task When(ImmersionRCLapRFLaneSettingsRequested requested)
+    {
+        _lapRFProjection = await _projectionProvider.CloneOrPull(_lapRFProjection);
 
-    private Task When(ImmersionRCLapRFLaneFrequencyRequested requested)
-        => PublishFrequencyChangeRequested(requested.TimerId, requested.Lane, requested.BandId, requested.FrequencyInMHz);
-    private Task When(ImmersionRCLapRFLaneFrequencyMismatch mismatch)
-        => PublishFrequencyChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredBandId, mismatch.DesiredFrequencyInMHz);
+        ImmersionRCLapRFLaneSettings confirmed = Confirmed(_lapRFProjection.Object.GetImmersionRCLapRFLane(requested.TimerId, requested.Lane));
+        await PublishSettingsChangeRequested(requested.TimerId, requested.Lane, requested.Settings, confirmed);
+    }
 
-    private Task When(ImmersionRCLapRFLaneThresholdRequested requested)
-        => PublishThresholdChangeRequested(requested.TimerId, requested.Lane, requested.Threshold);
-    private Task When(ImmersionRCLapRFLaneThresholdMismatch mismatch)
-        => PublishThresholdChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredThreshold);
+    private Task When(ImmersionRCLapRFLaneSettingsMismatch mismatch)
+        => PublishSettingsChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.Desired, mismatch.Actual);
 
-    private Task When(ImmersionRCLapRFLaneGainRequested requested)
-        => PublishGainChangeRequested(requested.TimerId, requested.Lane, requested.Gain);
-    private Task When(ImmersionRCLapRFLaneGainMismatch mismatch)
-        => PublishGainChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredGain);
+    private async Task When(ImmersionRCLapRFLaneSettingsConfirmed confirmed)
+    {
+        ImmersionRCLapRFLaneSettings settings = confirmed.Settings;
+        await _eventChannel.PublishAsync(new ImmersionRCLapRFLaneConfigured(
+            confirmed.TimerId,
+            confirmed.Lane,
+            settings.IsEnabled ?? false,
+            settings.Frequency?.BandId,
+            settings.Frequency?.FrequencyInMHz ?? 0,
+            settings.Threshold ?? 0f,
+            settings.Gain ?? 0));
+    }
 
     private async Task When(ImmersionRCLapRFConfigurationUnconfirmed unconfirmed)
     {
         await _eventChannel.PublishAsync(new ImmersionRCLapRFLaneConfigurationResyncRequested(unconfirmed.TimerId));
     }
 
-    private Task When(ImmersionRCLapRFLaneEnabled enabled) => PublishLaneConfigured(enabled.TimerId, enabled.Lane);
-    private Task When(ImmersionRCLapRFLaneDisabled disabled) => PublishLaneConfigured(disabled.TimerId, disabled.Lane);
-    private Task When(ImmersionRCLapRFLaneFrequencyTuned tuned) => PublishLaneConfigured(tuned.TimerId, tuned.Lane);
-    private Task When(ImmersionRCLapRFLaneThresholdConfigured configured) => PublishLaneConfigured(configured.TimerId, configured.Lane);
-    private Task When(ImmersionRCLapRFLaneGainConfigured configured) => PublishLaneConfigured(configured.TimerId, configured.Lane);
+    private static ImmersionRCLapRFLaneSettings Confirmed(QueryModels.ImmersionRCLapRFLane? lane)
+        => lane is null
+            ? _none
+            : new(lane.IsEnabled.Confirmed,
+                lane.FrequencyInMHz.Confirmed is int frequency ? new TimerLaneFrequency(lane.BandId.Confirmed, frequency) : null,
+                lane.Gain.Confirmed,
+                lane.Threshold.Confirmed);
 
-    private async Task PublishStatusChangeRequested(Guid timerId, byte lane, bool isEnabled)
-    {
-        await _eventChannel.PublishAsync(new ImmersionRCLapRFLaneStatusChangeRequested(timerId, lane, isEnabled));
-    }
-    private async Task PublishFrequencyChangeRequested(Guid timerId, byte lane, byte? bandId, int frequencyInMHz)
-    {
-        await _eventChannel.PublishAsync(new ImmersionRCLapRFLaneFrequencyChangeRequested(timerId, lane, bandId, frequencyInMHz));
-    }
-    private async Task PublishThresholdChangeRequested(Guid timerId, byte lane, float threshold)
-    {
-        await _eventChannel.PublishAsync(new ImmersionRCLapRFLaneThresholdChangeRequested(timerId, lane, threshold));
-    }
-    private async Task PublishGainChangeRequested(Guid timerId, byte lane, ushort gain)
-    {
-        await _eventChannel.PublishAsync(new ImmersionRCLapRFLaneGainChangeRequested(timerId, lane, gain));
-    }
+    /// <returns>The value wanted if the lane doesn't have it, otherwise nothing.</returns>
+    private static T? Change<T>(T? desired, T? actual)
+        => desired is not null && !EqualityComparer<T?>.Default.Equals(desired, actual) ? desired : default;
 
-    private async Task PublishLaneConfigured(Guid timerId, byte lane)
+    /// <summary>Asks the LapRF for every setting in <paramref name="desired"/> that's different in <paramref name="actual"/>, all at once.</summary>
+    private async Task PublishSettingsChangeRequested(Guid timerId, byte lane, ImmersionRCLapRFLaneSettings desired, ImmersionRCLapRFLaneSettings actual)
     {
-        _lapRFProjection = await _projectionProvider.CloneOrPull(_lapRFProjection);
+        TimerLaneFrequency? frequency = Change(desired.Frequency, actual.Frequency);
 
-        ImmersionRCLapRFLane? laneState = _lapRFProjection.Object.GetImmersionRCLapRFLane(timerId, lane);
-        if (laneState is null)
+        ImmersionRCLapRFLaneSettingsChangeRequested change = new(timerId, lane,
+            Change(desired.IsEnabled, actual.IsEnabled),
+            frequency is null ? null : new(frequency.BandId, frequency.FrequencyInMHz),
+            Change(desired.Gain, actual.Gain),
+            Change(desired.Threshold, actual.Threshold));
+
+        if (change == new ImmersionRCLapRFLaneSettingsChangeRequested(timerId, lane, null, null, null, null))
         {
             return;
         }
 
-        await _eventChannel.PublishAsync(new ImmersionRCLapRFLaneConfigured(
-            timerId,
-            lane,
-            laneState.IsEnabled.Confirmed,
-            laneState.BandId.Confirmed,
-            laneState.FrequencyInMHz.Confirmed ?? 0,
-            laneState.Threshold.Confirmed ?? 0f,
-            laneState.Gain.Confirmed ?? 0));
+        await _eventChannel.PublishAsync(change);
     }
 }

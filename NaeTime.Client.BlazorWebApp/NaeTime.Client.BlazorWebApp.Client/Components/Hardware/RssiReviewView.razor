@@ -113,6 +113,7 @@
                   SelectedDetectionId="SelectedDetectionId"
                   Pending="Pending"
                   Detection="Detection"
+                  Thresholds="Thresholds"
                   ShowLevels="_showLevels"
                   IsLive="IsLive"
                   InitialFollowing="_following"
@@ -171,6 +172,9 @@
     /// <summary>The timers' pass detection levels and the peaks they found (see <see cref="RssiReviewCharts.Detection"/>).</summary>
     [Parameter]
     public LaneDetectionHistory Detection { get; set; } = LaneDetectionHistory.Empty;
+    /// <inheritdoc cref="RssiReviewCharts.Thresholds"/>
+    [Parameter]
+    public IReadOnlyDictionary<Guid, float> Thresholds { get; set; } = new Dictionary<Guid, float>();
     /// <summary>What's being reviewed is still being recorded, and the page is adding to it as it arrives.</summary>
     [Parameter]
     public bool IsLive { get; set; }

@@ -5,17 +5,24 @@
 
 @*
     An icon per detector for the app bar: red while disconnected and green while connected (as on the open practice screen),
-    with a dot for its clock synchronisation. Clicking one opens the detector's page.
+    with a dot for its clock synchronisation. Detectors the active session doesn't use (they're not on its track) aren't
+    connected to, so they're dimmed as inactive instead. Clicking one opens the detector's page.
 *@
 
 @foreach (Detector detector in _detectors)
 {
-    bool isConnected = _connected.GetValueOrDefault(detector.Id);
+    // Until the active session's timers are known, show every detector's connection.
+    bool isInUse = _timersInUse?.Contains(detector.Id) ?? true;
+    bool isConnected = isInUse && _connected.GetValueOrDefault(detector.Id);
     TimerClockSync? sync = _sync.GetValueOrDefault(detector.Id);
     string name = detector.Name ?? detector.Type.ToString();
-    <MudTooltip Text="@($"{name}: {(isConnected ? $"connected · clock {ClockSyncStatusDisplay.Describe(sync).ToLowerInvariant()}" : "disconnected")}")">
+    string status = !isInUse ? "inactive, not used by the active session"
+        : isConnected ? $"connected · clock {ClockSyncStatusDisplay.Describe(sync).ToLowerInvariant()}"
+        : "disconnected";
+    <MudTooltip Text="@($"{name}: {status}")">
         <MudBadge Dot="true" Overlap="true" Bordered="true" Visible="isConnected" Color="@ClockSyncStatusDisplay.Color(sync)">
-            <MudIconButton Icon="@Icons.Material.Filled.Memory" Color="@(isConnected ? Color.Success : Color.Error)" Size="Size.Small"
+            <MudIconButton Icon="@Icons.Material.Filled.Memory" Color="@(!isInUse ? Color.Inherit : isConnected ? Color.Success : Color.Error)"
+                           Style="@(isInUse ? null : "opacity: 0.5")" Size="Size.Small"
                            Href="@DetectorRoutes.EditUrl(detector.Id, detector.Type)" aria-label="@name" />
         </MudBadge>
     </MudTooltip>
@@ -31,12 +38,23 @@
     [Inject]
     private IClockSyncQueryHandler ClockSyncQueryHandler { get; set; } = null!;
     [Inject]
+    private ISessionQueryHandler SessionQueryHandler { get; set; } = null!;
+    [Inject]
+    private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
+    [Inject]
     private IEventChannel EventChannel { get; set; } = null!;
 
     private IReadOnlyList<Detector> _detectors = [];
     private readonly Dictionary<Guid, bool> _connected = new();
     private Dictionary<Guid, TimerClockSync> _sync = new();
     private readonly CancellationTokenSource _cancellationTokenSource = new();
+
+    private Guid? _activeSessionId;
+    private Guid? _activeTrackId;
+    // The timers on the active session's track; null until it's been loaded.
+    private IReadOnlySet<Guid>? _timersInUse;
+    // Bumped by each load of the timers in use, so a slower, older load can't overwrite a newer one.
+    private int _timersInUseVersion;
 
     protected override async Task OnInitializedAsync()
     {
@@ -45,10 +63,101 @@
             _connected[x.TimerId] = x.IsConnected;
             await InvokeAsync(StateHasChanged);
         }, _cancellationTokenSource.Token);
+        // The read model may not have flagged the session as active yet, so it's loaded by id rather than as the active session.
+        _ = EventChannel.On<SessionActivated>(x => InvokeAsync(() => RefreshTimersInUseAsync(() => SessionQueryHandler.GetSession(x.SessionId))), _cancellationTokenSource.Token);
+        _ = EventChannel.On<SessionDeactivated>(x => InvokeAsync(() => OnSessionDeactivated(x.SessionId)), _cancellationTokenSource.Token);
+        _ = EventChannel.On<SessionTrackChanged>(x => InvokeAsync(() => OnSessionTrackChanged(x.SessionId, x.TrackId)), _cancellationTokenSource.Token);
+        _ = EventChannel.On<TrackTimersChanged>(x => InvokeAsync(() => OnTrackTimersChanged(x.TrackId)), _cancellationTokenSource.Token);
 
         await LoadDetectorsAsync();
+        await RefreshTimersInUseAsync(SessionQueryHandler.GetActiveSession);
         await RefreshSyncAsync();
         _ = PollAsync(_cancellationTokenSource.Token);
+    }
+
+    private void OnSessionDeactivated(Guid sessionId)
+    {
+        if (_activeSessionId != sessionId)
+        {
+            return;
+        }
+
+        _timersInUseVersion++;
+        _activeSessionId = null;
+        _activeTrackId = null;
+        _timersInUse = new HashSet<Guid>();
+        StateHasChanged();
+    }
+
+    private Task OnSessionTrackChanged(Guid sessionId, Guid trackId)
+    {
+        if (_activeSessionId != sessionId)
+        {
+            return Task.CompletedTask;
+        }
+
+        return RefreshTimersInUseAsync(sessionId, trackId);
+    }
+
+    private Task OnTrackTimersChanged(Guid trackId)
+    {
+        if (_activeSessionId is not Guid sessionId || _activeTrackId != trackId)
+        {
+            return Task.CompletedTask;
+        }
+
+        return RefreshTimersInUseAsync(sessionId, trackId);
+    }
+
+    /// <param name="getActiveSession">Gets the active session; null when there isn't one.</param>
+    private async Task RefreshTimersInUseAsync(Func<Task<Session?>> getActiveSession)
+    {
+        int version = ++_timersInUseVersion;
+        try
+        {
+            Session? session = await getActiveSession();
+            if (version != _timersInUseVersion)
+            {
+                return;
+            }
+
+            if (session is null)
+            {
+                _activeSessionId = null;
+                _activeTrackId = null;
+                _timersInUse = new HashSet<Guid>();
+                StateHasChanged();
+                return;
+            }
+
+            await RefreshTimersInUseAsync(session.Id, session.TrackId);
+        }
+        catch (HttpRequestException)
+        {
+            // Tried again on the next reload.
+        }
+    }
+
+    private async Task RefreshTimersInUseAsync(Guid sessionId, Guid trackId)
+    {
+        int version = ++_timersInUseVersion;
+        try
+        {
+            Track? track = await TrackQueryHandler.GetTrack(trackId);
+            if (version != _timersInUseVersion)
+            {
+                return;
+            }
+
+            _activeSessionId = sessionId;
+            _activeTrackId = trackId;
+            _timersInUse = track?.Detectors.Select(x => x.Id).ToHashSet() ?? new HashSet<Guid>();
+            StateHasChanged();
+        }
+        catch (HttpRequestException)
+        {
+            // Tried again on the next reload.
+        }
     }
 
     private async Task PollAsync(CancellationToken token)
@@ -62,6 +171,8 @@
                 if (++refreshes % _refreshesPerDetectorReload == 0)
                 {
                     await LoadDetectorsAsync();
+                    // In case an event was missed (say while the connection to the server was down).
+                    await InvokeAsync(() => RefreshTimersInUseAsync(SessionQueryHandler.GetActiveSession));
                 }
                 await RefreshSyncAsync();
                 await InvokeAsync(StateHasChanged);

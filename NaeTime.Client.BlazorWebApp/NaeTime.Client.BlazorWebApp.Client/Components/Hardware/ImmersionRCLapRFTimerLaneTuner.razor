@@ -3,7 +3,10 @@
 @using NaeTime.Query.Abstractions.Models
 @implements IDisposable
 
-<NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="lapRF-rssi" ChartSeries=_chartSeries HorizontalLines=_horizontalLines MaxValue="1000"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
+@if (!Embedded)
+{
+    <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="lapRF-rssi" ChartSeries=_chartSeries HorizontalLines=_horizontalLines MaxValue="1000"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
+}
 
 @if (_lane != null && _resolved != null)
 {
@@ -30,6 +33,15 @@ else if (_lane != null)
     public Guid TimerId { get; set; }
     [Parameter]
     public byte LaneId { get; set; }
+    /// <summary>
+    /// Shown on a page that charts the lane itself (the track tuner): no chart of its own, just the timer's settings. The page draws
+    /// the threshold from <see cref="OnThresholdChanged"/>.
+    /// </summary>
+    [Parameter]
+    public bool Embedded { get; set; }
+    /// <summary>The threshold the lane is set to, when it's first read and whenever it changes, for a chart elsewhere to draw.</summary>
+    [Parameter]
+    public EventCallback<float> OnThresholdChanged { get; set; }
     /// <summary>The pilot flying the lane, if any, whose tuning profile override applies to it.</summary>
     [Parameter]
     public Guid? PilotId { get; set; }
@@ -58,6 +70,7 @@ else if (_lane != null)
     private NaeTime.Query.Abstractions.Models.ImmersionRCLapRFLane? _lane;
 
     private RssiChart? _rssiChart;
+    private RssiListener? _listener;
 
     private readonly List<RssiChart.HorizontalLine> _horizontalLines = new();
 
@@ -70,39 +83,50 @@ else if (_lane != null)
     {
         NaeTime.Query.Abstractions.Models.ImmersionRCLapRFLane? laneConfiguration = await HardwareQueryHandler.GetImmersionRCLapRFLane(TimerId, LaneId);
 
-        _horizontalLines.Add(new RssiChart.HorizontalLine("threshold",(int) (laneConfiguration?.Threshold.Confirmed ?? laneConfiguration?.Threshold.Requested ?? 800f), 2f, "#198754"));
-
-        RssiService.OnRssiReceived += OnRssiReceived;
+        float? threshold = laneConfiguration?.Threshold.Confirmed ?? laneConfiguration?.Threshold.Requested;
+        _horizontalLines.Add(new RssiChart.HorizontalLine("threshold", (int)(threshold ?? 800f), 2f, "#198754"));
 
         _lane = laneConfiguration;
 
         await LoadProfileAsync();
 
-        await RssiService.StartAsync();
+        if (threshold.HasValue)
+        {
+            await OnThresholdChanged.InvokeAsync(threshold.Value);
+        }
+        if (!Embedded)
+        {
+            _listener = RssiService.Listen(RssiSubscription.Lane(LaneId), OnBatch);
+        }
 
         await base.OnInitializedAsync();
     }
 
     public void Dispose()
     {
-        RssiService.OnRssiReceived -= OnRssiReceived;
+        _listener?.Dispose();
     }
 
-    private async void OnRssiReceived(RssiValue rssi)
+    private void OnBatch(RssiBatch batch)
+    {
+        List<(DateTime UtcTime, float Value)> readings = batch.Readings
+            .Where(x => x.TimerId == TimerId && x.Lane == LaneId)
+            .Select(x => (x.UtcTime, x.Rssi))
+            .ToList();
+        if (readings.Count > 0)
+        {
+            _ = DrawAsync(readings);
+        }
+    }
+
+    private async Task DrawAsync(List<(DateTime UtcTime, float Value)> readings)
     {
         try
         {
-
-            if (_rssiChart is null)
+            if (_rssiChart != null)
             {
-                return;
+                await _rssiChart.AddSeriesValues("rssi", readings);
             }
-            if (rssi.TimerId != TimerId || rssi.Lane != LaneId)
-            {
-                return;
-            }
-
-            await _rssiChart.AddSeriesValue("rssi", rssi.UtcTime, rssi.Rssi);
         }
         catch
         {
@@ -119,7 +143,17 @@ else if (_lane != null)
         await ImmersionRCLapRFCommandHandler.RequestLaneThreshold(TimerId, LaneId, newThreshold);
         _lane = _lane with { Threshold = _lane.Threshold with { Requested = newThreshold } };
 
-        _rssiChart?.UpdateHorizontalLineValue("threshold", (int)newThreshold);
+        await ShowThresholdAsync(newThreshold);
+    }
+
+    /// <summary>Draws the lane's threshold on its chart: the card's own, or the page's when it's embedded.</summary>
+    private async Task ShowThresholdAsync(float threshold)
+    {
+        if (_rssiChart != null)
+        {
+            await _rssiChart.UpdateHorizontalLineValue("threshold", (int)threshold);
+        }
+        await OnThresholdChanged.InvokeAsync(threshold);
     }
 
     private async Task GainChanged(ushort newGain)
@@ -134,6 +168,8 @@ else if (_lane != null)
 
     protected override void OnParametersSet()
     {
+        _listener?.Change(RssiSubscription.Lane(LaneId));
+
         // A different pilot on the lane brings their override with them
         if (_profile != null && PilotId != _resolvedPilotId)
         {
@@ -253,9 +289,9 @@ else if (_lane != null)
     private async Task ReloadProfileAsync()
     {
         await LoadProfileAsync();
-        if (_resolved?.Value.Threshold is float threshold && _rssiChart != null)
+        if (_resolved?.Value.Threshold is float threshold)
         {
-            await _rssiChart.UpdateHorizontalLineValue("threshold", (int)threshold);
+            await ShowThresholdAsync(threshold);
         }
     }
 }

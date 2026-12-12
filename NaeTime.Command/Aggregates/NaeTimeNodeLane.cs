@@ -2,6 +2,11 @@
 using NaeTime.Events.Domain;
 
 namespace NaeTime.Command.Aggregates;
+
+/// <summary>
+/// The settings asked of a node lane and the settings the node has confirmed it has. A change to any of them raises one event
+/// carrying all of them, so whatever reacts never has to piece a lane's settings together from several events.
+/// </summary>
 public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
 {
     private enum LaneStatus
@@ -17,19 +22,10 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
 
     }
 
-    private class Field<T>
-    {
-        public T? RequestedValue { get; set; }
-        public T? ConfirmedValue { get; set; }
-    }
+    private static readonly NaeTimeNodeLaneSettings _none = new(null, null, null, null, null, null);
 
-    private Field<bool?> _isEnabled = new();
-    private Field<byte?> _bandId = new();
-    private Field<int?> _frequencyInMHz = new();
-    private Field<ushort?> _entryThreshold = new();
-    private Field<ushort?> _exitThreshold = new();
-    private Field<uint?> _passColour = new();
-    private Field<NaeTimeNodeLaneDetectionSettings?> _detection = new();
+    private NaeTimeNodeLaneSettings _requested = _none;
+    private NaeTimeNodeLaneSettings _confirmed = _none;
 
     private LaneStatus _status = LaneStatus.Pending;
 
@@ -45,74 +41,8 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
         Id = new NaeTimeNodeLaneId(created.TimerId, created.LaneId);
     }
 
-    private void When(NaeTimeNodeLaneEnableRequested _) => _isEnabled.RequestedValue = true;
-    private void When(NaeTimeNodeLaneDisableRequested _) => _isEnabled.RequestedValue = false;
-
-    private void When(NaeTimeNodeLaneEnabled _) => _isEnabled.ConfirmedValue = true;
-    private void When(NaeTimeNodeLaneDisabled _) => _isEnabled.ConfirmedValue = false;
-
-    private void When(NaeTimeNodeLaneFrequencyRequested changed)
-    {
-        _bandId.RequestedValue = changed.BandId;
-        _frequencyInMHz.RequestedValue = changed.FrequencyInMHz;
-    }
-
-    private void When(NaeTimeNodeLaneFrequencyTuned changed)
-    {
-        _bandId.ConfirmedValue = changed.BandId;
-        _frequencyInMHz.ConfirmedValue = changed.FrequencyInMHz;
-    }
-
-    private void When(NaeTimeNodeLaneEntryThresholdRequested changed)
-    {
-        _entryThreshold.RequestedValue = changed.Threshold;
-    }
-
-    private void When(NaeTimeNodeLaneEntryThresholdConfigured changed)
-    {
-        _entryThreshold.ConfirmedValue = changed.Threshold;
-    }
-
-    private void When(NaeTimeNodeLaneExitThresholdRequested changed)
-    {
-        _exitThreshold.RequestedValue = changed.Threshold;
-    }
-
-    private void When(NaeTimeNodeLaneExitThresholdConfigured changed)
-    {
-        _exitThreshold.ConfirmedValue = changed.Threshold;
-    }
-
-    private void When(NaeTimeNodeLanePassColourRequested changed)
-    {
-        _passColour.RequestedValue = changed.Colour;
-    }
-
-    private void When(NaeTimeNodeLanePassColourConfigured changed)
-    {
-        _passColour.ConfirmedValue = changed.Colour;
-    }
-
-    private void When(NaeTimeNodeLaneDetectionRequested changed)
-    {
-        _detection.RequestedValue = changed.Settings;
-    }
-
-    private void When(NaeTimeNodeLaneDetectionConfigured changed)
-    {
-        _detection.ConfirmedValue = changed.Settings;
-    }
-
-    private void When(NaeTimeNodeConfigurationUnconfirmed _)
-    {
-        _detection.ConfirmedValue = null;
-        _passColour.ConfirmedValue = null;
-        _isEnabled.ConfirmedValue = null;
-        _bandId.ConfirmedValue = null;
-        _frequencyInMHz.ConfirmedValue = null;
-        _entryThreshold.ConfirmedValue = null;
-        _exitThreshold.ConfirmedValue = null;
-    }
+    private void When(NaeTimeNodeLaneSettingsRequested requested) => _requested = requested.Settings;
+    private void When(NaeTimeNodeLaneSettingsConfirmed confirmed) => _confirmed = confirmed.Settings;
 
     private void When(TimerLaneMismatch _) => _status = LaneStatus.Mismatched;
     private void When(TimerLanePending _) => _status = LaneStatus.Pending;
@@ -145,189 +75,84 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
         }
     }
 
-    public void ConfirmLaneStatus(bool status)
+    /// <returns>Each value in <paramref name="change"/>, and the value in <paramref name="before"/> where it doesn't have one.</returns>
+    private static NaeTimeNodeLaneSettings Merge(NaeTimeNodeLaneSettings before, NaeTimeNodeLaneSettings change)
+        => new(change.IsEnabled ?? before.IsEnabled,
+            change.Frequency ?? before.Frequency,
+            change.EntryThreshold ?? before.EntryThreshold,
+            change.ExitThreshold ?? before.ExitThreshold,
+            change.PassColour ?? before.PassColour,
+            change.Detection ?? before.Detection);
+
+    /// <returns>
+    /// Whether a value asked for in <paramref name="desired"/> is different in <paramref name="actual"/>. Values <paramref name="actual"/>
+    /// doesn't have count as different only if <paramref name="unknownDiffers"/>. Frequencies are compared without their band.
+    /// </returns>
+    private static bool Differs(NaeTimeNodeLaneSettings desired, NaeTimeNodeLaneSettings actual, bool unknownDiffers)
     {
-        ThrowIfIdNotSet();
+        return ValueDiffers(desired.IsEnabled, actual.IsEnabled)
+            || ValueDiffers(desired.Frequency?.FrequencyInMHz, actual.Frequency?.FrequencyInMHz)
+            || ValueDiffers(desired.EntryThreshold, actual.EntryThreshold)
+            || ValueDiffers(desired.ExitThreshold, actual.ExitThreshold)
+            || ValueDiffers(desired.PassColour, actual.PassColour)
+            || ValueDiffers(desired.Detection, actual.Detection);
 
-        if (_isEnabled.ConfirmedValue != status)
-        {
-            if (status)
-            {
-                Raise(new NaeTimeNodeLaneEnabled(Id.SessionId, Id.LaneId));
-            }
-            else
-            {
-                Raise(new NaeTimeNodeLaneDisabled(Id.SessionId, Id.LaneId));
-            }
-        }
-
-        if (_isEnabled.RequestedValue.HasValue && _isEnabled.RequestedValue != status)
-        {
-            Raise(new NaeTimeNodeLaneStatusMismatch(Id.SessionId, Id.LaneId, _isEnabled.RequestedValue.Value, status));
-            CheckAndRaiseMismatch();
-        }
-        else
-        {
-            CheckAndRaiseConfirmed();
-        }
+        bool ValueDiffers<T>(T? wanted, T? has)
+            => wanted is not null && (has is null ? unknownDiffers : !EqualityComparer<T>.Default.Equals(wanted, has));
     }
 
-    public void RequestLaneStatus(bool desiredStatus)
+    /// <param name="change">The settings to change; null values stay as they were asked for before.</param>
+    public void RequestSettings(NaeTimeNodeLaneSettings change)
     {
         ThrowIfIdNotSet();
 
-        if (desiredStatus)
+        if (change == _none)
         {
-            Raise(new NaeTimeNodeLaneEnableRequested(Id.SessionId, Id.LaneId));
+            return;
+        }
+
+        NaeTimeNodeLaneSettings requested = Merge(_requested, change);
+        Raise(new NaeTimeNodeLaneSettingsRequested(Id.SessionId, Id.LaneId, requested));
+
+        if (Differs(requested, _confirmed, unknownDiffers: true))
+        {
             CheckAndRaisePending();
         }
         else
         {
-            Raise(new NaeTimeNodeLaneDisableRequested(Id.SessionId, Id.LaneId));
-            CheckAndRaisePending();
+            CheckAndRaiseConfirmed();
         }
     }
 
-    public void RequestLaneFrequency(byte? bandId, int frequencyInMHz)
-    {
-        ThrowIfIdNotSet();
-        Raise(new NaeTimeNodeLaneFrequencyRequested(Id.SessionId, Id.LaneId, bandId, frequencyInMHz));
-        CheckAndRaisePending();
-    }
-
-    public void ConfirmLaneFrequencyTuned(byte? bandId, int frequencyInMHz)
+    /// <param name="change">The settings the node has; null values stay as they were confirmed before.</param>
+    public void ConfirmSettings(NaeTimeNodeLaneSettings change)
     {
         ThrowIfIdNotSet();
 
-        if (_bandId.ConfirmedValue != bandId || _frequencyInMHz.ConfirmedValue != frequencyInMHz)
+        NaeTimeNodeLaneSettings confirmed = Merge(_confirmed, change);
+        if (confirmed != _confirmed)
         {
-            Raise(new NaeTimeNodeLaneFrequencyTuned(Id.SessionId, Id.LaneId, bandId, frequencyInMHz));
+            Raise(new NaeTimeNodeLaneSettingsConfirmed(Id.SessionId, Id.LaneId, confirmed));
         }
 
-        if (_frequencyInMHz.RequestedValue.HasValue && _frequencyInMHz.RequestedValue != frequencyInMHz)
+        // Only what's just been confirmed can be a mismatch, anything else asked for may still be on its way to the node
+        if (Differs(_requested, change, unknownDiffers: false))
         {
-            Raise(new NaeTimeNodeLaneFrequencyMismatch(Id.SessionId, Id.LaneId, _bandId.RequestedValue, _frequencyInMHz.RequestedValue.Value, bandId, frequencyInMHz));
+            Raise(new NaeTimeNodeLaneSettingsMismatch(Id.SessionId, Id.LaneId, _requested, confirmed));
             CheckAndRaiseMismatch();
         }
-        else
+        else if (!Differs(_requested, confirmed, unknownDiffers: true))
         {
             CheckAndRaiseConfirmed();
         }
     }
 
-    public void RequestLaneEntryThreshold(ushort threshold)
-    {
-        ThrowIfIdNotSet();
-        Raise(new NaeTimeNodeLaneEntryThresholdRequested(Id.SessionId, Id.LaneId, threshold));
-        Raise(new TimerLanePending(Id.SessionId, Id.LaneId));
-    }
-
-    public void ConfirmLaneEntryThresholdConfigured(ushort threshold)
+    /// <param name="settings">Only the settings that couldn't be set.</param>
+    public void FailSettings(NaeTimeNodeLaneSettings settings, string reason)
     {
         ThrowIfIdNotSet();
 
-        if (_entryThreshold.ConfirmedValue != threshold)
-        {
-            Raise(new NaeTimeNodeLaneEntryThresholdConfigured(Id.SessionId, Id.LaneId, threshold));
-        }
-
-        if (_entryThreshold.RequestedValue.HasValue && _entryThreshold.RequestedValue != threshold)
-        {
-            Raise(new NaeTimeNodeLaneEntryThresholdMismatch(Id.SessionId, Id.LaneId, _entryThreshold.RequestedValue.Value, threshold));
-            CheckAndRaiseMismatch();
-        }
-        else
-        {
-            CheckAndRaiseConfirmed();
-        }
-    }
-
-    public void RequestLaneExitThreshold(ushort threshold)
-    {
-        ThrowIfIdNotSet();
-        Raise(new NaeTimeNodeLaneExitThresholdRequested(Id.SessionId, Id.LaneId, threshold));
-        Raise(new TimerLanePending(Id.SessionId, Id.LaneId));
-    }
-
-    public void ConfirmLaneExitThresholdConfigured(ushort threshold)
-    {
-        ThrowIfIdNotSet();
-
-        if (_exitThreshold.ConfirmedValue != threshold)
-        {
-            Raise(new NaeTimeNodeLaneExitThresholdConfigured(Id.SessionId, Id.LaneId, threshold));
-        }
-
-        if (_exitThreshold.RequestedValue.HasValue && _exitThreshold.RequestedValue != threshold)
-        {
-            Raise(new NaeTimeNodeLaneExitThresholdMismatch(Id.SessionId, Id.LaneId, _exitThreshold.RequestedValue.Value, threshold));
-            CheckAndRaiseMismatch();
-        }
-        else
-        {
-            CheckAndRaiseConfirmed();
-        }
-    }
-
-    public void RequestLanePassColour(uint colour)
-    {
-        ThrowIfIdNotSet();
-        Raise(new NaeTimeNodeLanePassColourRequested(Id.SessionId, Id.LaneId, colour));
-        CheckAndRaisePending();
-    }
-
-    public void ConfirmLanePassColour(uint colour)
-    {
-        ThrowIfIdNotSet();
-
-        if (_passColour.ConfirmedValue != colour)
-        {
-            Raise(new NaeTimeNodeLanePassColourConfigured(Id.SessionId, Id.LaneId, colour));
-        }
-
-        if (_passColour.RequestedValue.HasValue && _passColour.RequestedValue != colour)
-        {
-            Raise(new NaeTimeNodeLanePassColourMismatch(Id.SessionId, Id.LaneId, _passColour.RequestedValue.Value, colour));
-            CheckAndRaiseMismatch();
-        }
-        else
-        {
-            CheckAndRaiseConfirmed();
-        }
-    }
-
-    public void RequestLaneDetection(NaeTimeNodeLaneDetectionSettings settings)
-    {
-        ThrowIfIdNotSet();
-        Raise(new NaeTimeNodeLaneDetectionRequested(Id.SessionId, Id.LaneId, settings));
-        CheckAndRaisePending();
-    }
-
-    public void ConfirmLaneDetection(NaeTimeNodeLaneDetectionSettings settings)
-    {
-        ThrowIfIdNotSet();
-
-        if (_detection.ConfirmedValue != settings)
-        {
-            Raise(new NaeTimeNodeLaneDetectionConfigured(Id.SessionId, Id.LaneId, settings));
-        }
-
-        if (_detection.RequestedValue != null && _detection.RequestedValue != settings)
-        {
-            Raise(new NaeTimeNodeLaneDetectionMismatch(Id.SessionId, Id.LaneId, _detection.RequestedValue, settings));
-            CheckAndRaiseMismatch();
-        }
-        else
-        {
-            CheckAndRaiseConfirmed();
-        }
-    }
-
-    public void FailLaneDetectionConfiguration(NaeTimeNodeLaneDetectionSettings settings, string reason)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new NaeTimeNodeLaneDetectionConfigurationFailed(Id.SessionId, Id.LaneId, settings, reason));
+        Raise(new NaeTimeNodeLaneSettingsConfigurationFailed(Id.SessionId, Id.LaneId, settings, reason));
         CheckAndRaiseMismatch();
     }
 
@@ -335,45 +160,5 @@ public class NaeTimeNodeLane : AggregateRoot<NaeTimeNodeLane.NaeTimeNodeLaneId>
     {
         ThrowIfIdNotSet();
         Raise(new NaeTimeNodeLaneLearningResetRequested(Id.SessionId, Id.LaneId));
-    }
-
-    public void FailLanePassColourConfiguration(uint colour, string reason)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new NaeTimeNodeLanePassColourConfigurationFailed(Id.SessionId, Id.LaneId, colour, reason));
-        CheckAndRaiseMismatch();
-    }
-
-    public void FailLaneStatusConfiguration(bool desiredStatus, string reason)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new NaeTimeNodeRFLaneStatusConfigurationFailed(Id.SessionId, Id.LaneId, desiredStatus, reason));
-        CheckAndRaiseMismatch();
-    }
-
-    public void FailLaneFrequencyTuning(byte? bandId, int frequencyInMHz, string reason)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new NaeTimeNodeLaneFrequencyTuningFailed(Id.SessionId, Id.LaneId, bandId, frequencyInMHz, reason));
-        CheckAndRaiseMismatch();
-    }
-
-    public void FailLaneEntryThresholdConfiguration(ushort threshold, string reason)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new NaeTimeNodeLaneEntryThresholdConfigurationFailed(Id.SessionId, Id.LaneId, threshold, reason));
-        CheckAndRaiseMismatch();
-    }
-
-    public void FailLaneExitThresholdConfiguration(ushort threshold, string reason)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new NaeTimeNodeLaneExitThresholdConfigurationFailed(Id.SessionId, Id.LaneId, threshold, reason));
-        CheckAndRaiseMismatch();
     }
 }

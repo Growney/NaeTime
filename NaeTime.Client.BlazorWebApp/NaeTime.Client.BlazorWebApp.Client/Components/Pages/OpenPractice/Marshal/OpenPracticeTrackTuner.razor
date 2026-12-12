@@ -79,6 +79,7 @@
                         Detections="_chartDetections"
                         Regions="_regions"
                         Detection="_detection"
+                        Thresholds="_thresholds"
                         IsLive="true"
                         ServerClockOffset="TimingService.ServerClockOffset"
                         IsReadOnly="true" />
@@ -99,7 +100,8 @@
                         </div>
                         @if (stored?.Type.HasFlag(DetectorType.ImmersionRC) == true)
                         {
-                            <ImmersionRCLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" PilotId="LanePilotId()" />
+                            <ImmersionRCLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()"
+                                                            OnThresholdChanged="x => _thresholds[timer.Id] = x" />
                         }
                         else if (stored?.Type.HasFlag(DetectorType.NaeTime) == true)
                         {
@@ -167,6 +169,8 @@
     private List<LaneDetectionStatus> _levels = new();
     private List<LanePeakDetected> _peaks = new();
     private LaneDetectionHistory _detection = LaneDetectionHistory.Empty;
+    // Each LapRF's threshold for the lane, as its tuner reports it, for the chart to draw
+    private readonly Dictionary<Guid, float> _thresholds = new();
     private RssiClock _clock = RssiClock.Hardware;
     private RssiTimeline _timeline = RssiTimeline.Empty;
     private DateTime _rangeStart;
@@ -290,6 +294,8 @@
             await _liveFeed.DisposeAsync();
             _liveFeed = null;
         }
+        // The new lane's tuners report theirs
+        _thresholds.Clear();
         _lane = lane;
         ReadTiming();
         await LoadWindowAsync();

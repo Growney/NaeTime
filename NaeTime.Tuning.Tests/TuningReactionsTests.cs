@@ -52,7 +52,7 @@ public class TuningReactionsTests
 
     private static NaeTimeNodeLane NodeLane(byte lane, NaeTimeNodeLaneTuningSettings? requested = null)
         => new(lane, Requested<bool?>(true), Requested(requested?.EntryThreshold), Requested(requested?.ExitThreshold), Requested<byte?>(null), Requested<int?>(5658),
-            Requested(requested?.ToDetectionSettings()));
+            Requested(requested?.ToDetectionSettings()), Requested<uint?>(null));
 
     private static NaeTimeNode Node(Guid id, byte? attenuation = null, params NaeTimeNodeLane[] lanes)
         => new(id, "Node", lanes.Length == 0 ? [NodeLane(0), NodeLane(1)] : lanes) { AdcAttenuation = Requested(attenuation) };
@@ -73,6 +73,12 @@ public class TuningReactionsTests
 
     private IEnumerable<object?[]> NodeCalls(string method, Guid timerId) => _nodeCommands.Calls.Where(x => x.Method == method && (Guid)x.Arguments[0]! == timerId).Select(x => x.Arguments);
 
+    private IEnumerable<(byte Lane, NodeLaneSettings Settings)> NodeLaneSettings(Guid timerId)
+        => NodeCalls(nameof(INaeTimeNodeCommandHandler.RequestLaneSettings), timerId).Select(x => ((byte)x[1]!, (NodeLaneSettings)x[2]!));
+
+    private IEnumerable<(byte Lane, LapRFLaneSettings Settings)> LapRFLaneSettings()
+        => _lapRFCommands.Calls.Where(x => x.Method == nameof(IImmersionRCLapRFCommandHandler.RequestLaneSettings)).Select(x => ((byte)x.Arguments[1]!, (LapRFLaneSettings)x.Arguments[2]!));
+
     [Fact]
     public async Task Activating_a_profile_tunes_every_lane_of_every_timer()
     {
@@ -83,14 +89,19 @@ public class TuningReactionsTests
 
         foreach (Guid timer in new[] { _trackTimer, _otherTimer })
         {
-            Assert.Equal([(byte)0, (byte)1], NodeCalls(nameof(INaeTimeNodeCommandHandler.RequestLaneDetection), timer).Select(x => (byte)x[1]!));
-            Assert.All(NodeCalls(nameof(INaeTimeNodeCommandHandler.RequestLaneDetection), timer), x => Assert.Equal((byte)60, ((NodeDetectionSettings)x[2]!).EntryPercent));
-            Assert.Equal(2, NodeCalls(nameof(INaeTimeNodeCommandHandler.RequestLaneEntryThreshold), timer).Count());
-            Assert.Equal(2, NodeCalls(nameof(INaeTimeNodeCommandHandler.RequestLaneExitThreshold), timer).Count());
+            // One request per lane with everything for it
+            Assert.Equal([(byte)0, (byte)1], NodeLaneSettings(timer).Select(x => x.Lane));
+            Assert.All(NodeLaneSettings(timer), x =>
+            {
+                Assert.Equal((byte)60, x.Settings.Detection?.EntryPercent);
+                Assert.NotNull(x.Settings.EntryThreshold);
+                Assert.NotNull(x.Settings.ExitThreshold);
+            });
+            Assert.DoesNotContain(_nodeCommands.Calls, x => x.Method is nameof(INaeTimeNodeCommandHandler.RequestLaneDetection)
+                or nameof(INaeTimeNodeCommandHandler.RequestLaneEntryThreshold) or nameof(INaeTimeNodeCommandHandler.RequestLaneExitThreshold));
             Assert.Equal((byte)2, (byte)NodeCalls(nameof(INaeTimeNodeCommandHandler.RequestAdcAttenuation), timer).Single()[1]!);
         }
-        Assert.Contains(_lapRFCommands.Calls, x => x.Method == nameof(IImmersionRCLapRFCommandHandler.RequestLaneGain) && (ushort)x.Arguments[2]! == 50);
-        Assert.Contains(_lapRFCommands.Calls, x => x.Method == nameof(IImmersionRCLapRFCommandHandler.RequestLaneThreshold) && (float)x.Arguments[2]! == 800);
+        Assert.Equal(new LapRFLaneSettings(Gain: 50, Threshold: 800), Assert.Single(LapRFLaneSettings()).Settings);
     }
 
     [Fact]
@@ -105,9 +116,9 @@ public class TuningReactionsTests
         await Raise(new TuningProfileActivated(profile.Id));
 
         (string Method, object?[] Arguments) call = Assert.Single(_nodeCommands.Calls, x => x.Method.StartsWith("Request"));
-        Assert.Equal(nameof(INaeTimeNodeCommandHandler.RequestLaneExitThreshold), call.Method);
+        Assert.Equal(nameof(INaeTimeNodeCommandHandler.RequestLaneSettings), call.Method);
         Assert.Equal((byte)1, call.Arguments[1]);
-        Assert.Equal(current.ExitThreshold, call.Arguments[2]);
+        Assert.Equal(new NodeLaneSettings(ExitThreshold: current.ExitThreshold), call.Arguments[2]);
     }
 
     [Fact]
@@ -118,13 +129,13 @@ public class TuningReactionsTests
 
         await Raise(new OpenPracticeSessionLanePilotSet(_sessionId, 0, _pilot));
 
-        byte EntryPercent(Guid timer, byte lane)
-            => ((NodeDetectionSettings)NodeCalls(nameof(INaeTimeNodeCommandHandler.RequestLaneDetection), timer).Single(x => (byte)x[1]! == lane)[2]!).EntryPercent;
+        byte? EntryPercent(Guid timer, byte lane)
+            => NodeLaneSettings(timer).Single(x => x.Lane == lane).Settings.Detection?.EntryPercent;
 
         Assert.Equal((byte)50, EntryPercent(_trackTimer, 0));
         Assert.Equal(NaeTimeNodeLaneTuningSettings.BuiltIn.EntryPercent, EntryPercent(_trackTimer, 1));
         Assert.Equal(NaeTimeNodeLaneTuningSettings.BuiltIn.EntryPercent, EntryPercent(_otherTimer, 0));
-        Assert.Contains(_lapRFCommands.Calls, x => x.Method == nameof(IImmersionRCLapRFCommandHandler.RequestLaneGain) && (ushort)x.Arguments[2]! == 40);
+        Assert.Contains(LapRFLaneSettings(), x => x.Settings.Gain == 40);
     }
 
     [Fact]

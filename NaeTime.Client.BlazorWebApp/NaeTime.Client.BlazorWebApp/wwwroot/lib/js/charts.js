@@ -37,7 +37,9 @@ function createRssiSmootheChart(chartType, elementId, minvalue, maxvalue) {
 
     chartTypeRanges[chartType] = { min: minvalue, max: maxvalue };
 
-    chart.streamTo(element, 100);
+    // Readings arrive in batches a few times a second, some time after they were taken; drawn this far behind now, each slides into
+    // view at its own time rather than when its batch arrived
+    chart.streamTo(element, 500);
     charts.push(chart);
     return chart;
 }
@@ -66,6 +68,9 @@ function addRssiLine(chart) {
     return line;
 }
 
-function addValueToLine(line, time, value) {
-    line.append(Date.now(), value);
+// Readings taken at the times given (ms since the epoch, on this browser's clock). Smoothie keeps them in time order.
+function addValuesToLine(line, times, values) {
+    for (var i = 0; i < times.length; i++) {
+        line.append(times[i], values[i]);
+    }
 }

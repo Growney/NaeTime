@@ -41,6 +41,29 @@ public static class NaeTimeNodeCommandEndpoints
             return Results.NoContent();
         });
 
+        app.MapPost("/api/node/request-lane-settings", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromBody] NodeLaneSettings settings) =>
+        {
+            string? error = settings.GetValidationError();
+            if (error != null)
+            {
+                return Results.BadRequest(error);
+            }
+            await handler.RequestLaneSettings(id, (byte)lane, settings).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/confirm-lane-settings", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromBody] NodeLaneSettings settings) =>
+        {
+            await handler.ConfirmLaneSettings(id, (byte)lane, settings).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        app.MapPost("/api/node/fail-lane-settings", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] string reason, [FromBody] NodeLaneSettings settings) =>
+        {
+            await handler.FailLaneSettings(id, (byte)lane, settings, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
         app.MapPost("/api/node/request-enable-lane", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane) =>
         {
             await handler.RequestLaneStatus(id, (byte)lane, true).ConfigureAwait(false);
@@ -53,29 +76,10 @@ public static class NaeTimeNodeCommandEndpoints
             return Results.NoContent();
         });
 
-        app.MapPost("/api/node/confirm-enabled", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane) =>
-        {
-            await handler.ConfirmLaneStatus(id, (byte)lane, true).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/confirm-disabled", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane) =>
-        {
-            await handler.ConfirmLaneStatus(id, (byte)lane, false).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
         app.MapPost("/api/node/request-frequency", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int? bandId, [FromQuery] int frequencyInMHz) =>
         {
             byte? band = bandId.HasValue ? (byte?)bandId.Value : null;
             await handler.RequestLaneFrequency(id, (byte)lane, band, frequencyInMHz).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/confirm-frequency", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int? bandId, [FromQuery] int frequencyInMHz) =>
-        {
-            byte? band = bandId.HasValue ? (byte?)bandId.Value : null;
-            await handler.ConfirmLaneFrequencyTuned(id, (byte)lane, band, frequencyInMHz).ConfigureAwait(false);
             return Results.NoContent();
         });
 
@@ -85,21 +89,9 @@ public static class NaeTimeNodeCommandEndpoints
             return Results.NoContent();
         });
 
-        app.MapPost("/api/node/confirm-entry-threshold", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int threshold) =>
-        {
-            await handler.ConfirmLaneEntryThreshold(id, (byte)lane, (ushort)threshold).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
         app.MapPost("/api/node/request-exit-threshold", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int threshold) =>
         {
             await handler.RequestLaneExitThreshold(id, (byte)lane, (ushort)threshold).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/confirm-exit-threshold", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int threshold) =>
-        {
-            await handler.ConfirmLaneExitThreshold(id, (byte)lane, (ushort)threshold).ConfigureAwait(false);
             return Results.NoContent();
         });
 
@@ -126,46 +118,9 @@ public static class NaeTimeNodeCommandEndpoints
             return Results.NoContent();
         });
 
-        app.MapPost("/api/node/fail-lane-status", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] bool desiredStatus, [FromQuery] string reason) =>
-        {
-            await handler.FailLaneStatusConfiguration(id, (byte)lane, desiredStatus, reason).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/fail-frequency", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int? bandId, [FromQuery] int frequencyInMHz, [FromQuery] string reason) =>
-        {
-            byte? band = bandId.HasValue ? (byte?)bandId.Value : null;
-            await handler.FailLaneFrequencyTuning(id, (byte)lane, band, frequencyInMHz, reason).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/fail-entry-threshold", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int threshold, [FromQuery] string reason) =>
-        {
-            await handler.FailLaneEntryThresholdConfiguration(id, (byte)lane, (ushort)threshold, reason).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/fail-exit-threshold", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int threshold, [FromQuery] string reason) =>
-        {
-            await handler.FailLaneExitThresholdConfiguration(id, (byte)lane, (ushort)threshold, reason).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
         app.MapPost("/api/node/request-pass-colour", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] uint colour) =>
         {
             await handler.RequestLanePassColour(id, (byte)lane, colour).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/confirm-pass-colour", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] uint colour) =>
-        {
-            await handler.ConfirmLanePassColour(id, (byte)lane, colour).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/fail-pass-colour", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] uint colour, [FromQuery] string reason) =>
-        {
-            await handler.FailLanePassColourConfiguration(id, (byte)lane, colour, reason).ConfigureAwait(false);
             return Results.NoContent();
         });
 
@@ -178,18 +133,6 @@ public static class NaeTimeNodeCommandEndpoints
                 return Results.BadRequest(error);
             }
             await handler.RequestLaneDetection(id, (byte)lane, settings).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/confirm-lane-detection", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [AsParameters] DetectionSettingsQuery query) =>
-        {
-            await handler.ConfirmLaneDetection(id, (byte)lane, query.ToSettings()).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        app.MapPost("/api/node/fail-lane-detection", async (INaeTimeNodeCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [AsParameters] DetectionSettingsQuery query, [FromQuery] string reason) =>
-        {
-            await handler.FailLaneDetectionConfiguration(id, (byte)lane, query.ToSettings(), reason).ConfigureAwait(false);
             return Results.NoContent();
         });
 

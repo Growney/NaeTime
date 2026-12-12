@@ -13,44 +13,25 @@ public record NaeTimeNodeRenamed(Guid TimerId, string Name);
 
 public record NaeTimeNodeSerialEsp32ConfigurationChanged(Guid TimerId, string Port);
 
-public record NaeTimeNodeLaneEnableRequested(Guid TimerId, byte Lane);
-public record NaeTimeNodeLaneDisableRequested(Guid TimerId, byte Lane);
-public record NaeTimeNodeLaneEnabled(Guid TimerId, byte Lane);
-public record NaeTimeNodeLaneDisabled(Guid TimerId, byte Lane);
-public record NaeTimeNodeLaneStatusMismatch(Guid TimerId, byte Lane, bool DesiredStatus, bool ActualStatus);
-public record NaeTimeNodeRFLaneStatusConfigurationFailed(Guid TimerId, byte Lane, bool DesiredStatus, string Reason);
-
-public record NaeTimeNodeLaneFrequencyRequested(Guid TimerId, byte Lane, byte? BandId, int FrequencyInMHz);
-public record NaeTimeNodeLaneFrequencyTuned(Guid TimerId, byte Lane, byte? BandId, int FrequencyInMHz);
-public record NaeTimeNodeLaneFrequencyMismatch(Guid TimerId, byte Lane, byte? DesiredBandId, int DesiredFrequencyInMHz, byte? ActualBandId, int ActualFrequencyInMHz);
-public record NaeTimeNodeLaneFrequencyTuningFailed(Guid TimerId, byte Lane, byte? BandId, int FrequencyInMHz, string Reason);
-
-public record NaeTimeNodeLaneEntryThresholdRequested(Guid TimerId, byte Lane, ushort Threshold);
-public record NaeTimeNodeLaneEntryThresholdConfigured(Guid TimerId, byte Lane, ushort Threshold);
-public record NaeTimeNodeLaneExitThresholdMismatch(Guid TimerId, byte Lane, ushort DesiredThreshold, ushort ActualThreshold);
-public record NaeTimeNodeLaneExitThresholdConfigurationFailed(Guid TimerId, byte Lane, ushort Threshold, string Reason);
-
-public record NaeTimeNodeLaneExitThresholdRequested(Guid TimerId, byte Lane, ushort Threshold);
-public record NaeTimeNodeLaneExitThresholdConfigured(Guid TimerId, byte Lane, ushort Threshold);
-public record NaeTimeNodeLaneEntryThresholdMismatch(Guid TimerId, byte Lane, ushort DesiredThreshold, ushort ActualThreshold);
-public record NaeTimeNodeLaneEntryThresholdConfigurationFailed(Guid TimerId, byte Lane, ushort Threshold, string Reason);
-
 public record NaeTimeNodeTimerConnected(Guid TimerId);
 public record NaeTimeNodeTimerDisconnected(Guid TimerId);
 public record NaeTimeNodeConfigurationUnconfirmed(Guid TimerId, byte Lanes);
-public record NaeTimeNodeLaneConfigurationUnconfirmed(Guid TimerId, byte Lane);
-// Pass colours are 0xRRGGBB; 0 means the lane does not flash on a pass
-public record NaeTimeNodeLanePassColourRequested(Guid TimerId, byte Lane, uint Colour);
-public record NaeTimeNodeLanePassColourConfigured(Guid TimerId, byte Lane, uint Colour);
-public record NaeTimeNodeLanePassColourMismatch(Guid TimerId, byte Lane, uint DesiredColour, uint ActualColour);
-public record NaeTimeNodeLanePassColourConfigurationFailed(Guid TimerId, byte Lane, uint Colour, string Reason);
 
 // How the node finds passes on a lane; see NodeDetectionSettings in NaeTime.Command.Abstractions for what each value means
 public record NaeTimeNodeLaneDetectionSettings(bool IsAutomatic, byte EntryPercent, byte ExitPercent, byte AcceptPercent, byte TimingPercent, ushort MinimumPeakHeight, ushort PoweredMargin, ushort FlyingMovement, ushort MergeMilliseconds);
-public record NaeTimeNodeLaneDetectionRequested(Guid TimerId, byte Lane, NaeTimeNodeLaneDetectionSettings Settings);
-public record NaeTimeNodeLaneDetectionConfigured(Guid TimerId, byte Lane, NaeTimeNodeLaneDetectionSettings Settings);
-public record NaeTimeNodeLaneDetectionMismatch(Guid TimerId, byte Lane, NaeTimeNodeLaneDetectionSettings Desired, NaeTimeNodeLaneDetectionSettings Actual);
-public record NaeTimeNodeLaneDetectionConfigurationFailed(Guid TimerId, byte Lane, NaeTimeNodeLaneDetectionSettings Settings, string Reason);
+
+// Everything that's set on a node lane. Asked for: null hasn't been asked for. Confirmed: null isn't known.
+// Pass colours are 0xRRGGBB; 0 means the lane does not flash on a pass.
+public record NaeTimeNodeLaneSettings(bool? IsEnabled, TimerLaneFrequency? Frequency, ushort? EntryThreshold, ushort? ExitThreshold, uint? PassColour, NaeTimeNodeLaneDetectionSettings? Detection);
+// Everything the lane is asked to have, what's just been asked for along with what was asked for before
+public record NaeTimeNodeLaneSettingsRequested(Guid TimerId, byte Lane, NaeTimeNodeLaneSettings Settings);
+// Everything the node has confirmed the lane has, what it's just confirmed along with what it confirmed before
+public record NaeTimeNodeLaneSettingsConfirmed(Guid TimerId, byte Lane, NaeTimeNodeLaneSettings Settings);
+// The node confirmed settings other than the ones asked for; Desired and Actual are everything asked for and everything confirmed
+public record NaeTimeNodeLaneSettingsMismatch(Guid TimerId, byte Lane, NaeTimeNodeLaneSettings Desired, NaeTimeNodeLaneSettings Actual);
+// Only the settings that couldn't be set
+public record NaeTimeNodeLaneSettingsConfigurationFailed(Guid TimerId, byte Lane, NaeTimeNodeLaneSettings Settings, string Reason);
+
 // The node is asked to forget what it learned about the lane (empty channel level, floor, typical pass height)
 public record NaeTimeNodeLaneLearningResetRequested(Guid TimerId, byte Lane);
 

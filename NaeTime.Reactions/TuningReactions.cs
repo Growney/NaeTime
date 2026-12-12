@@ -156,32 +156,30 @@ internal class TuningReactions
         }
     }
 
+    // Everything that's changed on a lane is asked for at once
     private async Task ApplyNaeTimeNodeLane(Guid timerId, NaeTimeNodeLane lane, NaeTimeNodeLaneTuningSettings tuning)
     {
         NaeTimeNodeDetectionSettings detection = tuning.ToDetectionSettings();
-        if (lane.Detection.Requested != detection)
+        NodeLaneSettings settings = new(
+            Detection: lane.Detection.Requested != detection ? ToCommand(detection) : null,
+            EntryThreshold: tuning.EntryThreshold is ushort entry && lane.EntryThreshold.Requested != entry ? entry : null,
+            ExitThreshold: tuning.ExitThreshold is ushort exit && lane.ExitThreshold.Requested != exit ? exit : null);
+
+        if (settings != new NodeLaneSettings())
         {
-            await _naeTimeNodeCommandHandler.RequestLaneDetection(timerId, lane.LaneId, ToCommand(detection));
-        }
-        if (tuning.EntryThreshold is ushort entry && lane.EntryThreshold.Requested != entry)
-        {
-            await _naeTimeNodeCommandHandler.RequestLaneEntryThreshold(timerId, lane.LaneId, entry);
-        }
-        if (tuning.ExitThreshold is ushort exit && lane.ExitThreshold.Requested != exit)
-        {
-            await _naeTimeNodeCommandHandler.RequestLaneExitThreshold(timerId, lane.LaneId, exit);
+            await _naeTimeNodeCommandHandler.RequestLaneSettings(timerId, lane.LaneId, settings);
         }
     }
 
     private async Task ApplyImmersionRCLapRFLane(Guid timerId, ImmersionRCLapRFLane lane, ImmersionRCLapRFLaneTuningSettings tuning)
     {
-        if (tuning.Gain is ushort gain && lane.Gain.Requested != gain)
+        LapRFLaneSettings settings = new(
+            Gain: tuning.Gain is ushort gain && lane.Gain.Requested != gain ? gain : null,
+            Threshold: tuning.Threshold is float threshold && lane.Threshold.Requested != threshold ? threshold : null);
+
+        if (settings != new LapRFLaneSettings())
         {
-            await _immersionRCLapRFCommandHandler.RequestLaneGain(timerId, lane.LaneId, gain);
-        }
-        if (tuning.Threshold is float threshold && lane.Threshold.Requested != threshold)
-        {
-            await _immersionRCLapRFCommandHandler.RequestLaneThreshold(timerId, lane.LaneId, threshold);
+            await _immersionRCLapRFCommandHandler.RequestLaneSettings(timerId, lane.LaneId, settings);
         }
     }
 

@@ -9,7 +9,7 @@ namespace NaeTime.Client.BlazorWebApp.Client.Components.Hardware;
 /// </summary>
 public sealed class RssiLiveFeed : IAsyncDisposable
 {
-    // Well inside the chart's live delay, so batches arrive before they scroll into view
+    // With the server's own batching, still well inside the chart's live delay, so batches arrive before they scroll into view
     public static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>What arrived since the last batch, each in the order it arrived.</summary>
@@ -35,6 +35,7 @@ public sealed class RssiLiveFeed : IAsyncDisposable
     private List<RssiValue> _readings = new();
     private List<LaneDetectionStatus> _levels = new();
     private List<LanePeakDetected> _peaks = new();
+    private RssiListener? _listener;
     private Task? _running;
 
     /// <param name="onBatch">Called with each batch that has anything in it; not called again until it has finished.</param>
@@ -61,52 +62,20 @@ public sealed class RssiLiveFeed : IAsyncDisposable
         {
             return;
         }
-        _service.OnRssiReceived += OnRssi;
-        _service.OnLaneDetectionReceived += OnLevels;
-        _service.OnLanePeakReceived += OnPeak;
+        _listener = _service.Listen(RssiSubscription.Lane(_lane, detection: true), OnBatch);
         _running = RunAsync(_cancellation.Token);
-        try
-        {
-            await _service.StartAsync();
-        }
-        catch
-        {
-            // The connection retries by itself
-        }
+        await _listener.Ready;
     }
 
     private bool Includes(Guid timerId, byte lane) => lane == _lane && _timerIds.Contains(timerId);
 
-    private void OnRssi(RssiValue value)
+    private void OnBatch(RssiBatch batch)
     {
         lock (_lock)
         {
-            if (Includes(value.TimerId, value.Lane))
-            {
-                _readings.Add(value);
-            }
-        }
-    }
-
-    private void OnLevels(LaneDetectionStatus status)
-    {
-        lock (_lock)
-        {
-            if (Includes(status.TimerId, status.Lane))
-            {
-                _levels.Add(status);
-            }
-        }
-    }
-
-    private void OnPeak(LanePeakDetected peak)
-    {
-        lock (_lock)
-        {
-            if (Includes(peak.TimerId, peak.Lane))
-            {
-                _peaks.Add(peak);
-            }
+            _readings.AddRange(batch.Readings.Where(x => Includes(x.TimerId, x.Lane)));
+            _levels.AddRange(batch.Levels.Where(x => Includes(x.TimerId, x.Lane)));
+            _peaks.AddRange(batch.Peaks.Where(x => Includes(x.TimerId, x.Lane)));
         }
     }
 
@@ -146,9 +115,7 @@ public sealed class RssiLiveFeed : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        _service.OnRssiReceived -= OnRssi;
-        _service.OnLaneDetectionReceived -= OnLevels;
-        _service.OnLanePeakReceived -= OnPeak;
+        _listener?.Dispose();
         _cancellation.Cancel();
         if (_running != null)
         {

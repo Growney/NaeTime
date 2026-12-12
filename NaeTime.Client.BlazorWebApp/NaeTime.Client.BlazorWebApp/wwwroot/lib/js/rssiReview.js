@@ -10,8 +10,14 @@ window.rssiReview = (function () {
     // As addRssiLine in charts.js, so the review looks like the live charts. Stacked lines aren't filled, so they don't hide
     // each other.
     var lineWidth = 2;
-    // The highest RSSI a timer reports (ushort.MaxValue): the top of every chart.
+    // The highest RSSI a node reports (ushort.MaxValue): the top of every chart. Each timer's line is scaled so its own top (see
+    // addChart) is drawn there, so a timer whose readings run over a smaller range (a LapRF) fills the chart too.
     var maxRssi = 65535;
+    // A LapRF's readings have no fixed top (they depend on its gain), so its line is fitted to its readings and threshold: with
+    // this much room above the highest, up to a round number (a step times a power of ten), and never below the minimum.
+    var minFittedTop = 1000;
+    var fittedHeadroom = 1.1;
+    var roundSteps = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
     var lineFill = 'rgba(0,0,0,0.17)';
     var colours = {
         valid: '#4caf50',
@@ -241,10 +247,18 @@ window.rssiReview = (function () {
 
         // Smoothie throws away points that scroll off the left of the chart, so give it just the visible points each time.
         var from = review.viewEnd - chartWidth * millisPerPixel;
+        // Each line is scaled to its own top here, rather than when its readings arrive, so it can be refitted without them.
         entry.lines.forEach(function (line) {
             var first = Math.max(0, lowerBound(line.data, from) - 1);
             var last = Math.min(line.data.length, lowerBound(line.data, review.viewEnd) + 1);
-            line.series.data = line.data.slice(first, last);
+            var visible = line.data.slice(first, last);
+            if (line.top !== maxRssi) {
+                var scale = maxRssi / line.top;
+                for (var i = 0; i < visible.length; i++) {
+                    visible[i] = [visible[i][0], visible[i][1] * scale];
+                }
+            }
+            line.series.data = visible;
         });
 
         // Smoothie skips a render at the same time as the last one; the detections may have changed so always draw.
@@ -266,13 +280,66 @@ window.rssiReview = (function () {
         return edgeTime(entry) - (entry.chart.clientWidth - x) * review.millisPerPixel;
     }
 
-    // Where a reading is drawn on the chart, as Smoothie scaled it.
-    function valueToY(entry, value) {
+    // Where a timer's reading (or level) is drawn on the chart, as Smoothie scaled it, after scaling it to the timer's top.
+    function valueToY(entry, line, value) {
         var chart = entry.chart;
         if (!chart.currentValueRange) {
             return chart.clientHeight / 2;
         }
-        return chart.clientHeight * (1 - (value - chart.currentVisMinValue) / chart.currentValueRange);
+        return chart.clientHeight * (1 - (value * maxRssi / line.top - chart.currentVisMinValue) / chart.currentValueRange);
+    }
+
+    // The top for a fitted line that has to show the value (see minFittedTop).
+    function fittedTop(value) {
+        var needed = value * fittedHeadroom;
+        if (!(needed > minFittedTop)) {
+            return minFittedTop;
+        }
+        var magnitude = Math.pow(10, Math.floor(Math.log10(needed)));
+        for (var i = 0; i < roundSteps.length; i++) {
+            if (roundSteps[i] * magnitude >= needed) {
+                return roundSteps[i] * magnitude;
+            }
+        }
+        return 10 * magnitude;
+    }
+
+    // Fits a line without a fixed top to everything it holds, which lowers it again once its highest readings are trimmed away.
+    function fitTop(line) {
+        if (line.fixedTop !== null) {
+            return;
+        }
+        var highest = line.threshold || 0;
+        for (var i = 0; i < line.data.length; i++) {
+            if (line.data[i][1] > highest) {
+                highest = line.data[i][1];
+            }
+        }
+        line.top = fittedTop(highest);
+    }
+
+    // As readings arrive a fitted line's top only grows, so the line doesn't jump about.
+    function growTop(line, value) {
+        if (line.fixedTop === null && value * fittedHeadroom > line.top) {
+            line.top = fittedTop(value);
+        }
+    }
+
+    // The chart's top label: what reading its top is. Stacked, the timers' tops can differ, so any that aren't the usual are
+    // named.
+    function topLabel(entry) {
+        var counts = new Map();
+        var usual = entry.lines[0].top;
+        entry.lines.forEach(function (line) {
+            counts.set(line.top, (counts.get(line.top) || 0) + 1);
+            if (counts.get(line.top) > counts.get(usual)) {
+                usual = line.top;
+            }
+        });
+        return [String(Math.round(usual))].concat(entry.lines
+            .filter(function (line) { return line.top !== usual; })
+            .map(function (line) { return line.name + ' ' + Math.round(line.top); }))
+            .join(' · ');
     }
 
     // A label on a dark backing; a swatch, when given, marks the timer it's about.
@@ -357,7 +424,7 @@ window.rssiReview = (function () {
                     var next = i + 1 < line.levels.length ? line.levels[i + 1] : null;
                     var x = timeToX(review, entry, point[0]);
                     var endX = timeToX(review, entry, levelEnd(review, line, i));
-                    var y = Math.round(valueToY(entry, value)) + 0.5;
+                    var y = Math.round(valueToY(entry, line, value)) + 0.5;
                     if (drawing) {
                         context.lineTo(x, y);
                     } else {
@@ -389,6 +456,25 @@ window.rssiReview = (function () {
             stripIndex++;
         });
 
+        // A timer that detects passes at a fixed threshold (a LapRF) has it across the chart, drawn as an entry level.
+        entry.lines.forEach(function (line) {
+            if (line.threshold === null) {
+                return;
+            }
+            var y = Math.round(valueToY(entry, line, line.threshold)) + 0.5;
+            context.strokeStyle = stacked ? line.colour : colours.entry;
+            context.globalAlpha = 0.9;
+            context.lineWidth = 1.5;
+            context.setLineDash(levelDashes.entry);
+            context.beginPath();
+            context.moveTo(0, y);
+            context.lineTo(chartWidth, y);
+            context.stroke();
+            context.setLineDash([]);
+            context.globalAlpha = 1;
+            drawLabel(context, 'Threshold ' + Math.round(line.threshold), 0, y >= 17 ? y - 17 : y + 2, colours.entry, chartWidth, stacked ? line.colour : null);
+        });
+
         // Peaks, over the levels
         var labelRow = 0;
         entry.lines.forEach(function (line) {
@@ -397,7 +483,7 @@ window.rssiReview = (function () {
                 if (x < -20 || x > chartWidth + 20) {
                     return;
                 }
-                var y = valueToY(entry, peak.peak);
+                var y = valueToY(entry, line, peak.peak);
                 var accepted = peak.verdict === 0;
                 context.strokeStyle = accepted ? colours.peakAccepted : colours.peakRejected;
                 context.lineWidth = 2;
@@ -597,7 +683,7 @@ window.rssiReview = (function () {
                         context.strokeStyle = '#000000';
                         context.lineWidth = 2;
                         context.beginPath();
-                        context.arc(timeToX(review, entry, reading[0]), valueToY(entry, reading[1]), 4, 0, Math.PI * 2);
+                        context.arc(timeToX(review, entry, reading[0]), valueToY(entry, line, reading[1]), 4, 0, Math.PI * 2);
                         context.stroke();
                         context.fill();
                     }
@@ -645,7 +731,7 @@ window.rssiReview = (function () {
         var best = null, bestDistance = Infinity;
         entry.lines.forEach(function (line) {
             var reading = nearestValue(line.data, t);
-            var distance = reading ? Math.abs(valueToY(entry, reading[1]) - y) : Infinity;
+            var distance = reading ? Math.abs(valueToY(entry, line, reading[1]) - y) : Infinity;
             if (distance < bestDistance) {
                 best = line;
                 bestDistance = distance;
@@ -670,7 +756,7 @@ window.rssiReview = (function () {
             var bestPeakDistance = pickDistance;
             entry.lines.forEach(function (line) {
                 line.peaks.forEach(function (peak) {
-                    var distance = Math.hypot(timeToX(review, entry, peak.time) - x, valueToY(entry, peak.peak) - y);
+                    var distance = Math.hypot(timeToX(review, entry, peak.time) - x, valueToY(entry, line, peak.peak) - y);
                     if (peak.verdict !== 0 && distance <= bestPeakDistance) {
                         bestPeak = peak;
                         bestPeakLine = line;
@@ -795,30 +881,36 @@ window.rssiReview = (function () {
             return review;
         },
 
-        // A chart showing the timers given ({ id, name, colour }): one for a chart per timer, or several stacked on it.
+        // A chart showing the timers given ({ id, name, colour, maxValue }): one for a chart per timer, or several stacked on it.
+        // maxValue is the reading at the top of the timer's line, or null to fit it to the readings (see minFittedTop).
         addChart: function (review, canvas, timers) {
             timers = (timers || []).filter(function (timer) { return !review.lines.has(timer.id); });
             if (timers.length === 0) {
                 return;
             }
+            var entry;
             var chart = new SmoothieChart({
                 millisPerPixel: review.millisPerPixel,
                 responsive: true,
-                // Every chart covers the whole RSSI range (a ushort), so they all read alike and don't rescale as readings arrive.
+                // Every chart covers the whole RSSI range (a ushort), and each line is scaled to it, so they all read alike and
+                // nodes' charts don't rescale as readings arrive.
                 minValue: 0,
                 maxValue: maxRssi,
                 scaleSmoothing: 1,
                 grid: { fillStyle: 'transparent', strokeStyle: colours.grid, verticalSections: 0, borderVisible: false },
                 labels: { fillStyle: colours.text, fontSize: 11 },
+                yMaxFormatter: function () { return topLabel(entry); },
+                yMinFormatter: function () { return '0'; },
                 horizontalLines: []
             });
             // Smoothie normally gets its canvas from streamTo, which would start it streaming live.
             chart.canvas = canvas;
-            var entry = { canvas: canvas, chart: chart, lines: [], detections: [] };
+            entry = { canvas: canvas, chart: chart, lines: [], detections: [] };
             var fill = timers.length === 1 ? lineFill : undefined;
             timers.forEach(function (timer) {
                 var series = new TimeSeries();
                 chart.addTimeSeries(series, { lineWidth: lineWidth, strokeStyle: timer.colour, fillStyle: fill });
+                var fixedTop = typeof timer.maxValue === 'number' && timer.maxValue > 0 ? timer.maxValue : null;
                 var line = {
                     timerId: timer.id,
                     name: timer.name,
@@ -826,11 +918,16 @@ window.rssiReview = (function () {
                     entry: entry,
                     series: series,
                     data: [],
+                    // The reading drawn at the top of the chart: fixed, or null to fit it (see fitTop).
+                    fixedTop: fixedTop,
+                    top: fixedTop || minFittedTop,
                     clock: { mode: 'utc', segments: [] },
                     // Pass detection levels ([time, empty, floor, entry, exit, activity, flags, noise, movement, typical]) and
                     // peaks ({ time, verdict, peak, floor, typical, height, durationMs }), for timers that report them.
                     levels: [],
-                    peaks: []
+                    peaks: [],
+                    // The fixed level a timer detects passes at instead (a LapRF's threshold), if it has one.
+                    threshold: null
                 };
                 entry.lines.push(line);
                 review.lines.set(timer.id, line);
@@ -852,6 +949,7 @@ window.rssiReview = (function () {
                 data[i] = [times[i], values[i]];
             }
             line.data = data;
+            fitTop(line);
             scheduleRender(review);
         },
 
@@ -861,7 +959,9 @@ window.rssiReview = (function () {
             if (!line || times.length === 0) {
                 return;
             }
+            var highest = 0;
             for (var i = 0; i < times.length; i++) {
+                highest = Math.max(highest, values[i]);
                 var point = [times[i], values[i]];
                 var last = line.data.length > 0 ? line.data[line.data.length - 1][0] : -Infinity;
                 if (times[i] >= last) {
@@ -880,6 +980,7 @@ window.rssiReview = (function () {
                     }
                 }
             }
+            growTop(line, highest);
             scheduleRender(review);
         },
 
@@ -930,6 +1031,7 @@ window.rssiReview = (function () {
                 var count = lowerBound(line.data, time);
                 if (count > 0) {
                     line.data.splice(0, count);
+                    fitTop(line);
                 }
                 var levelCount = lowerBound(line.levels, time);
                 if (levelCount > 0) {
@@ -937,6 +1039,17 @@ window.rssiReview = (function () {
                 }
                 line.peaks = line.peaks.filter(function (peak) { return peak.time >= time; });
             });
+            scheduleRender(review);
+        },
+
+        // The fixed level a timer detects passes at (a LapRF's threshold), drawn with the detection levels; null for none.
+        setThreshold: function (review, timerId, threshold) {
+            var line = review.lines.get(timerId);
+            if (!line) {
+                return;
+            }
+            line.threshold = typeof threshold === 'number' && threshold > 0 ? threshold : null;
+            fitTop(line);
             scheduleRender(review);
         },
 

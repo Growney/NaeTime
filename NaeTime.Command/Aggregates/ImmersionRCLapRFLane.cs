@@ -2,6 +2,11 @@
 using NaeTime.Events.Domain;
 
 namespace NaeTime.Command.Aggregates;
+
+/// <summary>
+/// The settings asked of a LapRF lane and the settings the LapRF has confirmed it has. A change to any of them raises one event
+/// carrying all of them, so whatever reacts never has to piece a lane's settings together from several events.
+/// </summary>
 public class ImmersionRCLapRFLane : AggregateRoot<ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>
 {
     private enum LaneStatus
@@ -15,16 +20,11 @@ public class ImmersionRCLapRFLane : AggregateRoot<ImmersionRCLapRFLane.Immersion
         public override string ToString() => $"{SessionId}-{LaneId}";
 
     }
-    private class Field<T>
-    {
-        public T? RequestedValue { get; set; }
-        public T? ConfirmedValue { get; set; }
-    }
-    private Field<bool?> _isEnabled = new();
-    private Field<byte?> _bandId = new();
-    private Field<int?> _frequencyInMHz = new();
-    private Field<float?> _threshold = new();
-    private Field<ushort?> _gain = new();
+
+    private static readonly ImmersionRCLapRFLaneSettings _none = new(null, null, null, null);
+
+    private ImmersionRCLapRFLaneSettings _requested = _none;
+    private ImmersionRCLapRFLaneSettings _confirmed = _none;
 
     private LaneStatus _status = LaneStatus.Pending;
 
@@ -39,71 +39,13 @@ public class ImmersionRCLapRFLane : AggregateRoot<ImmersionRCLapRFLane.Immersion
     {
         Id = new ImmersionRCLapRFLaneId(created.TimerId, created.LaneId);
     }
-    private void When(ImmersionRCLapRFLaneEnableRequested changed)
-    {
-        _isEnabled.RequestedValue = true;
-    }
-    private void When(ImmersionRCLapRFLaneDisableRequested changed)
-    {
-        _isEnabled.RequestedValue = false;
-    }
-    private void When(ImmersionRCLapRFLaneEnabled changed)
-    {
-        _isEnabled.ConfirmedValue = true;
-    }
-    private void When(ImmersionRCLapRFLaneDisabled changed)
-    {
-        _isEnabled.ConfirmedValue = false;
-    }
-    private void When(ImmersionRCLapRFLaneFrequencyRequested changed)
-    {
-        _bandId.RequestedValue = changed.BandId;
-        _frequencyInMHz.RequestedValue = changed.FrequencyInMHz;
-    }
-    private void When(ImmersionRCLapRFLaneFrequencyTuned changed)
-    {
-        _bandId.ConfirmedValue = changed.BandId;
-        _frequencyInMHz.ConfirmedValue = changed.FrequencyInMHz;
-    }
-    private void When(ImmersionRCLapRFLaneThresholdRequested changed)
-    {
-        _threshold.RequestedValue = changed.Threshold;
-    }
-    private void When(ImmersionRCLapRFLaneThresholdConfigured changed)
-    {
-        _threshold.ConfirmedValue = changed.Threshold;
-    }
 
-    private void When(ImmersionRCLapRFLaneGainRequested changed)
-    {
-        _gain.RequestedValue = changed.Gain;
-    }
-    private void When(ImmersionRCLapRFLaneGainConfigured changed)
-    {
-        _gain.ConfirmedValue = changed.Gain;
-    }
+    private void When(ImmersionRCLapRFLaneSettingsRequested requested) => _requested = requested.Settings;
+    private void When(ImmersionRCLapRFLaneSettingsConfirmed confirmed) => _confirmed = confirmed.Settings;
 
-    private void When(ImmersionRCLapRFConfigurationUnconfirmed _)
-    {
-        _isEnabled.ConfirmedValue = null;
-        _bandId.ConfirmedValue = null;
-        _frequencyInMHz.ConfirmedValue = null;
-        _threshold.ConfirmedValue = null;
-        _gain.ConfirmedValue = null;
-    }
-
-    private void When(TimerLaneMismatch _)
-    {
-        _status = LaneStatus.Mismatched;
-    }
-    private void When(TimerLanePending _)
-    {
-        _status = LaneStatus.Pending;
-    }
-    private void When(TimerLaneConfirmed _)
-    {
-        _status = LaneStatus.Confirmed;
-    }
+    private void When(TimerLaneMismatch _) => _status = LaneStatus.Mismatched;
+    private void When(TimerLanePending _) => _status = LaneStatus.Pending;
+    private void When(TimerLaneConfirmed _) => _status = LaneStatus.Confirmed;
 
     private void CheckAndRaiseMismatch()
     {
@@ -130,157 +72,80 @@ public class ImmersionRCLapRFLane : AggregateRoot<ImmersionRCLapRFLane.Immersion
         }
     }
 
-    public void ConfirmLaneStatus(bool status)
+    /// <returns>Each value in <paramref name="change"/>, and the value in <paramref name="before"/> where it doesn't have one.</returns>
+    private static ImmersionRCLapRFLaneSettings Merge(ImmersionRCLapRFLaneSettings before, ImmersionRCLapRFLaneSettings change)
+        => new(change.IsEnabled ?? before.IsEnabled,
+            change.Frequency ?? before.Frequency,
+            change.Gain ?? before.Gain,
+            change.Threshold ?? before.Threshold);
+
+    /// <returns>
+    /// Whether a value asked for in <paramref name="desired"/> is different in <paramref name="actual"/>. Values <paramref name="actual"/>
+    /// doesn't have count as different only if <paramref name="unknownDiffers"/>. Frequencies are compared without their band.
+    /// </returns>
+    private static bool Differs(ImmersionRCLapRFLaneSettings desired, ImmersionRCLapRFLaneSettings actual, bool unknownDiffers)
     {
-        ThrowIfIdNotSet();
+        return ValueDiffers(desired.IsEnabled, actual.IsEnabled)
+            || ValueDiffers(desired.Frequency?.FrequencyInMHz, actual.Frequency?.FrequencyInMHz)
+            || ValueDiffers(desired.Gain, actual.Gain)
+            || ValueDiffers(desired.Threshold, actual.Threshold);
 
-        if (_isEnabled.ConfirmedValue != status)
-        {
-            if (status)
-            {
-                Raise(new ImmersionRCLapRFLaneEnabled(Id.SessionId, Id.LaneId));
-            }
-            else
-            {
-                Raise(new ImmersionRCLapRFLaneDisabled(Id.SessionId, Id.LaneId));
-            }
-        }
-
-        if (_isEnabled.RequestedValue.HasValue && _isEnabled.RequestedValue != status)
-        {
-            Raise(new ImmersionRCLapRFLaneStatusMismatch(Id.SessionId, Id.LaneId, _isEnabled.RequestedValue.Value, status));
-            CheckAndRaiseMismatch();
-        }
-        else
-        {
-            CheckAndRaiseConfirmed();
-        }
+        bool ValueDiffers<T>(T? wanted, T? has)
+            => wanted is not null && (has is null ? unknownDiffers : !EqualityComparer<T>.Default.Equals(wanted, has));
     }
-    public void RequestLaneStatus(bool desiredStatus)
+
+    /// <param name="change">The settings to change; null values stay as they were asked for before.</param>
+    public void RequestSettings(ImmersionRCLapRFLaneSettings change)
     {
         ThrowIfIdNotSet();
 
-        if (desiredStatus)
+        if (change == _none)
         {
-            Raise(new ImmersionRCLapRFLaneEnableRequested(Id.SessionId, Id.LaneId));
+            return;
+        }
+
+        ImmersionRCLapRFLaneSettings requested = Merge(_requested, change);
+        Raise(new ImmersionRCLapRFLaneSettingsRequested(Id.SessionId, Id.LaneId, requested));
+
+        if (Differs(requested, _confirmed, unknownDiffers: true))
+        {
             CheckAndRaisePending();
         }
         else
         {
-            Raise(new ImmersionRCLapRFLaneDisableRequested(Id.SessionId, Id.LaneId));
-            CheckAndRaisePending();
-        }
-    }
-    public void RequestTuneLaneVideoFrequency(byte? bandId, int frequencyInMHz)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new ImmersionRCLapRFLaneFrequencyRequested(Id.SessionId, Id.LaneId, bandId, frequencyInMHz));
-        CheckAndRaisePending();
-    }
-    public void ConfirmLaneVideoFrequencyTuned(byte? bandId, int frequencyInMHz)
-    {
-        ThrowIfIdNotSet();
-
-        if (_bandId.ConfirmedValue != bandId || _frequencyInMHz.ConfirmedValue != frequencyInMHz)
-        {
-            Raise(new ImmersionRCLapRFLaneFrequencyTuned(Id.SessionId, Id.LaneId, bandId, frequencyInMHz));
-        }
-
-        if (_frequencyInMHz.RequestedValue.HasValue && _frequencyInMHz.RequestedValue != frequencyInMHz)
-        {
-            Raise(new ImmersionRCLapRFLaneFrequencyMismatch(Id.SessionId, Id.LaneId, _bandId.RequestedValue, _frequencyInMHz.RequestedValue.Value, bandId, frequencyInMHz));
-            CheckAndRaiseMismatch();
-        }
-        else
-        {
             CheckAndRaiseConfirmed();
         }
     }
-    public void RequestLaneThreshold(float threshold)
+
+    /// <param name="change">The settings the LapRF has; null values stay as they were confirmed before.</param>
+    public void ConfirmSettings(ImmersionRCLapRFLaneSettings change)
     {
         ThrowIfIdNotSet();
 
-        Raise(new ImmersionRCLapRFLaneThresholdRequested(Id.SessionId, Id.LaneId, threshold));
-        Raise(new TimerLanePending(Id.SessionId, Id.LaneId));
-    }
-
-    public void ConfirmThresholdConfigured(float threshold)
-    {
-        ThrowIfIdNotSet();
-
-        if (_threshold.ConfirmedValue != threshold)
+        ImmersionRCLapRFLaneSettings confirmed = Merge(_confirmed, change);
+        if (confirmed != _confirmed)
         {
-            Raise(new ImmersionRCLapRFLaneThresholdConfigured(Id.SessionId, Id.LaneId, threshold));
+            Raise(new ImmersionRCLapRFLaneSettingsConfirmed(Id.SessionId, Id.LaneId, confirmed));
         }
 
-        if (_threshold.RequestedValue.HasValue && _threshold.RequestedValue != threshold)
+        // Only what's just been confirmed can be a mismatch, anything else asked for may still be on its way to the LapRF
+        if (Differs(_requested, change, unknownDiffers: false))
         {
-            Raise(new ImmersionRCLapRFLaneThresholdMismatch(Id.SessionId, Id.LaneId, _threshold.RequestedValue.Value, threshold));
+            Raise(new ImmersionRCLapRFLaneSettingsMismatch(Id.SessionId, Id.LaneId, _requested, confirmed));
             CheckAndRaiseMismatch();
         }
-        else
-        {
-            CheckAndRaiseConfirmed();
-        }
-    }
-    public void RequestLaneGain(ushort gain)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new ImmersionRCLapRFLaneGainRequested(Id.SessionId, Id.LaneId, gain));
-        CheckAndRaisePending();
-    }
-
-    public void ConfirmLaneGainConfigured(ushort gain)
-    {
-        ThrowIfIdNotSet();
-
-        if (_gain.ConfirmedValue != gain)
-        {
-            Raise(new ImmersionRCLapRFLaneGainConfigured(Id.SessionId, Id.LaneId, gain));
-        }
-
-        if (_gain.RequestedValue.HasValue && _gain.RequestedValue != gain)
-        {
-            Raise(new ImmersionRCLapRFLaneGainMismatch(Id.SessionId, Id.LaneId, _gain.RequestedValue.Value, gain));
-            CheckAndRaiseMismatch();
-        }
-        else
+        else if (!Differs(_requested, confirmed, unknownDiffers: true))
         {
             CheckAndRaiseConfirmed();
         }
     }
 
-    public void FailLaneStatusConfiguration(bool desiredStatus, string reason)
+    /// <param name="settings">Only the settings that couldn't be set.</param>
+    public void FailSettings(ImmersionRCLapRFLaneSettings settings, string reason)
     {
         ThrowIfIdNotSet();
 
-        Raise(new ImmersionRCLapRFLaneStatusConfigurationFailed(Id.SessionId, Id.LaneId, desiredStatus, reason));
-        CheckAndRaiseMismatch();
-    }
-
-    public void FailLaneVideoFrequencyTuning(byte? bandId, int frequencyInMHz, string reason)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new ImmersionRCLapRFLaneFrequencyTuningFailed(Id.SessionId, Id.LaneId, bandId, frequencyInMHz, reason));
-        CheckAndRaiseMismatch();
-    }
-
-    public void FailThresholdConfiguration(float threshold, string reason)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new ImmersionRCLapRFLaneThresholdConfigurationFailed(Id.SessionId, Id.LaneId, threshold, reason));
-        CheckAndRaiseMismatch();
-    }
-
-    public void FailLaneGainConfiguration(ushort gain, string reason)
-    {
-        ThrowIfIdNotSet();
-
-        Raise(new ImmersionRCLapRFLaneGainConfigurationFailed(Id.SessionId, Id.LaneId, gain, reason));
+        Raise(new ImmersionRCLapRFLaneSettingsConfigurationFailed(Id.SessionId, Id.LaneId, settings, reason));
         CheckAndRaiseMismatch();
     }
 }

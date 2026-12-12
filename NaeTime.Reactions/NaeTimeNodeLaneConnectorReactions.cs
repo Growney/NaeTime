@@ -2,16 +2,15 @@ using EventDbLite.Abstractions;
 using NaeTime.Events.Domain;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
-using NaeTime.Query.Abstractions.Models;
 using NaeTime.Query.Abstractions.Projections;
-using System;
-using System.Collections.Generic;
-using System.Text;
+using QueryModels = NaeTime.Query.Abstractions.Models;
 
 namespace NaeTime.Reactions;
 
 public class NaeTimeNodeLaneConnectorReactions
 {
+    private static readonly NaeTimeNodeLaneSettings _none = new(null, null, null, null, null, null);
+
     private readonly IEventChannel _eventChannel;
     private readonly IProjectionProvider _projectionProvider;
 
@@ -23,61 +22,39 @@ public class NaeTimeNodeLaneConnectorReactions
         _projectionProvider = projectionProvider ?? throw new ArgumentNullException(nameof(projectionProvider));
     }
 
-    private Task When(NaeTimeNodeLaneEnableRequested requested)
-        => PublishStatusChangeRequested(requested.TimerId, requested.Lane, true);
-    private Task When(NaeTimeNodeLaneDisableRequested requested)
-        => PublishStatusChangeRequested(requested.TimerId, requested.Lane, false);
-    private Task When(NaeTimeNodeLaneStatusMismatch mismatch)
-        => PublishStatusChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredStatus);
+    // The request carries every setting asked of the lane; only those the node hasn't confirmed it has are sent
+    private async Task When(NaeTimeNodeLaneSettingsRequested requested)
+    {
+        _nodeProjection = await _projectionProvider.CloneOrPull(_nodeProjection);
 
-    private Task When(NaeTimeNodeLaneFrequencyRequested requested)
-        => PublishFrequencyChangeRequested(requested.TimerId, requested.Lane, requested.BandId, requested.FrequencyInMHz);
-    private Task When(NaeTimeNodeLaneFrequencyMismatch mismatch)
-        => PublishFrequencyChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredBandId, mismatch.DesiredFrequencyInMHz);
+        NaeTimeNodeLaneSettings confirmed = Confirmed(_nodeProjection.Object.GetNaeTimeNodeLane(requested.TimerId, requested.Lane));
+        await PublishSettingsChangeRequested(requested.TimerId, requested.Lane, requested.Settings, confirmed);
+    }
 
-    private Task When(NaeTimeNodeLaneEntryThresholdRequested requested)
-        => PublishEntryThresholdChangeRequested(requested.TimerId, requested.Lane, requested.Threshold);
-    private Task When(NaeTimeNodeLaneEntryThresholdMismatch mismatch)
-        => PublishEntryThresholdChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredThreshold);
+    private Task When(NaeTimeNodeLaneSettingsMismatch mismatch)
+        => PublishSettingsChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.Desired, mismatch.Actual);
 
-    private Task When(NaeTimeNodeLaneExitThresholdRequested requested)
-        => PublishExitThresholdChangeRequested(requested.TimerId, requested.Lane, requested.Threshold);
-    private Task When(NaeTimeNodeLaneExitThresholdMismatch mismatch)
-        => PublishExitThresholdChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredThreshold);
-
-    private Task When(NaeTimeNodeLanePassColourRequested requested)
-        => PublishPassColourChangeRequested(requested.TimerId, requested.Lane, requested.Colour);
-    private Task When(NaeTimeNodeLanePassColourMismatch mismatch)
-        => PublishPassColourChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.DesiredColour);
+    private async Task When(NaeTimeNodeLaneSettingsConfirmed confirmed)
+    {
+        NaeTimeNodeLaneSettings settings = confirmed.Settings;
+        await _eventChannel.PublishAsync(new NaeTimeNodeLaneConfigured(
+            confirmed.TimerId,
+            confirmed.Lane,
+            settings.IsEnabled ?? false,
+            settings.Frequency?.BandId,
+            settings.Frequency?.FrequencyInMHz ?? 0,
+            settings.EntryThreshold ?? 0,
+            settings.ExitThreshold ?? 0));
+    }
 
     private Task When(NaeTimeNodeAdcAttenuationRequested requested)
         => PublishAdcAttenuationChangeRequested(requested.TimerId, requested.Attenuation);
     private Task When(NaeTimeNodeAdcAttenuationMismatch mismatch)
         => PublishAdcAttenuationChangeRequested(mismatch.TimerId, mismatch.DesiredAttenuation);
 
-    private Task When(NaeTimeNodeLaneDetectionRequested requested)
-        => PublishDetectionChangeRequested(requested.TimerId, requested.Lane, requested.Settings);
-    private Task When(NaeTimeNodeLaneDetectionMismatch mismatch)
-        => PublishDetectionChangeRequested(mismatch.TimerId, mismatch.Lane, mismatch.Desired);
-
     private async Task When(NaeTimeNodeLaneLearningResetRequested requested)
     {
         await _eventChannel.PublishAsync(new NaeTimeNodeLaneDetectionResetRequested(requested.TimerId, requested.Lane));
-    }
-
-    private async Task PublishDetectionChangeRequested(Guid timerId, byte lane, NaeTimeNodeLaneDetectionSettings s)
-    {
-        await _eventChannel.PublishAsync(new NaeTimeNodeLaneDetectionChangeRequested(timerId, lane, s.IsAutomatic, s.EntryPercent, s.ExitPercent, s.AcceptPercent, s.TimingPercent, s.MinimumPeakHeight, s.PoweredMargin, s.FlyingMovement, s.MergeMilliseconds));
-    }
-
-    private async Task PublishAdcAttenuationChangeRequested(Guid timerId, byte attenuation)
-    {
-        await _eventChannel.PublishAsync(new NaeTimeNodeAdcAttenuationChangeRequested(timerId, attenuation));
-    }
-
-    private async Task PublishPassColourChangeRequested(Guid timerId, byte lane, uint colour)
-    {
-        await _eventChannel.PublishAsync(new NaeTimeNodeLanePassColourChangeRequested(timerId, lane, colour));
     }
 
     private async Task When(NaeTimeNodeConfigurationUnconfirmed unconfirmed)
@@ -85,46 +62,52 @@ public class NaeTimeNodeLaneConnectorReactions
         await _eventChannel.PublishAsync(new NaeTimeNodeLaneConfigurationResyncRequested(unconfirmed.TimerId));
     }
 
-    private Task When(NaeTimeNodeLaneEnabled enabled) => PublishLaneConfigured(enabled.TimerId, enabled.Lane);
-    private Task When(NaeTimeNodeLaneDisabled disabled) => PublishLaneConfigured(disabled.TimerId, disabled.Lane);
-    private Task When(NaeTimeNodeLaneFrequencyTuned tuned) => PublishLaneConfigured(tuned.TimerId, tuned.Lane);
-    private Task When(NaeTimeNodeLaneEntryThresholdConfigured configured) => PublishLaneConfigured(configured.TimerId, configured.Lane);
-    private Task When(NaeTimeNodeLaneExitThresholdConfigured configured) => PublishLaneConfigured(configured.TimerId, configured.Lane);
-
-    private async Task PublishStatusChangeRequested(Guid timerId, byte lane, bool isEnabled)
+    private async Task PublishAdcAttenuationChangeRequested(Guid timerId, byte attenuation)
     {
-        await _eventChannel.PublishAsync(new NaeTimeNodeLaneStatusChangeRequested(timerId, lane, isEnabled));
-    }
-    private async Task PublishFrequencyChangeRequested(Guid timerId, byte lane, byte? bandId, int frequencyInMHz)
-    {
-        await _eventChannel.PublishAsync(new NaeTimeNodeLaneFrequencyChangeRequested(timerId, lane, bandId, frequencyInMHz));
-    }
-    private async Task PublishEntryThresholdChangeRequested(Guid timerId, byte lane, ushort threshold)
-    {
-        await _eventChannel.PublishAsync(new NaeTimeNodeLaneEntryThresholdChangeRequested(timerId, lane, threshold));
-    }
-    private async Task PublishExitThresholdChangeRequested(Guid timerId, byte lane, ushort threshold)
-    {
-        await _eventChannel.PublishAsync(new NaeTimeNodeLaneExitThresholdChangeRequested(timerId, lane, threshold));
+        await _eventChannel.PublishAsync(new NaeTimeNodeAdcAttenuationChangeRequested(timerId, attenuation));
     }
 
-    private async Task PublishLaneConfigured(Guid timerId, byte lane)
+    private static NaeTimeNodeLaneSettings Confirmed(QueryModels.NaeTimeNodeLane? lane)
     {
-        _nodeProjection = await _projectionProvider.CloneOrPull(_nodeProjection);
+        if (lane is null)
+        {
+            return _none;
+        }
 
-        NaeTimeNodeLane? laneState = _nodeProjection.Object.GetNaeTimeNodeLane(timerId, lane);
-        if (laneState is null)
+        QueryModels.NaeTimeNodeDetectionSettings? detection = lane.Detection.Confirmed;
+        return new(lane.IsEnabled.Confirmed,
+            lane.FrequencyInMHz.Confirmed is int frequency ? new TimerLaneFrequency(lane.BandId.Confirmed, frequency) : null,
+            lane.EntryThreshold.Confirmed,
+            lane.ExitThreshold.Confirmed,
+            lane.PassColour.Confirmed,
+            detection is null ? null : new(detection.IsAutomatic, detection.EntryPercent, detection.ExitPercent, detection.AcceptPercent, detection.TimingPercent,
+                detection.MinimumPeakHeight, detection.PoweredMargin, detection.FlyingMovement, detection.MergeMilliseconds));
+    }
+
+    /// <returns>The value wanted if the lane doesn't have it, otherwise nothing.</returns>
+    private static T? Change<T>(T? desired, T? actual)
+        => desired is not null && !EqualityComparer<T?>.Default.Equals(desired, actual) ? desired : default;
+
+    /// <summary>Asks the node for every setting in <paramref name="desired"/> that's different in <paramref name="actual"/>, all at once.</summary>
+    private async Task PublishSettingsChangeRequested(Guid timerId, byte lane, NaeTimeNodeLaneSettings desired, NaeTimeNodeLaneSettings actual)
+    {
+        TimerLaneFrequency? frequency = Change(desired.Frequency, actual.Frequency);
+        NaeTimeNodeLaneDetectionSettings? detection = Change(desired.Detection, actual.Detection);
+
+        NaeTimeNodeLaneSettingsChangeRequested change = new(timerId, lane,
+            Change(desired.IsEnabled, actual.IsEnabled),
+            frequency is null ? null : new(frequency.BandId, frequency.FrequencyInMHz),
+            Change(desired.EntryThreshold, actual.EntryThreshold),
+            Change(desired.ExitThreshold, actual.ExitThreshold),
+            Change(desired.PassColour, actual.PassColour),
+            detection is null ? null : new(detection.IsAutomatic, detection.EntryPercent, detection.ExitPercent, detection.AcceptPercent, detection.TimingPercent,
+                detection.MinimumPeakHeight, detection.PoweredMargin, detection.FlyingMovement, detection.MergeMilliseconds));
+
+        if (change == new NaeTimeNodeLaneSettingsChangeRequested(timerId, lane, null, null, null, null, null, null))
         {
             return;
         }
 
-        await _eventChannel.PublishAsync(new NaeTimeNodeLaneConfigured(
-            timerId,
-            lane,
-            laneState.IsEnabled.Confirmed ?? false,
-            laneState.BandId.Confirmed,
-            laneState.FrequencyInMHz.Confirmed ?? 0,
-            laneState.EntryThreshold.Confirmed ?? 0,
-            laneState.ExitThreshold.Confirmed ?? 0));
+        await _eventChannel.PublishAsync(change);
     }
 }

@@ -1,90 +1,25 @@
 ﻿using EventDbLite.Abstractions;
-using EventDbLite.Exceptions;
 using NaeTime.Command.Abstractions;
 using NaeTime.Command.Aggregates;
 using System.Net;
+using Domain = NaeTime.Events.Domain;
 
 namespace NaeTime.Command;
 public class ImmersionRCLapRFCommandHandler(IAggregateRepository repository) : IImmersionRCLapRFCommandHandler
 {
     private readonly IAggregateRepository _repository = repository;
 
-    public Task ConfirmLaneStatus(Guid id, byte lane, bool isEnabled) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.ConfirmLaneStatus(isEnabled);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
+    private Task UpdateLapRF(Guid id, Action<ImmersionRCLapRF> update)
+        => _repository.Update<ImmersionRCLapRF, Guid>(id, update);
 
-    public Task ConfirmLaneFrequencyTuned(Guid id, byte lane, byte? bandId, int frequencyInMHz) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.ConfirmLaneVideoFrequencyTuned(bandId, frequencyInMHz);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
+    private Task UpdateLane(Guid id, byte lane, Action<ImmersionRCLapRFLane> update)
+        => _repository.Update<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane), update);
 
-    public Task ConfirmLaneGainConfigured(Guid id, byte lane, ushort gain) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.ConfirmLaneGainConfigured(gain);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
-
-    public Task ConfirmLaneThresholdConfigured(Guid id, byte lane, float threshold) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.ConfirmThresholdConfigured(threshold);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
-
-    public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.FailLaneStatusConfiguration(desiredStatus, reason);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
-
-    public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.FailLaneVideoFrequencyTuning(bandId, frequencyInMHz, reason);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
-
-    public Task FailLaneThresholdConfiguration(Guid id, byte lane, float threshold, string reason) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.FailThresholdConfiguration(threshold, reason);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
-
-    public Task FailLaneGainConfiguration(Guid id, byte lane, ushort gain, string reason) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.FailLaneGainConfiguration(gain, reason);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
-
-    public Task MarkAsConnected(Guid id) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRF aggregate = await _repository.Get<ImmersionRCLapRF, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.MarkAsConnected();
-        await _repository.Save<ImmersionRCLapRF, Guid>(aggregate).ConfigureAwait(false);
-    });
-
-    public Task MarkAsDisconnected(Guid id) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRF aggregate = await _repository.Get<ImmersionRCLapRF, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.MarkAsDisconnected();
-        await _repository.Save<ImmersionRCLapRF, Guid>(aggregate).ConfigureAwait(false);
-    });
-
-    public Task ReconfigureNetworkDevice(Guid id, IPAddress address, ushort port) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRF aggregate = await _repository.Get<ImmersionRCLapRF, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.ConfigureNetwork(address, port);
-        await _repository.Save<ImmersionRCLapRF, Guid>(aggregate).ConfigureAwait(false);
-    });
+    private static Domain.ImmersionRCLapRFLaneSettings ToDomain(LapRFLaneSettings settings)
+        => new(settings.IsEnabled,
+            settings.Frequency is LaneFrequency frequency ? new Domain.TimerLaneFrequency(frequency.BandId, frequency.FrequencyInMHz) : null,
+            settings.Gain,
+            settings.Threshold);
 
     public async Task RegisterNetworkLapRF8Channel(Guid id, string name, IPAddress address, ushort port)
     {
@@ -100,56 +35,35 @@ public class ImmersionRCLapRFCommandHandler(IAggregateRepository repository) : I
         await _repository.Save<ImmersionRCLapRF, Guid>(aggregate).ConfigureAwait(false);
     }
 
-    public Task RenameDevice(Guid id, string name) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRF aggregate = await _repository.Get<ImmersionRCLapRF, Guid>(id).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.Rename(name);
-        await _repository.Save<ImmersionRCLapRF, Guid>(aggregate).ConfigureAwait(false);
-    });
+    public Task ReconfigureNetworkDevice(Guid id, IPAddress address, ushort port) => UpdateLapRF(id, x => x.ConfigureNetwork(address, port));
 
-    public Task RequestLaneStatus(Guid id, byte lane, bool isEnabled) => ConcurrencyException.Retry(async () => 
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.RequestLaneStatus(isEnabled);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
+    public Task RenameDevice(Guid id, string name) => UpdateLapRF(id, x => x.Rename(name));
 
-    public Task RequestLaneFrequency(Guid id, byte lane, byte? bandId, int frequencyInMHz) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.RequestTuneLaneVideoFrequency(bandId, frequencyInMHz);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
+    public Task MarkAsConnected(Guid id) => UpdateLapRF(id, x => x.MarkAsConnected());
 
-    public Task RequestLaneGain(Guid id, byte lane, ushort gain) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.RequestLaneGain(gain);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
+    public Task MarkAsDisconnected(Guid id) => UpdateLapRF(id, x => x.MarkAsDisconnected());
 
-    public Task RequestLaneThreshold(Guid id, byte lane, float threshold) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.RequestLaneThreshold(threshold);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
+    public Task RequestLaneSettings(Guid id, byte lane, LapRFLaneSettings settings)
+        => UpdateLane(id, lane, x => x.RequestSettings(ToDomain(settings)));
 
-    public Task SetupLaneForSession(Guid id, byte lane, bool isEnabled, byte? bandId, int frequencyInMHz) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.RequestLaneStatus(isEnabled);
-        aggregate.RequestTuneLaneVideoFrequency(bandId, frequencyInMHz);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
+    public Task ConfirmLaneSettings(Guid id, byte lane, LapRFLaneSettings settings)
+        => UpdateLane(id, lane, x => x.ConfirmSettings(ToDomain(settings)));
 
-    public Task ConfirmLaneSetup(Guid id, byte lane, bool isEnabled, byte? bandId, int frequencyInMHz, float threshold, ushort gain) => ConcurrencyException.Retry(async () =>
-    {
-        ImmersionRCLapRFLane aggregate = await _repository.Get<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(new ImmersionRCLapRFLane.ImmersionRCLapRFLaneId(id, lane)).ConfigureAwait(false) ?? throw new ArgumentException("Aggregate not found", nameof(id));
-        aggregate.ConfirmLaneStatus(isEnabled);
-        aggregate.ConfirmLaneVideoFrequencyTuned(bandId, frequencyInMHz);
-        aggregate.ConfirmThresholdConfigured((int)threshold);
-        aggregate.ConfirmLaneGainConfigured(gain);
-        await _repository.Save<ImmersionRCLapRFLane, ImmersionRCLapRFLane.ImmersionRCLapRFLaneId>(aggregate).ConfigureAwait(false);
-    });
+    public Task FailLaneSettings(Guid id, byte lane, LapRFLaneSettings settings, string reason)
+        => UpdateLane(id, lane, x => x.FailSettings(ToDomain(settings), reason));
+
+    public Task SetupLaneForSession(Guid id, byte lane, bool isEnabled, byte? bandId, int frequencyInMHz)
+        => RequestLaneSettings(id, lane, new(IsEnabled: isEnabled, Frequency: new(bandId, frequencyInMHz)));
+
+    public Task RequestLaneStatus(Guid id, byte lane, bool isEnabled)
+        => RequestLaneSettings(id, lane, new(IsEnabled: isEnabled));
+
+    public Task RequestLaneFrequency(Guid id, byte lane, byte? bandId, int frequencyInMHz)
+        => RequestLaneSettings(id, lane, new(Frequency: new(bandId, frequencyInMHz)));
+
+    public Task RequestLaneGain(Guid id, byte lane, ushort gain)
+        => RequestLaneSettings(id, lane, new(Gain: gain));
+
+    public Task RequestLaneThreshold(Guid id, byte lane, float threshold)
+        => RequestLaneSettings(id, lane, new(Threshold: threshold));
 }

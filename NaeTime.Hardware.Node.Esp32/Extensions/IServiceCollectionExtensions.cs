@@ -11,13 +11,9 @@ public static class IServiceCollectionExtensions
         services.AddSingleton<INodeConnectionProvider, NodeConnectionProvider>();
         services.AddTransient<NaeTime.Hardware.Abstractions.INaeTimeNodeProbe, NodeProbe>();
 
-        services.AddHostedService<NaeTimeNodeLaneStatusBackgroundService>();
-        services.AddHostedService<NaeTimeNodeLaneFrequencyBackgroundService>();
-        services.AddHostedService<NaeTimeNodeLaneEntryThresholdBackgroundService>();
-        services.AddHostedService<NaeTimeNodeLaneExitThresholdBackgroundService>();
-        services.AddHostedService<NaeTimeNodeLanePassColourBackgroundService>();
+        services.AddHostedService<NaeTimeNodeLaneSettingsBackgroundService>();
         services.AddHostedService<NaeTimeNodeAdcAttenuationBackgroundService>();
-        services.AddHostedService<NaeTimeNodeLaneDetectionBackgroundService>();
+        services.AddHostedService<NaeTimeNodeLaneDetectionResetBackgroundService>();
         services.AddHostedService<NaeTimeNodeLaneConfigurationResyncBackgroundService>();
         return services;
     }

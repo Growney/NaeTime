@@ -36,7 +36,11 @@ internal class ImmersionRCLapRFLaneConfigurationResyncBackgroundService(ILogger<
         IEnumerable<LapRFLaneConfiguration> timerConfigurations = await connection.GetAllLaneConfigurations();
         foreach (LapRFLaneConfiguration laneConfiguration in timerConfigurations)
         {
-            await immersionRCLapRFCommandHandler.ConfirmLaneSetup(timerId, laneConfiguration.Lane, laneConfiguration.IsEnabled, laneConfiguration.BandId, laneConfiguration.FrequencyInMhz, laneConfiguration.Threshold, laneConfiguration.Gain);
+            await immersionRCLapRFCommandHandler.ConfirmLaneSettings(timerId, laneConfiguration.Lane, new LapRFLaneSettings(
+                laneConfiguration.IsEnabled,
+                new LaneFrequency(laneConfiguration.BandId, laneConfiguration.FrequencyInMhz),
+                laneConfiguration.Gain,
+                laneConfiguration.Threshold));
         }
     }
 }

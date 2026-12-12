@@ -21,6 +21,7 @@
     [Inject]
     private RssiService RssiService { get; set; } = null!;
 
+    private RssiListener? _listener;
     private LaneDetectionStatus? _status;
 
     private string Tooltip()
@@ -33,22 +34,15 @@
         return _status.IsLearning ? text + ". Still learning: no passes seen yet" : text;
     }
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
-        RssiService.OnLaneDetectionReceived += OnLaneDetectionReceived;
-        try
-        {
-            await RssiService.StartAsync();
-        }
-        catch
-        {
-            // The connection retries by itself
-        }
+        _listener = RssiService.Listen(RssiSubscription.DetectionOnly, OnBatch);
     }
 
-    private void OnLaneDetectionReceived(LaneDetectionStatus status)
+    private void OnBatch(RssiBatch batch)
     {
-        if (status.TimerId != TimerId || status.Lane != LaneId)
+        LaneDetectionStatus? status = batch.Levels.LastOrDefault(x => x.TimerId == TimerId && x.Lane == LaneId);
+        if (status == null)
         {
             return;
         }
@@ -63,6 +57,6 @@
 
     public void Dispose()
     {
-        RssiService.OnLaneDetectionReceived -= OnLaneDetectionReceived;
+        _listener?.Dispose();
     }
 }

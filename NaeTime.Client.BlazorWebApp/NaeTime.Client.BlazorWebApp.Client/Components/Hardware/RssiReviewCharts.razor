@@ -105,6 +105,13 @@
     [Parameter]
     public LaneDetectionHistory Detection { get; set; } = LaneDetectionHistory.Empty;
 
+    /// <summary>
+    /// The fixed level each timer that has one detects passes at (a LapRF's threshold), by timer: drawn across its chart with the
+    /// detection levels.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyDictionary<Guid, float> Thresholds { get; set; } = new Dictionary<Guid, float>();
+
     /// <summary>Whether the detection levels, activity strips and peaks are drawn.</summary>
     [Parameter]
     public bool ShowLevels { get; set; } = true;
@@ -173,6 +180,7 @@
     private (bool IsLive, TimeSpan Offset, TimeSpan Delay)? _shownLive;
     // How many runs of each timer's clock the chart was last given, so it's only given them again when a new one starts
     private readonly Dictionary<Guid, int> _shownSegmentCounts = new();
+    private readonly Dictionary<Guid, float?> _shownThresholds = new();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -207,6 +215,15 @@
         {
             _shownShowLevels = ShowLevels;
             await JSRuntime.InvokeVoidAsync("rssiReview.setShowLevels", _review, ShowLevels);
+        }
+        foreach (Detector timer in Timers)
+        {
+            float? threshold = Thresholds.TryGetValue(timer.Id, out float value) ? value : null;
+            if (_shownThresholds.GetValueOrDefault(timer.Id) != threshold)
+            {
+                _shownThresholds[timer.Id] = threshold;
+                await JSRuntime.InvokeVoidAsync("rssiReview.setThreshold", _review, timer.Id.ToString(), threshold);
+            }
         }
         bool timelineChanged = !ReferenceEquals(Timeline, _shownTimeline);
         if (timelineChanged)
@@ -437,7 +454,11 @@
 
     private static string TimerName(Detector timer) => timer.Name ?? "Timer";
 
-    private static object ChartTimer(Detector timer, int index) => new { id = timer.Id.ToString(), name = TimerName(timer), colour = TimerColour(index) };
+    private static object ChartTimer(Detector timer, int index) => new { id = timer.Id.ToString(), name = TimerName(timer), colour = TimerColour(index), maxValue = MaxValue(timer) };
+
+    // The reading at the top of a timer's line: a node's whole range, or none for a LapRF, whose readings depend on its gain, so its
+    // line is fitted to them.
+    private static int? MaxValue(Detector timer) => timer.Type.HasFlag(DetectorType.ImmersionRC) ? null : ushort.MaxValue;
 
     public static double ToMs(DateTime utcTime) => RssiTimeline.ToMs(utcTime);
 

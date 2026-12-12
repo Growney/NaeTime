@@ -24,10 +24,12 @@
     private IJSObjectReference? _chart;
 
     private readonly Dictionary<string, IJSObjectReference> _horizontalLines = new();
+    // What each line was last set to, so it's only sent to the chart when it changes
+    private readonly Dictionary<string, (int Value, bool IsShown)> _horizontalLineStates = new();
     private readonly Dictionary<string, IJSObjectReference> _series = new();
 
     [Inject]
-    private RssiService RssiService { get; set; } = null!;
+    private TimingService TimingService { get; set; } = null!;
     [Inject]
     private IJSRuntime JSRuntime { get; set; } = null!;
 
@@ -63,36 +65,46 @@
             }
             var jsLine = await JSRuntime.InvokeAsync<IJSObjectReference>("addHorizontalLine", _chart, line.InitialValue,line.Colour,line.Thickness);
             _horizontalLines[line.Key] = jsLine;
+            _horizontalLineStates[line.Key] = (line.InitialValue, true);
         }
-        
+
 
         await base.OnAfterRenderAsync(firstRender);
     }
 
-    public async Task AddSeriesValue(string lineKey, DateTime when, float value)
+    /// <summary>Adds readings to a line, each placed at the time it was taken.</summary>
+    /// <param name="values">Times on the server's clock, as readings have.</param>
+    public async Task AddSeriesValues(string lineKey, IReadOnlyCollection<(DateTime UtcTime, float Value)> values)
     {
-        if (!_series.TryGetValue(lineKey, out var line))
+        if (values.Count == 0 || !_series.TryGetValue(lineKey, out var line))
         {
             return;
         }
 
-        await JSRuntime.InvokeVoidAsync("addValueToLine", line, when, value);
+        // The chart scrolls by this browser's clock
+        TimeSpan offset = TimingService.ServerClockOffset;
+        double[] times = values.Select(x => (x.UtcTime - offset - DateTime.UnixEpoch).TotalMilliseconds).ToArray();
+        float[] rssi = values.Select(x => x.Value).ToArray();
+        await JSRuntime.InvokeVoidAsync("addValuesToLine", line, times, rssi);
     }
+
     public async Task UpdateHorizontalLineValue(string lineKey, int newValue)
     {
-        if (!_horizontalLines.TryGetValue(lineKey, out var line))
+        if (!_horizontalLines.TryGetValue(lineKey, out var line) || _horizontalLineStates[lineKey].Value == newValue)
         {
             return;
         }
+        _horizontalLineStates[lineKey] = _horizontalLineStates[lineKey] with { Value = newValue };
         await JSRuntime.InvokeVoidAsync("setLineValue", line, newValue);
     }
 
     public async Task ShowHorizontalLine(string lineKey, bool show)
     {
-        if (!_horizontalLines.TryGetValue(lineKey, out var line))
+        if (!_horizontalLines.TryGetValue(lineKey, out var line) || _horizontalLineStates[lineKey].IsShown == show)
         {
             return;
         }
+        _horizontalLineStates[lineKey] = _horizontalLineStates[lineKey] with { IsShown = show };
         await JSRuntime.InvokeVoidAsync("showHideHorizontalLine", line, show);
     }
 

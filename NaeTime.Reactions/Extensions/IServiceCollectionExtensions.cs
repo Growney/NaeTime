@@ -18,10 +18,16 @@ public static class IServiceCollectionExtensions
         services.AddConstantReactionClass<SessionLaneReactions>();
         services.AddConstantReactionClass<ActiveSessionReactions>();
         services.AddConstantReactionClass<TrackReactions>();
+        // Singletons so the projections they keep are pulled on from where they got to, rather than rebuilt from the start for every event
+        services.AddSingleton<ElrsBackpackConnectorReactions>();
         services.AddConstantReactionClass<ElrsBackpackConnectorReactions>();
+        services.AddSingleton<ImmersionRCLapRFConnectorReactions>();
         services.AddConstantReactionClass<ImmersionRCLapRFConnectorReactions>();
+        services.AddSingleton<ImmersionRCLapRFLaneConnectorReactions>();
         services.AddConstantReactionClass<ImmersionRCLapRFLaneConnectorReactions>();
+        services.AddSingleton<NaeTimeNodeConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeConnectorReactions>();
+        services.AddSingleton<NaeTimeNodeLaneConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeLaneConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeLanePilotColourReactions>();
         services.AddConstantReactionClass<TuningReactions>();

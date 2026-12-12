@@ -29,6 +29,27 @@ public static class ImmersionRCCommandEndpoints
             return Results.NoContent();
         });
 
+        // POST /api/immersionrc/request-lane-settings?id={id}&lane={lane} with the settings as the body
+        app.MapPost("/api/immersionrc/request-lane-settings", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromBody] LapRFLaneSettings settings) =>
+        {
+            await handler.RequestLaneSettings(id, (byte)lane, settings).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        // POST /api/immersionrc/confirm-lane-settings?id={id}&lane={lane} with the settings as the body
+        app.MapPost("/api/immersionrc/confirm-lane-settings", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromBody] LapRFLaneSettings settings) =>
+        {
+            await handler.ConfirmLaneSettings(id, (byte)lane, settings).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        // POST /api/immersionrc/fail-lane-settings?id={id}&lane={lane}&reason={reason} with the settings as the body
+        app.MapPost("/api/immersionrc/fail-lane-settings", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] string reason, [FromBody] LapRFLaneSettings settings) =>
+        {
+            await handler.FailLaneSettings(id, (byte)lane, settings, reason).ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
         // POST /api/immersionrc/setup-lane?id={id}&lane={lane}&isEnabled={isEnabled}&frequencyInMHz={frequencyInMHz}&bandId={bandId}
         app.MapPost("/api/immersionrc/setup-lane", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] bool isEnabled, [FromQuery] int frequencyInMHz, [FromQuery] int? bandId) =>
         {
@@ -37,25 +58,10 @@ public static class ImmersionRCCommandEndpoints
             return Results.NoContent();
         });
 
-        // POST /api/immersionrc/confirm-lane?id={id}&lane={lane}&isEnabled={isEnabled}&frequencyInMHz={frequencyInMHz}&threshold={threshold}&gain={gain}&bandId={bandId}
-        app.MapPost("/api/immersionrc/confirm-lane", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] bool isEnabled, [FromQuery] int frequencyInMHz, [FromQuery] double threshold, [FromQuery] int gain, [FromQuery] int? bandId) =>
-        {
-            byte? band = bandId.HasValue ? (byte?)bandId.Value : null;
-            await handler.ConfirmLaneSetup(id, (byte)lane, isEnabled, band, frequencyInMHz, (float)threshold, (ushort)gain).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
         // POST /api/immersionrc/request-lane-status?id={id}&lane={lane}&isEnabled={isEnabled}
         app.MapPost("/api/immersionrc/request-lane-status", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] bool isEnabled) =>
         {
             await handler.RequestLaneStatus(id, (byte)lane, isEnabled).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        // POST /api/immersionrc/confirm-lane-status?id={id}&lane={lane}&isEnabled={isEnabled}
-        app.MapPost("/api/immersionrc/confirm-lane-status", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] bool isEnabled) =>
-        {
-            await handler.ConfirmLaneStatus(id, (byte)lane, isEnabled).ConfigureAwait(false);
             return Results.NoContent();
         });
 
@@ -67,14 +73,6 @@ public static class ImmersionRCCommandEndpoints
             return Results.NoContent();
         });
 
-        // POST /api/immersionrc/confirm-frequency?id={id}&lane={lane}&frequencyInMHz={frequencyInMHz}&bandId={bandId}
-        app.MapPost("/api/immersionrc/confirm-frequency", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int frequencyInMHz, [FromQuery] int? bandId) =>
-        {
-            byte? band = bandId.HasValue ? (byte?)bandId.Value : null;
-            await handler.ConfirmLaneFrequencyTuned(id, (byte)lane, band, frequencyInMHz).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
         // POST /api/immersionrc/request-threshold?id={id}&lane={lane}&threshold={threshold}
         app.MapPost("/api/immersionrc/request-threshold", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] double threshold) =>
         {
@@ -82,53 +80,10 @@ public static class ImmersionRCCommandEndpoints
             return Results.NoContent();
         });
 
-        // POST /api/immersionrc/confirm-threshold?id={id}&lane={lane}&threshold={threshold}
-        app.MapPost("/api/immersionrc/confirm-threshold", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] double threshold) =>
-        {
-            await handler.ConfirmLaneThresholdConfigured(id, (byte)lane, (float)threshold).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
         // POST /api/immersionrc/request-gain?id={id}&lane={lane}&gain={gain}
         app.MapPost("/api/immersionrc/request-gain", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int gain) =>
         {
             await handler.RequestLaneGain(id, (byte)lane, (ushort)gain).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        // POST /api/immersionrc/confirm-gain?id={id}&lane={lane}&gain={gain}
-        app.MapPost("/api/immersionrc/confirm-gain", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int gain) =>
-        {
-            await handler.ConfirmLaneGainConfigured(id, (byte)lane, (ushort)gain).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        // POST /api/immersionrc/fail-lane-status?id={id}&lane={lane}&desiredStatus={desiredStatus}&reason={reason}
-        app.MapPost("/api/immersionrc/fail-lane-status", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] bool desiredStatus, [FromQuery] string reason) =>
-        {
-            await handler.FailLaneStatusConfiguration(id, (byte)lane, desiredStatus, reason).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        // POST /api/immersionrc/fail-frequency?id={id}&lane={lane}&frequencyInMHz={frequencyInMHz}&reason={reason}&bandId={bandId}
-        app.MapPost("/api/immersionrc/fail-frequency", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int frequencyInMHz, [FromQuery] string reason, [FromQuery] int? bandId) =>
-        {
-            byte? band = bandId.HasValue ? (byte?)bandId.Value : null;
-            await handler.FailLaneFrequencyTuning(id, (byte)lane, band, frequencyInMHz, reason).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        // POST /api/immersionrc/fail-threshold?id={id}&lane={lane}&threshold={threshold}&reason={reason}
-        app.MapPost("/api/immersionrc/fail-threshold", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] double threshold, [FromQuery] string reason) =>
-        {
-            await handler.FailLaneThresholdConfiguration(id, (byte)lane, (float)threshold, reason).ConfigureAwait(false);
-            return Results.NoContent();
-        });
-
-        // POST /api/immersionrc/fail-gain?id={id}&lane={lane}&gain={gain}&reason={reason}
-        app.MapPost("/api/immersionrc/fail-gain", async (IImmersionRCLapRFCommandHandler handler, [FromQuery] Guid id, [FromQuery] int lane, [FromQuery] int gain, [FromQuery] string reason) =>
-        {
-            await handler.FailLaneGainConfiguration(id, (byte)lane, (ushort)gain, reason).ConfigureAwait(false);
             return Results.NoContent();
         });
 

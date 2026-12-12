@@ -20,6 +20,12 @@ public class ImmersionRCCommandClient : IImmersionRCLapRFCommandHandler
         res.EnsureSuccessStatusCode();
     }
 
+    private async Task PostNoContentAsync<T>(string url, T body)
+    {
+        using var res = await _http.PostAsJsonAsync(url, body).ConfigureAwait(false);
+        res.EnsureSuccessStatusCode();
+    }
+
     public Task RegisterNetworkLapRF8Channel(Guid id, string name, IPAddress address, ushort port)
     {
         var url = $"/api/immersionrc/register?id={id}&name={Uri.EscapeDataString(name)}&address={Uri.EscapeDataString(address.ToString())}&port={port}";
@@ -38,6 +44,15 @@ public class ImmersionRCCommandClient : IImmersionRCLapRFCommandHandler
         return PostNoContentAsync(url);
     }
 
+    public Task RequestLaneSettings(Guid id, byte lane, LapRFLaneSettings settings)
+        => PostNoContentAsync($"/api/immersionrc/request-lane-settings?id={id}&lane={lane}", settings);
+
+    public Task ConfirmLaneSettings(Guid id, byte lane, LapRFLaneSettings settings)
+        => PostNoContentAsync($"/api/immersionrc/confirm-lane-settings?id={id}&lane={lane}", settings);
+
+    public Task FailLaneSettings(Guid id, byte lane, LapRFLaneSettings settings, string reason)
+        => PostNoContentAsync($"/api/immersionrc/fail-lane-settings?id={id}&lane={lane}&reason={Uri.EscapeDataString(reason)}", settings);
+
     public Task SetupLaneForSession(Guid id, byte lane, bool isEnabled, byte? bandId, int frequencyInMHz)
     {
         var sb = new System.Text.StringBuilder();
@@ -46,23 +61,9 @@ public class ImmersionRCCommandClient : IImmersionRCLapRFCommandHandler
         return PostNoContentAsync(sb.ToString());
     }
 
-    public Task ConfirmLaneSetup(Guid id, byte lane, bool isEnabled, byte? bandId, int frequencyInMHz, float threshold, ushort gain)
-    {
-        var sb = new System.Text.StringBuilder();
-        sb.Append($"/api/immersionrc/confirm-lane?id={id}&lane={lane}&isEnabled={isEnabled.ToString().ToLowerInvariant()}&frequencyInMHz={frequencyInMHz}&threshold={threshold.ToString(CultureInfo.InvariantCulture)}&gain={gain}");
-        if (bandId.HasValue) sb.Append($"&bandId={bandId.Value}");
-        return PostNoContentAsync(sb.ToString());
-    }
-
     public Task RequestLaneStatus(Guid id, byte lane, bool isEnabled)
     {
         var url = $"/api/immersionrc/request-lane-status?id={id}&lane={lane}&isEnabled={isEnabled.ToString().ToLowerInvariant()}";
-        return PostNoContentAsync(url);
-    }
-
-    public Task ConfirmLaneStatus(Guid id, byte lane, bool isEnabled)
-    {
-        var url = $"/api/immersionrc/confirm-lane-status?id={id}&lane={lane}&isEnabled={isEnabled.ToString().ToLowerInvariant()}";
         return PostNoContentAsync(url);
     }
 
@@ -74,61 +75,15 @@ public class ImmersionRCCommandClient : IImmersionRCLapRFCommandHandler
         return PostNoContentAsync(sb.ToString());
     }
 
-    public Task ConfirmLaneFrequencyTuned(Guid id, byte lane, byte? bandId, int frequencyInMHz)
-    {
-        var sb = new System.Text.StringBuilder();
-        sb.Append($"/api/immersionrc/confirm-frequency?id={id}&lane={lane}&frequencyInMHz={frequencyInMHz}");
-        if (bandId.HasValue) sb.Append($"&bandId={bandId.Value}");
-        return PostNoContentAsync(sb.ToString());
-    }
-
     public Task RequestLaneThreshold(Guid id, byte lane, float threshold)
     {
         var url = $"/api/immersionrc/request-threshold?id={id}&lane={lane}&threshold={threshold.ToString(CultureInfo.InvariantCulture)}";
         return PostNoContentAsync(url);
     }
 
-    public Task ConfirmLaneThresholdConfigured(Guid id, byte lane, float threshold)
-    {
-        var url = $"/api/immersionrc/confirm-threshold?id={id}&lane={lane}&threshold={threshold.ToString(CultureInfo.InvariantCulture)}";
-        return PostNoContentAsync(url);
-    }
-
     public Task RequestLaneGain(Guid id, byte lane, ushort gain)
     {
         var url = $"/api/immersionrc/request-gain?id={id}&lane={lane}&gain={gain}";
-        return PostNoContentAsync(url);
-    }
-
-    public Task ConfirmLaneGainConfigured(Guid id, byte lane, ushort gain)
-    {
-        var url = $"/api/immersionrc/confirm-gain?id={id}&lane={lane}&gain={gain}";
-        return PostNoContentAsync(url);
-    }
-
-    public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason)
-    {
-        var url = $"/api/immersionrc/fail-lane-status?id={id}&lane={lane}&desiredStatus={desiredStatus.ToString().ToLowerInvariant()}&reason={Uri.EscapeDataString(reason)}";
-        return PostNoContentAsync(url);
-    }
-
-    public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason)
-    {
-        var sb = new System.Text.StringBuilder();
-        sb.Append($"/api/immersionrc/fail-frequency?id={id}&lane={lane}&frequencyInMHz={frequencyInMHz}&reason={Uri.EscapeDataString(reason)}");
-        if (bandId.HasValue) sb.Append($"&bandId={bandId.Value}");
-        return PostNoContentAsync(sb.ToString());
-    }
-
-    public Task FailLaneThresholdConfiguration(Guid id, byte lane, float threshold, string reason)
-    {
-        var url = $"/api/immersionrc/fail-threshold?id={id}&lane={lane}&threshold={threshold.ToString(CultureInfo.InvariantCulture)}&reason={Uri.EscapeDataString(reason)}";
-        return PostNoContentAsync(url);
-    }
-
-    public Task FailLaneGainConfiguration(Guid id, byte lane, ushort gain, string reason)
-    {
-        var url = $"/api/immersionrc/fail-gain?id={id}&lane={lane}&gain={gain}&reason={Uri.EscapeDataString(reason)}";
         return PostNoContentAsync(url);
     }
 

@@ -38,7 +38,10 @@ builder.Services.AddImmersionRCHardware();
 builder.Services.AddBackpack();
 builder.Services.AddEsp32NodeTimers();
 
-builder.Services.AddSingleton<IRssiConsumer, RssiDistributionService>();
+// Sends live RSSI to the browsers, in batches of what each has subscribed to (see RssiHub).
+builder.Services.AddSingleton<RssiDistributionService>();
+builder.Services.AddSingleton<IRssiConsumer>(x => x.GetRequiredService<RssiDistributionService>());
+builder.Services.AddHostedService(x => x.GetRequiredService<RssiDistributionService>());
 
 // Keeps the RSSI readings from the lanes in use (race lanes and a rolling open practice buffer) for review.
 builder.Services.AddSingleton<RssiStore>();

@@ -46,29 +46,12 @@ public class NaeTimeNodeProjection : INaeTimeNodeProjection
         new(null, null, false),
         new(null, null, false),
         new(null, null, false),
+        new(null, null, false),
         new(null, null, false)
     );
 
-    private static NaeTimeNodeDetectionSettings ToQuery(NaeTimeNodeLaneDetectionSettings s)
-        => new(s.IsAutomatic, s.EntryPercent, s.ExitPercent, s.AcceptPercent, s.TimingPercent, s.MinimumPeakHeight, s.PoweredMargin, s.FlyingMovement, s.MergeMilliseconds);
-
-    private void When(NaeTimeNodeLaneDetectionRequested e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { Detection = lane.Detection with { Requested = ToQuery(e.Settings), ConfirmedMismatch = false } };
-    }
-
-    private void When(NaeTimeNodeLaneDetectionConfigured e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { Detection = lane.Detection with { Confirmed = ToQuery(e.Settings) } };
-    }
-
-    private void When(NaeTimeNodeLaneDetectionMismatch e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { Detection = lane.Detection with { ConfirmedMismatch = true } };
-    }
+    private static NaeTimeNodeDetectionSettings? ToQuery(NaeTimeNodeLaneDetectionSettings? s)
+        => s is null ? null : new(s.IsAutomatic, s.EntryPercent, s.ExitPercent, s.AcceptPercent, s.TimingPercent, s.MinimumPeakHeight, s.PoweredMargin, s.FlyingMovement, s.MergeMilliseconds);
 
     private static NaeTimeNodeLane[] NewLanes(byte count)
     {
@@ -124,100 +107,66 @@ public class NaeTimeNodeProjection : INaeTimeNodeProjection
         }
     }
 
-    private void When(NaeTimeNodeLaneEnableRequested e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { Requested = true } };
-    }
+    // A value asked for afresh isn't known to be mismatched yet
+    private static RequestableValue<T> Request<T>(RequestableValue<T> value, T? requested)
+        => value with { Requested = requested, ConfirmedMismatch = value.ConfirmedMismatch && EqualityComparer<T?>.Default.Equals(value.Requested, requested) };
 
-    private void When(NaeTimeNodeLaneDisableRequested e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { Requested = false } };
-    }
+    // A value confirmed as it was asked for isn't mismatched any more
+    private static RequestableValue<T> Confirm<T>(RequestableValue<T> value, T? confirmed)
+        => value with { Confirmed = confirmed, ConfirmedMismatch = value.ConfirmedMismatch && !EqualityComparer<T?>.Default.Equals(value.Requested, confirmed) };
 
-    private void When(NaeTimeNodeLaneEnabled e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { Confirmed = true } };
-    }
+    private static RequestableValue<T> Mismatch<T>(RequestableValue<T> value, T? desired, T? actual)
+        => desired is not null && !EqualityComparer<T?>.Default.Equals(desired, actual) ? value with { ConfirmedMismatch = true } : value;
 
-    private void When(NaeTimeNodeLaneDisabled e)
+    private void When(NaeTimeNodeLaneSettingsRequested e)
     {
         if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { Confirmed = false } };
-    }
-
-    private void When(NaeTimeNodeLaneStatusMismatch e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { IsEnabled = lane.IsEnabled with { ConfirmedMismatch = true } };
-    }
-
-    private void When(NaeTimeNodeLaneFrequencyRequested e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
+        NaeTimeNodeLaneSettings s = e.Settings;
         node.Lanes[e.Lane] = lane with
         {
-            BandId = lane.BandId with { Requested = e.BandId },
-            FrequencyInMHz = lane.FrequencyInMHz with { Requested = e.FrequencyInMHz }
+            IsEnabled = Request(lane.IsEnabled, s.IsEnabled),
+            BandId = Request(lane.BandId, s.Frequency?.BandId),
+            FrequencyInMHz = Request(lane.FrequencyInMHz, s.Frequency?.FrequencyInMHz),
+            EntryThreshold = Request(lane.EntryThreshold, s.EntryThreshold),
+            ExitThreshold = Request(lane.ExitThreshold, s.ExitThreshold),
+            PassColour = Request(lane.PassColour, s.PassColour),
+            Detection = Request(lane.Detection, ToQuery(s.Detection)),
         };
     }
 
-    private void When(NaeTimeNodeLaneFrequencyTuned e)
+    private void When(NaeTimeNodeLaneSettingsConfirmed e)
     {
         if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
+        NaeTimeNodeLaneSettings s = e.Settings;
         node.Lanes[e.Lane] = lane with
         {
-            BandId = lane.BandId with { Confirmed = e.BandId },
-            FrequencyInMHz = lane.FrequencyInMHz with { Confirmed = e.FrequencyInMHz }
+            IsEnabled = Confirm(lane.IsEnabled, s.IsEnabled),
+            BandId = Confirm(lane.BandId, s.Frequency?.BandId),
+            FrequencyInMHz = Confirm(lane.FrequencyInMHz, s.Frequency?.FrequencyInMHz),
+            EntryThreshold = Confirm(lane.EntryThreshold, s.EntryThreshold),
+            ExitThreshold = Confirm(lane.ExitThreshold, s.ExitThreshold),
+            PassColour = Confirm(lane.PassColour, s.PassColour),
+            Detection = Confirm(lane.Detection, ToQuery(s.Detection)),
         };
     }
 
-    private void When(NaeTimeNodeLaneFrequencyMismatch e)
+    private void When(NaeTimeNodeLaneSettingsMismatch e)
     {
         if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
+        NaeTimeNodeLaneSettings desired = e.Desired;
+        NaeTimeNodeLaneSettings actual = e.Actual;
+        // A lane's frequency is mismatched by its frequency, whichever band it's said to be from
+        bool frequencyMismatch = desired.Frequency is not null && desired.Frequency.FrequencyInMHz != actual.Frequency?.FrequencyInMHz;
         node.Lanes[e.Lane] = lane with
         {
-            BandId = lane.BandId with { ConfirmedMismatch = true },
-            FrequencyInMHz = lane.FrequencyInMHz with { ConfirmedMismatch = true }
+            IsEnabled = Mismatch(lane.IsEnabled, desired.IsEnabled, actual.IsEnabled),
+            BandId = frequencyMismatch ? lane.BandId with { ConfirmedMismatch = true } : lane.BandId,
+            FrequencyInMHz = frequencyMismatch ? lane.FrequencyInMHz with { ConfirmedMismatch = true } : lane.FrequencyInMHz,
+            EntryThreshold = Mismatch(lane.EntryThreshold, desired.EntryThreshold, actual.EntryThreshold),
+            ExitThreshold = Mismatch(lane.ExitThreshold, desired.ExitThreshold, actual.ExitThreshold),
+            PassColour = Mismatch(lane.PassColour, desired.PassColour, actual.PassColour),
+            Detection = Mismatch(lane.Detection, ToQuery(desired.Detection), ToQuery(actual.Detection)),
         };
-    }
-
-    private void When(NaeTimeNodeLaneEntryThresholdRequested e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { EntryThreshold = lane.EntryThreshold with { Requested = e.Threshold } };
-    }
-
-    private void When(NaeTimeNodeLaneEntryThresholdConfigured e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { EntryThreshold = lane.EntryThreshold with { Confirmed = e.Threshold } };
-    }
-
-    private void When(NaeTimeNodeLaneEntryThresholdMismatch e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { EntryThreshold = lane.EntryThreshold with { ConfirmedMismatch = true } };
-    }
-
-    private void When(NaeTimeNodeLaneExitThresholdRequested e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { ExitThreshold = lane.ExitThreshold with { Requested = e.Threshold } };
-    }
-
-    private void When(NaeTimeNodeLaneExitThresholdConfigured e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { ExitThreshold = lane.ExitThreshold with { Confirmed = e.Threshold } };
-    }
-
-    private void When(NaeTimeNodeLaneExitThresholdMismatch e)
-    {
-        if (!TryGetLane(e.TimerId, e.Lane, out var node, out var lane)) return;
-        node.Lanes[e.Lane] = lane with { ExitThreshold = lane.ExitThreshold with { ConfirmedMismatch = true } };
     }
 
     private void When(NaeTimeNodeAdcAttenuationRequested e)

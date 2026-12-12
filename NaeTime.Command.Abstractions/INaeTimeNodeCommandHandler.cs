@@ -11,28 +11,22 @@ public interface INaeTimeNodeCommandHandler
 
     public Task RenameDevice(Guid id, string name);
 
+    /// <summary>Asks for the settings given on a lane. Settings that aren't given stay as they were asked for before.</summary>
+    public Task RequestLaneSettings(Guid id, byte lane, NodeLaneSettings settings);
+    /// <summary>The node has the settings given on a lane. Settings that aren't given stay as they were confirmed before.</summary>
+    public Task ConfirmLaneSettings(Guid id, byte lane, NodeLaneSettings settings);
+    /// <summary>The settings given couldn't be set on a lane.</summary>
+    public Task FailLaneSettings(Guid id, byte lane, NodeLaneSettings settings, string reason);
+
     public Task SetupLaneForSession(Guid id, byte lane, bool isEnabled, byte? bandId, int frequencyInMHz);
-
     public Task RequestLaneStatus(Guid id, byte lane, bool isEnabled);
-    public Task ConfirmLaneStatus(Guid id, byte lane, bool isEnabled);
-
     public Task RequestLaneFrequency(Guid id, byte lane, byte? bandId, int frequencyInMHz);
-    public Task ConfirmLaneFrequencyTuned(Guid id, byte lane, byte? bandId, int frequencyInMHz);
-
     public Task RequestLaneEntryThreshold(Guid id, byte lane, ushort threshold);
-    public Task ConfirmLaneEntryThreshold(Guid id, byte lane, ushort threshold);
-
     public Task RequestLaneExitThreshold(Guid id, byte lane, ushort threshold);
-    public Task ConfirmLaneExitThreshold(Guid id, byte lane, ushort threshold);
-
     /// <param name="colour">0xRRGGBB colour flashed on a pass, 0 for no flash.</param>
     public Task RequestLanePassColour(Guid id, byte lane, uint colour);
-    public Task ConfirmLanePassColour(Guid id, byte lane, uint colour);
-    public Task FailLanePassColourConfiguration(Guid id, byte lane, uint colour, string reason);
-
     public Task RequestLaneDetection(Guid id, byte lane, NodeDetectionSettings settings);
-    public Task ConfirmLaneDetection(Guid id, byte lane, NodeDetectionSettings settings);
-    public Task FailLaneDetectionConfiguration(Guid id, byte lane, NodeDetectionSettings settings, string reason);
+
     /// <summary>
     /// Asks the node to forget what it has learned about the lane (empty channel level, floor, typical pass height) and start again.
     /// </summary>
@@ -43,11 +37,6 @@ public interface INaeTimeNodeCommandHandler
     public Task ConfirmAdcAttenuation(Guid id, byte attenuation);
     public Task FailAdcAttenuationConfiguration(Guid id, byte attenuation, string reason);
 
-    public Task FailLaneStatusConfiguration(Guid id, byte lane, bool desiredStatus, string reason);
-    public Task FailLaneFrequencyTuning(Guid id, byte lane, byte? bandId, int frequencyInMHz, string reason);
-    public Task FailLaneEntryThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason);
-    public Task FailLaneExitThresholdConfiguration(Guid id, byte lane, ushort threshold, string reason);
-
     /// <summary>
     /// Updates the node's lane count to what the hardware reported, adding any lanes that are new.
     /// </summary>
@@ -55,5 +44,4 @@ public interface INaeTimeNodeCommandHandler
 
     public Task MarkAsConnected(Guid id);
     public Task MarkAsDisconnected(Guid id);
-    public Task ConfirmLaneSetup(Guid timerId, byte laneId, bool isEnabled, byte? bandId, int frequencyInMHz, ushort entryThreshold, ushort exitThreshold);
 }

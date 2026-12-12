@@ -9,60 +9,7 @@
     <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="node-rssi" ChartSeries=_chartSeries HorizontalLines=_horizontalLines MaxValue=ushort.MaxValue></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
 }
 
-@if (_status != null)
-{
-    <div class="d-flex flex-wrap align-center gap-2 mt-1">
-        <MudTooltip Text="@LaneDetectionDisplay.Description(_status.Activity)">
-            <MudChip T="string" Icon="@LaneDetectionDisplay.Icon(_status.Activity)" Color="@LaneDetectionDisplay.Colour(_status.Activity)" Size="Size.Small">@LaneDetectionDisplay.Name(_status.Activity)</MudChip>
-        </MudTooltip>
-        @if (_status.IsLearning)
-        {
-            <MudTooltip Text="No passes seen since the lane was tuned or reset, so the minimum peak height stands in for a typical pass">
-                <MudChip T="string" Color="Color.Secondary" Size="Size.Small" Variant="Variant.Outlined">Learning</MudChip>
-            </MudTooltip>
-        }
-        @if (_status.IsManual)
-        {
-            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Manual thresholds</MudChip>
-        }
-        @if (_status.IsTesting)
-        {
-            <MudChip T="string" Color="Color.Tertiary" Size="Size.Small" Variant="Variant.Outlined">Test detection</MudChip>
-        }
-    </div>
-    <MudSimpleTable Dense="true" Elevation="0" Class="mt-1">
-        <tbody>
-            <tr>
-                <td><MudTooltip Text="RSSI with nothing on the frequency: the lowest the floor has been since the lane was tuned or reset"><span style="color:#9e9e9e">■</span> Empty</MudTooltip></td>
-                <td>@_status.Empty</td>
-                <td><MudTooltip Text="The background RSSI, without passes. More than the powered margin above empty means a drone is on"><span style="color:#1e88e5">■</span> Floor</MudTooltip></td>
-                <td>@_status.Floor <span class="mud-text-secondary">(+@(Math.Max(0, _status.Floor - _status.Empty)))</span></td>
-            </tr>
-            <tr>
-                <td><MudTooltip Text="How much RSSI jitters while steady"><span>Noise</span></MudTooltip></td>
-                <td>@_status.Noise</td>
-                <td><MudTooltip Text="How much RSSI has moved around over the last second. Above the flying level the drone is guessed to be flying"><span>Movement</span></MudTooltip></td>
-                <td>@_status.Movement <span class="mud-text-secondary">(flying above @FlyingLevel())</span></td>
-            </tr>
-            <tr>
-                <td><MudTooltip Text="Typical pass height above the floor: the median of recent passes"><span>Typical pass</span></MudTooltip></td>
-                <td>@(_status.IsLearning ? "learning" : _status.Typical.ToString())</td>
-                <td><MudTooltip Text="Highest RSSI of the pass in progress"><span>Peak</span></MudTooltip></td>
-                <td>@(_status.Peak == 0 ? "-" : _status.Peak.ToString())</td>
-            </tr>
-            <tr>
-                <td><MudTooltip Text="A pass starts when RSSI rises above this"><span style="color:#198754">■</span> Entry</MudTooltip></td>
-                <td>@_status.Entry</td>
-                <td><MudTooltip Text="A pass ends when RSSI falls below this. Automatic: set from each pass's peak, so only shown during a pass"><span style="color:#dc3545">■</span> Exit</MudTooltip></td>
-                <td>@(_status.Exit == 0 ? "-" : _status.Exit.ToString())</td>
-            </tr>
-        </tbody>
-    </MudSimpleTable>
-}
-else
-{
-    <MudText Typo="Typo.caption" Class="mud-text-secondary">No detection status from the node yet (firmware before automatic detection doesn't send it).</MudText>
-}
+<NodeLaneDetectionLevels TimerId="TimerId" LaneId="LaneId" FlyingMovement="FlyingMovementSetting()" />
 
 @if (!Embedded && _peaks.Count > 0)
 {
@@ -93,8 +40,12 @@ else
 
 @if (_lane != null)
 {
-    <MudExpansionPanels Class="mt-2" Elevation="0" Outlined="true">
-        <MudExpansionPanel Text="@($"Detection settings{SettingsState()}")">
+    <MudExpansionPanels Class="mt-2" Elevation="0" Outlined="true" MultiExpansion="true">
+        @* Kept alive so the captures survive the panel being closed *@
+        <MudExpansionPanel Text="Training: suggest settings from the drone off, on and at the gate" KeepContentAlive="true">
+            <NodeLaneTrainingPanel TimerId="TimerId" LaneId="LaneId" Current="CurrentTuning()" OnUse="UseTrainingSuggestion" />
+        </MudExpansionPanel>
+        <MudExpansionPanel Text="@($"Detection settings{SettingsState()}")" @bind-Expanded="_settingsExpanded">
             @if (_resolved != null)
             {
                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-1">
@@ -156,6 +107,10 @@ else
                         <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" OnClick="Relearn">Re-learn</MudButton>
                     </MudTooltip>
                 </div>
+                @if (_notice != null)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">@_notice</MudText>
+                }
             }
         </MudExpansionPanel>
     </MudExpansionPanels>
@@ -198,11 +153,13 @@ else
 
     private NaeTimeNodeLane? _lane;
     private RssiChart? _rssiChart;
-    private LaneDetectionStatus? _status;
+    // Only with a chart of its own: embedded, the levels (NodeLaneDetectionLevels) listen for themselves
+    private RssiListener? _listener;
     private readonly List<LanePeakDetected> _peaks = new();
     private EditableSettings _edit = EditableSettings.From(NodeDetectionSettings.Default);
     private string? _error;
     private string? _sentState;
+    private bool _settingsExpanded;
 
     private readonly List<RssiChart.HorizontalLine> _horizontalLines = new();
 
@@ -275,19 +232,20 @@ else
             _edit = EditableSettings.From(_resolved.Value);
         }
 
-        RssiService.OnRssiReceived += OnRssiReceived;
-        RssiService.OnLaneDetectionReceived += OnLaneDetectionReceived;
-        RssiService.OnLanePeakReceived += OnLanePeakReceived;
-
         _lane = laneConfiguration;
 
-        await RssiService.StartAsync();
+        if (!Embedded)
+        {
+            _listener = RssiService.Listen(RssiSubscription.Lane(LaneId, detection: true), OnBatch);
+        }
 
         await base.OnInitializedAsync();
     }
 
     protected override void OnParametersSet()
     {
+        _listener?.Change(RssiSubscription.Lane(LaneId, detection: true));
+
         // A different pilot on the lane brings their override with them
         if (_profile != null && PilotId != _resolvedPilotId)
         {
@@ -299,9 +257,7 @@ else
 
     public void Dispose()
     {
-        RssiService.OnRssiReceived -= OnRssiReceived;
-        RssiService.OnLaneDetectionReceived -= OnLaneDetectionReceived;
-        RssiService.OnLanePeakReceived -= OnLanePeakReceived;
+        _listener?.Dispose();
     }
 
     private async Task LoadProfileAsync()
@@ -427,72 +383,64 @@ else
         return _lane.Detection.Requested == null || _lane.Detection.Requested == _lane.Detection.Confirmed ? " (on node)" : " (not yet on node)";
     }
 
-    private int FlyingLevel()
+    // The flying movement setting, which the node uses with the noise it measures
+    private ushort FlyingMovementSetting() => _lane?.Detection.Confirmed?.FlyingMovement ?? _edit.FlyingMovement;
+
+    private void OnBatch(RssiBatch batch)
     {
-        // As the node works it out: the flying movement setting, or 3 x noise if that is higher
-        ushort setting = _lane?.Detection.Confirmed?.FlyingMovement ?? _edit.FlyingMovement;
-        return Math.Max(setting, (_status?.Noise ?? 0) * 3);
-    }
+        List<(DateTime UtcTime, float Value)> readings = batch.Readings
+            .Where(x => x.TimerId == TimerId && x.Lane == LaneId)
+            .Select(x => (x.UtcTime, x.Rssi))
+            .ToList();
+        LaneDetectionStatus? levels = batch.Levels.LastOrDefault(x => x.TimerId == TimerId && x.Lane == LaneId);
+        List<LanePeakDetected> peaks = batch.Peaks.Where(x => x.TimerId == TimerId && x.Lane == LaneId).ToList();
 
-    private async void OnRssiReceived(RssiValue rssi)
-    {
-        try
+        if (readings.Count > 0 || levels != null)
         {
-            if (_rssiChart is null || rssi.TimerId != TimerId || rssi.Lane != LaneId)
-            {
-                return;
-            }
-
-            await _rssiChart.AddSeriesValue("rssi", DateTime.Now, rssi.Rssi);
+            _ = DrawAsync(readings, levels);
         }
-        catch
-        {
-            // Ignore JS errors
-        }
-    }
 
-    private async void OnLaneDetectionReceived(LaneDetectionStatus status)
-    {
-        try
+        // The card is only drawn again for new peaks: the levels draw themselves, and the chart is drawn in the browser
+        if (peaks.Count > 0)
         {
-            if (status.TimerId != TimerId || status.Lane != LaneId)
+            foreach (LanePeakDetected peak in peaks)
             {
-                return;
+                _peaks.Insert(0, peak);
             }
-            _status = status;
-
-            if (_rssiChart != null)
+            if (_peaks.Count > _maxPeaks)
             {
-                await _rssiChart.UpdateHorizontalLineValue("empty", status.Empty);
-                await _rssiChart.UpdateHorizontalLineValue("floor", status.Floor);
-                await _rssiChart.UpdateHorizontalLineValue("entry-threshold", status.Entry);
-                // Automatic exit levels only exist during a pass
-                await _rssiChart.ShowHorizontalLine("exit-threshold", status.Exit != 0);
-                if (status.Exit != 0)
-                {
-                    await _rssiChart.UpdateHorizontalLineValue("exit-threshold", status.Exit);
-                }
+                _peaks.RemoveRange(_maxPeaks, _peaks.Count - _maxPeaks);
             }
-            await InvokeAsync(StateHasChanged);
-        }
-        catch
-        {
-            // Ignore JS errors
+            _ = InvokeAsync(StateHasChanged);
         }
     }
 
-    private void OnLanePeakReceived(LanePeakDetected peak)
+    private async Task DrawAsync(List<(DateTime UtcTime, float Value)> readings, LaneDetectionStatus? levels)
     {
-        if (peak.TimerId != TimerId || peak.Lane != LaneId)
+        if (_rssiChart == null)
         {
             return;
         }
-        _peaks.Insert(0, peak);
-        if (_peaks.Count > _maxPeaks)
+        try
         {
-            _peaks.RemoveAt(_peaks.Count - 1);
+            await _rssiChart.AddSeriesValues("rssi", readings);
+            if (levels != null)
+            {
+                await _rssiChart.UpdateHorizontalLineValue("empty", levels.Empty);
+                await _rssiChart.UpdateHorizontalLineValue("floor", levels.Floor);
+                await _rssiChart.UpdateHorizontalLineValue("entry-threshold", levels.Entry);
+                // Automatic exit levels only exist during a pass
+                await _rssiChart.ShowHorizontalLine("exit-threshold", levels.Exit != 0);
+                if (levels.Exit != 0)
+                {
+                    await _rssiChart.UpdateHorizontalLineValue("exit-threshold", levels.Exit);
+                }
+            }
         }
-        _ = InvokeAsync(StateHasChanged);
+        catch
+        {
+            // Ignore JS errors
+        }
     }
 
     private async Task ApplySettings()
@@ -507,6 +455,7 @@ else
         {
             await NaeTimeNodeCommandHandler.RequestLaneDetection(TimerId, LaneId, settings);
             _sentState = "sent";
+            _notice = null;
             if (_lane != null)
             {
                 _lane = _lane with { Detection = _lane.Detection with { Requested = new NaeTimeNodeDetectionSettings(settings.IsAutomatic, settings.EntryPercent, settings.ExitPercent, settings.AcceptPercent, settings.TimingPercent, settings.MinimumPeakHeight, settings.PoweredMargin, settings.FlyingMovement, settings.MergeMilliseconds) } };
@@ -522,6 +471,54 @@ else
     {
         _edit = EditableSettings.From(NodeDetectionSettings.Default);
         _error = null;
+    }
+
+    /// <summary>
+    /// The settings being edited, for training to suggest changes to. Without a tuning profile the manual thresholds aren't edited
+    /// here (they're set straight away), so the lane's own are used.
+    /// </summary>
+    private NaeTimeNodeLaneTuningSettings CurrentTuning()
+    {
+        NaeTimeNodeLaneTuningSettings tuning = _edit.ToTuning();
+        if (_resolved == null && _lane != null)
+        {
+            tuning = tuning with
+            {
+                EntryThreshold = _lane.EntryThreshold.Requested ?? _lane.EntryThreshold.Confirmed ?? tuning.EntryThreshold,
+                ExitThreshold = _lane.ExitThreshold.Requested ?? _lane.ExitThreshold.Confirmed ?? tuning.ExitThreshold,
+            };
+        }
+        return tuning;
+    }
+
+    /// <summary>Puts training's suggestions in the detection settings, to check and then save or apply like any other change.</summary>
+    private async Task UseTrainingSuggestion(NaeTimeNodeLaneTuningSettings suggested)
+    {
+        _edit = EditableSettings.From(suggested);
+        _error = null;
+        _settingsExpanded = true;
+        if (_resolved != null)
+        {
+            _notice = "Training's suggestions are in the settings above: check them, then save them to the profile";
+            return;
+        }
+        if (suggested.IsAutomatic == false)
+        {
+            // Without a profile the manual thresholds are set straight away, as when they're edited
+            try
+            {
+                await EntryThresholdChanged(suggested.EntryThreshold!.Value);
+                await ExitThresholdChanged(suggested.ExitThreshold!.Value);
+            }
+            catch (Exception ex)
+            {
+                _error = $"Couldn't set the thresholds: {ex.Message}";
+                return;
+            }
+            _notice = "Training's thresholds have been set on the timer; its other suggestions are in the settings above: check them, then Apply";
+            return;
+        }
+        _notice = "Training's suggestions are in the settings above: check them, then Apply";
     }
 
     private async Task Relearn()

@@ -56,85 +56,75 @@ public class ImmersionRCProjection : IImmersionRCProjection
             _timers[rename.TimerId] = timer with { Name = rename.Name };
         }
     }
-    private void When(ImmersionRCLapRFLaneEnableRequested enabled)
+
+    // The lanes are created before the LapRF is registered, so there may not be anywhere to put their settings yet
+    private bool TryGetLane(Guid timerId, byte laneId, out ImmersionRCLapRF timer, out ImmersionRCLapRFLane lane)
     {
-        ImmersionRCLapRFLane lane = _timers[enabled.TimerId].Lanes[enabled.Lane];
-
-        _timers[enabled.TimerId].Lanes[enabled.Lane] = lane with { IsEnabled = lane.IsEnabled with { Requested = true, ConfirmedMismatch = false } };
-
-    }
-    private void When(ImmersionRCLapRFLaneDisableRequested disabled)
-    {
-        ImmersionRCLapRFLane lane = _timers[disabled.TimerId].Lanes[disabled.Lane];
-
-        _timers[disabled.TimerId].Lanes[disabled.Lane] = lane with { IsEnabled = lane.IsEnabled with { Requested = false, ConfirmedMismatch = false } };
-
-    }
-    private void When(ImmersionRCLapRFLaneEnabled enabled)
-    {
-        ImmersionRCLapRFLane lane = _timers[enabled.TimerId].Lanes[enabled.Lane];
-
-        _timers[enabled.TimerId].Lanes[enabled.Lane] = lane with { IsEnabled = lane.IsEnabled with { Confirmed = true, ConfirmedMismatch = false } };
-
-    }
-    private void When(ImmersionRCLapRFLaneDisabled disabled)
-    {
-        ImmersionRCLapRFLane lane = _timers[disabled.TimerId].Lanes[disabled.Lane];
-
-        _timers[disabled.TimerId].Lanes[disabled.Lane] = lane with { IsEnabled = lane.IsEnabled with { Confirmed = false, ConfirmedMismatch = false } };
+        if (_timers.TryGetValue(timerId, out ImmersionRCLapRF? found) && laneId < found.Lanes.Length)
+        {
+            timer = found;
+            lane = found.Lanes[laneId];
+            return true;
+        }
+        timer = null!;
+        lane = null!;
+        return false;
     }
 
-    private void When(ImmersionRCLapRFLaneStatusMismatch mismatch)
+    // A value asked for afresh isn't known to be mismatched yet
+    private static RequestableValue<T> Request<T>(RequestableValue<T> value, T? requested)
+        => value with { Requested = requested, ConfirmedMismatch = value.ConfirmedMismatch && EqualityComparer<T?>.Default.Equals(value.Requested, requested) };
+
+    // A value confirmed as it was asked for isn't mismatched any more
+    private static RequestableValue<T> Confirm<T>(RequestableValue<T> value, T? confirmed)
+        => value with { Confirmed = confirmed, ConfirmedMismatch = value.ConfirmedMismatch && !EqualityComparer<T?>.Default.Equals(value.Requested, confirmed) };
+
+    private static RequestableValue<T> Mismatch<T>(RequestableValue<T> value, T? desired, T? actual)
+        => desired is not null && !EqualityComparer<T?>.Default.Equals(desired, actual) ? value with { ConfirmedMismatch = true } : value;
+
+    private void When(ImmersionRCLapRFLaneSettingsRequested e)
     {
-        ImmersionRCLapRFLane lane = _timers[mismatch.TimerId].Lanes[mismatch.Lane];
-        _timers[mismatch.TimerId].Lanes[mismatch.Lane] = lane with { IsEnabled = lane.IsEnabled with { Requested = mismatch.DesiredStatus, ConfirmedMismatch = true, Confirmed = mismatch.ActualStatus } };
+        if (!TryGetLane(e.TimerId, e.Lane, out var timer, out var lane)) return;
+        ImmersionRCLapRFLaneSettings s = e.Settings;
+        timer.Lanes[e.Lane] = lane with
+        {
+            IsEnabled = Request(lane.IsEnabled, s.IsEnabled ?? false),
+            BandId = Request(lane.BandId, s.Frequency?.BandId),
+            FrequencyInMHz = Request(lane.FrequencyInMHz, s.Frequency?.FrequencyInMHz),
+            Gain = Request(lane.Gain, s.Gain),
+            Threshold = Request(lane.Threshold, s.Threshold),
+        };
     }
 
-    private void When(ImmersionRCLapRFLaneFrequencyRequested requested)
+    private void When(ImmersionRCLapRFLaneSettingsConfirmed e)
     {
-        ImmersionRCLapRFLane lane = _timers[requested.TimerId].Lanes[requested.Lane];
-        _timers[requested.TimerId].Lanes[requested.Lane] = lane with { BandId = lane.BandId with { Requested = requested.BandId, ConfirmedMismatch = false }, FrequencyInMHz = lane.FrequencyInMHz with { Requested = requested.FrequencyInMHz, ConfirmedMismatch = false } };
-
-    }
-    private void When(ImmersionRCLapRFLaneFrequencyTuned tuned)
-    {
-        ImmersionRCLapRFLane lane = _timers[tuned.TimerId].Lanes[tuned.Lane];
-        _timers[tuned.TimerId].Lanes[tuned.Lane] = lane with { BandId = lane.BandId with { Confirmed = tuned.BandId, ConfirmedMismatch = false }, FrequencyInMHz = lane.FrequencyInMHz with { Confirmed = tuned.FrequencyInMHz, ConfirmedMismatch = false } };
-    }
-
-    private void When(ImmersionRCLapRFLaneThresholdRequested requested)
-    {
-        ImmersionRCLapRFLane lane = _timers[requested.TimerId].Lanes[requested.Lane];
-        _timers[requested.TimerId].Lanes[requested.Lane] = lane with { Threshold = lane.Threshold with { Requested = requested.Threshold, ConfirmedMismatch = false } };
+        if (!TryGetLane(e.TimerId, e.Lane, out var timer, out var lane)) return;
+        ImmersionRCLapRFLaneSettings s = e.Settings;
+        timer.Lanes[e.Lane] = lane with
+        {
+            IsEnabled = Confirm(lane.IsEnabled, s.IsEnabled ?? false),
+            BandId = Confirm(lane.BandId, s.Frequency?.BandId),
+            FrequencyInMHz = Confirm(lane.FrequencyInMHz, s.Frequency?.FrequencyInMHz),
+            Gain = Confirm(lane.Gain, s.Gain),
+            Threshold = Confirm(lane.Threshold, s.Threshold),
+        };
     }
 
-    private void When(ImmersionRCLapRFLaneThresholdConfigured configured)
+    private void When(ImmersionRCLapRFLaneSettingsMismatch e)
     {
-        ImmersionRCLapRFLane lane = _timers[configured.TimerId].Lanes[configured.Lane];
-        _timers[configured.TimerId].Lanes[configured.Lane] = lane with { Threshold = lane.Threshold with { Confirmed = configured.Threshold, ConfirmedMismatch = false } };
-    }
-
-    private void When(ImmersionRCLapRFLaneThresholdMismatch mismatch)
-    {
-        ImmersionRCLapRFLane lane = _timers[mismatch.TimerId].Lanes[mismatch.Lane];
-        _timers[mismatch.TimerId].Lanes[mismatch.Lane] = lane with { Threshold = lane.Threshold with { Confirmed = mismatch.ActualThreshold, Requested = mismatch.DesiredThreshold, ConfirmedMismatch = true } };
-    }
-
-    private void When(ImmersionRCLapRFLaneGainRequested requested)
-    {
-        ImmersionRCLapRFLane lane = _timers[requested.TimerId].Lanes[requested.Lane];
-        _timers[requested.TimerId].Lanes[requested.Lane] = lane with { Gain = lane.Gain with { Requested = requested.Gain, ConfirmedMismatch = false } };
-    }
-    private void When(ImmersionRCLapRFLaneGainConfigured configured)
-    {
-        ImmersionRCLapRFLane lane = _timers[configured.TimerId].Lanes[configured.Lane];
-        _timers[configured.TimerId].Lanes[configured.Lane] = lane with { Gain = lane.Gain with { Confirmed = configured.Gain, ConfirmedMismatch = false } };
-    }
-
-    private void When(ImmersionRCLapRFLaneGainMismatch mismatch)
-    {
-        ImmersionRCLapRFLane lane = _timers[mismatch.TimerId].Lanes[mismatch.Lane];
-        _timers[mismatch.TimerId].Lanes[mismatch.Lane] = lane with { Gain = lane.Gain with { Confirmed = mismatch.ActualGain, Requested = mismatch.DesiredGain, ConfirmedMismatch = true } };
+        if (!TryGetLane(e.TimerId, e.Lane, out var timer, out var lane)) return;
+        ImmersionRCLapRFLaneSettings desired = e.Desired;
+        ImmersionRCLapRFLaneSettings actual = e.Actual;
+        // A lane's frequency is mismatched by its frequency, whichever band it's said to be from
+        bool frequencyMismatch = desired.Frequency is not null && desired.Frequency.FrequencyInMHz != actual.Frequency?.FrequencyInMHz;
+        timer.Lanes[e.Lane] = lane with
+        {
+            IsEnabled = desired.IsEnabled is bool enabled && enabled != actual.IsEnabled ? lane.IsEnabled with { ConfirmedMismatch = true } : lane.IsEnabled,
+            BandId = frequencyMismatch ? lane.BandId with { ConfirmedMismatch = true } : lane.BandId,
+            FrequencyInMHz = frequencyMismatch ? lane.FrequencyInMHz with { ConfirmedMismatch = true } : lane.FrequencyInMHz,
+            Gain = Mismatch(lane.Gain, desired.Gain, actual.Gain),
+            Threshold = Mismatch(lane.Threshold, desired.Threshold, actual.Threshold),
+        };
     }
 
     private void When(ImmersionRCLapRFTimerConnected connected)
