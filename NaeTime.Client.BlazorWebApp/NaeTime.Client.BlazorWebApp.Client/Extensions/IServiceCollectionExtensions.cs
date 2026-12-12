@@ -18,6 +18,7 @@ public static class IServiceCollectionExtensions
         services.AddScoped<ITrackQueryHandler, TrackQueryClient>();
         services.AddScoped<IRssiQueryHandler, RssiQueryClient>();
         services.AddScoped<IClockSyncQueryHandler, ClockSyncQueryClient>();
+        services.AddScoped<ITuningQueryHandler, TuningQueryClient>();
 
         // Command handlers
         services.AddScoped<IImmersionRCLapRFCommandHandler, ImmersionRCCommandClient>();
@@ -29,6 +30,7 @@ public static class IServiceCollectionExtensions
         services.AddScoped<IELRSBackpackInterfaceCommandHandler, ELRSBackpackInterfaceCommandClient>();
         services.AddScoped<IDetectionCommandHandler, DetectionCommandClient>();
         services.AddScoped<IRssiCommandHandler, RssiCommandClient>();
+        services.AddScoped<ITuningCommandHandler, TuningCommandClient>();
 
         // Hardware
         services.AddScoped<NaeTime.Hardware.Abstractions.INaeTimeNodeProbe, NaeTimeNodeProbeClient>();

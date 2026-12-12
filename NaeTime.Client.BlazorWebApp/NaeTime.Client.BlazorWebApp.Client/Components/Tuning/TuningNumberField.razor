@@ -1,0 +1,22 @@
+@typeparam T where T : struct
+
+@* A tuning value that may not be set here, in which case it inherits a value from the level below *@
+<MudNumericField T="T?" Value="Value" ValueChanged="ValueChanged" Label="@Label" Min="Min" Max="Max"
+                 Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@Inherited?.ToString()"
+                 HelperText="@(Value.HasValue ? "Set here" : $"Inherits {Inherited}")" />
+
+@code {
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+    [Parameter]
+    public T? Value { get; set; }
+    [Parameter]
+    public EventCallback<T?> ValueChanged { get; set; }
+    /// <summary>The value used when it isn't set here.</summary>
+    [Parameter]
+    public T? Inherited { get; set; }
+    [Parameter]
+    public T? Min { get; set; }
+    [Parameter]
+    public T? Max { get; set; }
+}

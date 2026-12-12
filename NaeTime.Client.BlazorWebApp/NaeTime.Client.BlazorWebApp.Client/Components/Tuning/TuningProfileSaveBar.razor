@@ -1,0 +1,115 @@
+@using NaeTime.Query.Abstractions.Models
+
+@* A lane tuner's save buttons while a tuning profile is active: changes are saved into the profile (to the lane, the pilot flying it, or
+   the profile's defaults), which then applies them to the timers. *@
+<div class="d-flex flex-wrap align-center gap-2 mt-2">
+    <MudSelect T="TuningSaveTarget" @bind-Value="_target" Label="Save to" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="max-width:240px">
+        <MudSelectItem Value="TuningSaveTarget.Lane">This timer's lane</MudSelectItem>
+        @if (PilotId.HasValue)
+        {
+            <MudSelectItem Value="TuningSaveTarget.Pilot">@_pilotName (any lane)</MudSelectItem>
+        }
+        <MudSelectItem Value="TuningSaveTarget.ProfileDefault">Profile default (every lane)</MudSelectItem>
+    </MudSelect>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="_busy" OnClick="SaveAsync">Save</MudButton>
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="_busy" OnClick="OnUndo">Undo</MudButton>
+    @if (HasLaneOverride)
+    {
+        <MudTooltip Text="Remove this lane's override, so it uses the profile's defaults">
+            <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" Disabled="_busy" OnClick="() => RunAsync(OnClearLane)">Clear lane</MudButton>
+        </MudTooltip>
+    }
+    @if (HasPilotOverride)
+    {
+        <MudTooltip Text="@($"Remove {_pilotName}'s override from the profile")">
+            <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" Disabled="_busy" OnClick="() => RunAsync(OnClearPilot)">Clear pilot</MudButton>
+        </MudTooltip>
+    }
+    @ChildContent
+</div>
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-1" ShowCloseIcon="true" CloseIconClicked="() => _error = null">@_error</MudAlert>
+}
+else if (Notice != null)
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">@Notice</MudText>
+}
+
+@code {
+    [Parameter]
+    public Guid? PilotId { get; set; }
+    [Parameter]
+    public bool HasLaneOverride { get; set; }
+    [Parameter]
+    public bool HasPilotOverride { get; set; }
+    [Parameter]
+    public EventCallback<TuningSaveTarget> OnSave { get; set; }
+    [Parameter]
+    public EventCallback OnUndo { get; set; }
+    [Parameter]
+    public EventCallback OnClearLane { get; set; }
+    [Parameter]
+    public EventCallback OnClearPilot { get; set; }
+    /// <summary>What happened when it was last saved.</summary>
+    [Parameter]
+    public string? Notice { get; set; }
+    /// <summary>More buttons, after these.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [Inject]
+    private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
+
+    private TuningSaveTarget _target = TuningSaveTarget.Lane;
+    private Guid? _loadedPilotId;
+    private string _pilotName = "The pilot";
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (PilotId == _loadedPilotId)
+        {
+            return;
+        }
+        _loadedPilotId = PilotId;
+        if (!PilotId.HasValue && _target == TuningSaveTarget.Pilot)
+        {
+            _target = TuningSaveTarget.Lane;
+        }
+        if (PilotId.HasValue)
+        {
+            try
+            {
+                _pilotName = TuningText.PilotName(await PilotQueryHandler.GetPilotById(PilotId.Value));
+            }
+            catch
+            {
+                _pilotName = "The pilot";
+            }
+        }
+    }
+
+    private Task SaveAsync() => RunAsync(() => OnSave.InvokeAsync(_target));
+
+    private Task RunAsync(EventCallback callback) => RunAsync(() => callback.InvokeAsync());
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

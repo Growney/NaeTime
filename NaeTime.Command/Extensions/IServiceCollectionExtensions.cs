@@ -15,6 +15,7 @@ public static class IServiceCollectionExtensions
         services.AddTransient<ISessionsCommandHandler, SessionsCommandHandler>();
         services.AddTransient<IELRSBackpackInterfaceCommandHandler, ELRSBackpackInterfaceCommandHandler>();
         services.AddTransient<IDetectionCommandHandler, DetectionCommandHandler>();
+        services.AddTransient<ITuningCommandHandler, TuningCommandHandler>();
         return services;
     }
 }

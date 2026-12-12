@@ -1,4 +1,5 @@
 ﻿@using NaeTime.Client.BlazorWebApp.Client.Services
+@using NaeTime.Client.BlazorWebApp.Client.Components.Tuning
 @using NaeTime.Command.Abstractions
 @using NaeTime.Query.Abstractions.Models
 @implements IDisposable
@@ -94,15 +95,28 @@ else
 {
     <MudExpansionPanels Class="mt-2" Elevation="0" Outlined="true">
         <MudExpansionPanel Text="@($"Detection settings{SettingsState()}")">
-            <MudSwitch T="bool" @bind-Value="_edit.IsAutomatic" Color="Color.Primary" Label="@(_edit.IsAutomatic ? "Automatic: levels follow the floor and recent passes" : "Manual: fixed entry and exit thresholds")" />
+            @if (_resolved != null)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-1">
+                    From the <b>@_profile?.Name</b> tuning profile; each value says where it comes from. Saving puts changes in the profile, which applies them.
+                </MudText>
+            }
+            <MudSwitch T="bool" @bind-Value="_edit.IsAutomatic" Color="Color.Primary" Label="@(Label(_edit.IsAutomatic ? "Automatic: levels follow the floor and recent passes" : "Manual: fixed entry and exit thresholds", x => x.IsAutomatic))" />
 
             @if (_edit.IsAutomatic)
             {
                 <MudGrid Spacing="1">
-                    <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.EntryPercent" Label="Entry %" Min="1" Max="99" HelperText="Pass starts this far from the floor towards a typical peak" /></MudItem>
-                    <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.ExitPercent" Label="Exit %" Min="1" Max="99" HelperText="Pass ends this far back down from its peak, and once below entry" /></MudItem>
-                    <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.AcceptPercent" Label="Accept %" Min="0" Max="100" HelperText="Peaks lower than this much of a typical pass are rejected" /></MudItem>
-                    <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.MinimumPeakHeight" Label="Minimum peak height" Min="1" HelperText="Smallest rise above the floor that counts; used until passes are seen" /></MudItem>
+                    <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.EntryPercent" Label="@Label("Entry %", x => x.EntryPercent)" Min="1" Max="99" HelperText="Pass starts this far from the floor towards a typical peak" /></MudItem>
+                    <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.ExitPercent" Label="@Label("Exit %", x => x.ExitPercent)" Min="1" Max="99" HelperText="Pass ends this far back down from its peak, and once below entry" /></MudItem>
+                    <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.AcceptPercent" Label="@Label("Accept %", x => x.AcceptPercent)" Min="0" Max="100" HelperText="Peaks lower than this much of a typical pass are rejected" /></MudItem>
+                    <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.MinimumPeakHeight" Label="@Label("Minimum peak height", x => x.MinimumPeakHeight)" Min="1" HelperText="Smallest rise above the floor that counts; used until passes are seen" /></MudItem>
+                </MudGrid>
+            }
+            else if (_resolved != null)
+            {
+                <MudGrid Spacing="1">
+                    <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.EntryThreshold" Label="@Label("Entry Threshold", x => x.EntryThreshold)" HelperText="A pass starts when RSSI rises above this" /></MudItem>
+                    <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.ExitThreshold" Label="@Label("Exit Threshold", x => x.ExitThreshold)" HelperText="A pass ends when RSSI falls below this" /></MudItem>
                 </MudGrid>
             }
             else
@@ -114,23 +128,35 @@ else
             }
 
             <MudGrid Spacing="1" Class="mt-1">
-                <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.TimingPercent" Label="Timing %" Min="0" Max="99" HelperText="Pass time = middle of the time within this much of the peak; 0 = the peak" /></MudItem>
-                <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.MergeMilliseconds" Label="Merge (ms)" Min="0" Max="2000" HelperText="Dips shorter than this don't end a pass" /></MudItem>
-                <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.PoweredMargin" Label="Powered margin" Min="0" HelperText="Floor this far above empty = drone on" /></MudItem>
-                <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.FlyingMovement" Label="Flying movement" Min="0" HelperText="Movement above this = drone flying" /></MudItem>
+                <MudItem xs="6"><MudNumericField T="byte" @bind-Value="_edit.TimingPercent" Label="@Label("Timing %", x => x.TimingPercent)" Min="0" Max="99" HelperText="Pass time = middle of the time within this much of the peak; 0 = the peak" /></MudItem>
+                <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.MergeMilliseconds" Label="@Label("Merge (ms)", x => x.MergeMilliseconds)" Min="0" Max="2000" HelperText="Dips shorter than this don't end a pass" /></MudItem>
+                <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.PoweredMargin" Label="@Label("Powered margin", x => x.PoweredMargin)" Min="0" HelperText="Floor this far above empty = drone on" /></MudItem>
+                <MudItem xs="6"><MudNumericField T="ushort" @bind-Value="_edit.FlyingMovement" Label="@Label("Flying movement", x => x.FlyingMovement)" Min="0" HelperText="Movement above this = drone flying" /></MudItem>
             </MudGrid>
 
             @if (_error != null)
             {
                 <MudAlert Severity="Severity.Error" Dense="true" Class="mt-1">@_error</MudAlert>
             }
-            <div class="d-flex flex-wrap gap-2 mt-2">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="ApplySettings">Apply</MudButton>
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="ResetToDefaults">Defaults</MudButton>
-                <MudTooltip Text="Forget the empty channel level, floor and typical pass height and learn them again. Best done with the lane's drone off">
-                    <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" OnClick="Relearn">Re-learn</MudButton>
-                </MudTooltip>
-            </div>
+            @if (_resolved != null)
+            {
+                <TuningProfileSaveBar PilotId="PilotId" HasLaneOverride="_resolved.Timer != null" HasPilotOverride="_resolved.Pilot != null" Notice="@_notice"
+                                      OnSave="SaveToProfile" OnUndo="UndoProfileChanges" OnClearLane="ClearLaneOverride" OnClearPilot="ClearPilotOverride">
+                    <MudTooltip Text="Forget the empty channel level, floor and typical pass height and learn them again. Best done with the lane's drone off">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" OnClick="Relearn">Re-learn</MudButton>
+                    </MudTooltip>
+                </TuningProfileSaveBar>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="ApplySettings">Apply</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="ResetToDefaults">Defaults</MudButton>
+                    <MudTooltip Text="Forget the empty channel level, floor and typical pass height and learn them again. Best done with the lane's drone off">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" OnClick="Relearn">Re-learn</MudButton>
+                    </MudTooltip>
+                </div>
+            }
         </MudExpansionPanel>
     </MudExpansionPanels>
 }
@@ -146,6 +172,9 @@ else
     /// </summary>
     [Parameter]
     public bool Embedded { get; set; }
+    /// <summary>The pilot flying the lane, if any, whose tuning profile override applies to it.</summary>
+    [Parameter]
+    public Guid? PilotId { get; set; }
 
     [Inject]
     private INaeTimeNodeCommandHandler NaeTimeNodeCommandHandler { get; set; } = null!;
@@ -153,6 +182,17 @@ else
     private NaeTime.Query.Abstractions.IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
     [Inject]
     private RssiService RssiService { get; set; } = null!;
+    [Inject]
+    private ITuningQueryHandler TuningQueryHandler { get; set; } = null!;
+    [Inject]
+    private ITuningCommandHandler TuningCommandHandler { get; set; } = null!;
+
+    /// <summary>The active tuning profile, which the lane is tuned from; null when there isn't one and the lane is tuned directly.</summary>
+    private TuningProfile? _profile;
+    /// <summary>What the profile tunes the lane to, and where each value comes from.</summary>
+    private ResolvedTuning<NaeTimeNodeLaneTuningSettings>? _resolved;
+    private Guid? _resolvedPilotId;
+    private string? _notice;
 
     private const int _maxPeaks = 10;
 
@@ -183,6 +223,20 @@ else
         public ushort PoweredMargin { get; set; }
         public ushort FlyingMovement { get; set; }
         public ushort MergeMilliseconds { get; set; }
+        // Only edited here while a tuning profile is active; otherwise the lane's thresholds are set straight away
+        public ushort EntryThreshold { get; set; }
+        public ushort ExitThreshold { get; set; }
+
+        /// <param name="tuning">Every value set, as worked out from a tuning profile.</param>
+        public static EditableSettings From(NaeTimeNodeLaneTuningSettings tuning)
+        {
+            EditableSettings settings = From(tuning.ToDetectionSettings());
+            settings.EntryThreshold = tuning.EntryThreshold!.Value;
+            settings.ExitThreshold = tuning.ExitThreshold!.Value;
+            return settings;
+        }
+
+        public NaeTimeNodeLaneTuningSettings ToTuning() => new(IsAutomatic, EntryPercent, ExitPercent, AcceptPercent, TimingPercent, MinimumPeakHeight, PoweredMargin, FlyingMovement, MergeMilliseconds, EntryThreshold, ExitThreshold);
 
         public static EditableSettings From(NodeDetectionSettings s) => new()
         {
@@ -215,6 +269,12 @@ else
             _edit = EditableSettings.From(detection);
         }
 
+        await LoadProfileAsync();
+        if (_resolved != null)
+        {
+            _edit = EditableSettings.From(_resolved.Value);
+        }
+
         RssiService.OnRssiReceived += OnRssiReceived;
         RssiService.OnLaneDetectionReceived += OnLaneDetectionReceived;
         RssiService.OnLanePeakReceived += OnLanePeakReceived;
@@ -226,11 +286,132 @@ else
         await base.OnInitializedAsync();
     }
 
+    protected override void OnParametersSet()
+    {
+        // A different pilot on the lane brings their override with them
+        if (_profile != null && PilotId != _resolvedPilotId)
+        {
+            Resolve();
+            _edit = EditableSettings.From(_resolved!.Value);
+            _notice = null;
+        }
+    }
+
     public void Dispose()
     {
         RssiService.OnRssiReceived -= OnRssiReceived;
         RssiService.OnLaneDetectionReceived -= OnLaneDetectionReceived;
         RssiService.OnLanePeakReceived -= OnLanePeakReceived;
+    }
+
+    private async Task LoadProfileAsync()
+    {
+        try
+        {
+            _profile = await TuningQueryHandler.GetActiveProfile();
+        }
+        catch (Exception ex)
+        {
+            _profile = null;
+            _error = $"Couldn't read the active tuning profile: {ex.Message}";
+        }
+        Resolve();
+    }
+
+    private void Resolve()
+    {
+        _resolved = _profile?.ResolveNaeTimeNodeLane(TimerId, LaneId, PilotId);
+        _resolvedPilotId = PilotId;
+    }
+
+    /// <summary>The name of a setting, with where its value comes from while a tuning profile is active.</summary>
+    private string Label(string name, Func<NaeTimeNodeLaneTuningSettings, object?> value)
+        => _resolved == null ? name : $"{name} · {TuningText.Source(_resolved.SourceOf(value))}";
+
+    /// <summary>Saves what was changed into the active profile, at <paramref name="target"/>'s level; the profile then applies it.</summary>
+    private async Task SaveToProfile(TuningSaveTarget target)
+    {
+        if (_profile == null || _resolved == null)
+        {
+            return;
+        }
+
+        NaeTimeNodeLaneTuningSettings edited = _edit.ToTuning();
+        string? error = edited.ToCommand().GetValidationError();
+        if (error != null)
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        NaeTimeNodeLaneTuningSettings changes = edited.ChangedFrom(_resolved.Value);
+        if (changes.IsEmpty)
+        {
+            _notice = "Nothing has changed";
+            return;
+        }
+
+        switch (target)
+        {
+            case TuningSaveTarget.Lane:
+                await TuningCommandHandler.SetNaeTimeNodeLaneOverride(_profile.Id, TimerId, LaneId, changes.Over(_resolved.Timer ?? NaeTimeNodeLaneTuningSettings.Empty).ToCommand());
+                break;
+            case TuningSaveTarget.Pilot when PilotId.HasValue:
+                await TuningCommandHandler.SetNaeTimeNodePilotOverride(_profile.Id, PilotId.Value, changes.Over(_resolved.Pilot ?? NaeTimeNodeLaneTuningSettings.Empty).ToCommand());
+                break;
+            case TuningSaveTarget.ProfileDefault:
+                await TuningCommandHandler.SetNaeTimeNodeLaneDefaults(_profile.Id, changes.Over(_resolved.ProfileDefault).ToCommand());
+                break;
+            default:
+                return;
+        }
+
+        await ReloadProfileAsync();
+
+        // Values set at a higher level than the one saved to (e.g. by the pilot) still win on this lane
+        NaeTimeNodeLaneTuningSettings overridden = edited.ChangedFrom(_resolved!.Value);
+        _notice = overridden.IsEmpty
+            ? "Saved to the profile, which is applying it to the timer"
+            : $"Saved, but a higher level (the lane or pilot) still sets these on this lane, so they don't apply here: {TuningText.Describe(overridden)}";
+    }
+
+    private async Task ClearLaneOverride()
+    {
+        if (_profile != null)
+        {
+            await TuningCommandHandler.ClearNaeTimeNodeLaneOverride(_profile.Id, TimerId, LaneId);
+            await ReloadProfileAsync();
+            _notice = "Cleared this lane's override";
+        }
+    }
+
+    private async Task ClearPilotOverride()
+    {
+        if (_profile != null && PilotId.HasValue)
+        {
+            await TuningCommandHandler.ClearNaeTimeNodePilotOverride(_profile.Id, PilotId.Value);
+            await ReloadProfileAsync();
+            _notice = "Cleared the pilot's override";
+        }
+    }
+
+    private void UndoProfileChanges()
+    {
+        if (_resolved != null)
+        {
+            _edit = EditableSettings.From(_resolved.Value);
+            _notice = null;
+        }
+    }
+
+    /// <summary>Reads the profile again after changing it, and shows what the lane is now tuned to.</summary>
+    private async Task ReloadProfileAsync()
+    {
+        await LoadProfileAsync();
+        if (_resolved != null)
+        {
+            _edit = EditableSettings.From(_resolved.Value);
+        }
+        _sentState = "saved to profile";
     }
 
     private string SettingsState()

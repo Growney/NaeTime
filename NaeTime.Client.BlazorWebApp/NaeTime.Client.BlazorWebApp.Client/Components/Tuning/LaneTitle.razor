@@ -1,0 +1,20 @@
+@* The title of a lane in a tuning profile: its number and what its override sets *@
+<div class="d-flex align-center gap-2">
+    <MudText Typo="Typo.body1">Lane @Lane</MudText>
+    @if (Summary is null)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">Profile defaults</MudText>
+    }
+    else
+    {
+        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">@Summary</MudChip>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public byte Lane { get; set; }
+    /// <summary>What the lane's override sets, or null if it doesn't have one.</summary>
+    [Parameter]
+    public string? Summary { get; set; }
+}

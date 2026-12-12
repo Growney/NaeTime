@@ -1,0 +1,184 @@
+@page "/tuning"
+@using NaeTime.Query.Abstractions.Models
+
+<MudText Typo="Typo.h5" Class="mb-1">Tuning profiles</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    A profile holds how every timer is tuned for a set of conditions, such as indoors or outdoors: defaults for each type of timer,
+    overrides for particular timers and lanes, and overrides for pilots that apply to whichever lane they fly. The active profile is
+    applied to the timers straight away and whenever anything in it changes. With no profile active, lanes keep whatever they're tuned to.
+</MudText>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2" ShowCloseIcon="true" CloseIconClicked="() => _error = null">@_error</MudAlert>
+}
+
+<div class="d-flex align-center gap-2 mb-4">
+    <MudTextField T="string" @bind-Value="_newName" Label="New profile" Placeholder="e.g. Indoors" Variant="Variant.Outlined" Margin="Margin.Dense"
+                  Immediate="true" OnKeyUp="NewNameKeyUp" Style="max-width:320px" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Disabled="string.IsNullOrWhiteSpace(_newName) || _busy" OnClick="CreateAsync">Create</MudButton>
+</div>
+
+@if (_profiles is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_profiles.Count == 0)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No profiles yet.</MudText>
+}
+else
+{
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th></th>
+                <th style="width:1%"></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (TuningProfileSummary profile in _profiles)
+            {
+                TuningProfileSummary thisProfile = profile;
+                <tr>
+                    <td style="cursor:pointer" @onclick="() => Edit(thisProfile.Id)">@profile.Name</td>
+                    <td>
+                        @if (profile.IsActive)
+                        {
+                            <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.CheckCircle">Active</MudChip>
+                        }
+                    </td>
+                    <td>
+                        <div class="d-flex gap-1" style="white-space:nowrap">
+                            @if (profile.IsActive)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="_busy" OnClick="DeactivateAsync">Deactivate</MudButton>
+                            }
+                            else
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="_busy" OnClick="() => ActivateAsync(thisProfile.Id)">Activate</MudButton>
+                            }
+                            <MudTooltip Text="Edit">
+                                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" OnClick="() => Edit(thisProfile.Id)" />
+                            </MudTooltip>
+                            <MudTooltip Text="Make a copy">
+                                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" Disabled="_busy" OnClick="() => CopyAsync(thisProfile)" />
+                            </MudTooltip>
+                            @if (!profile.IsActive)
+                            {
+                                @if (_confirmDeleteId == profile.Id)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Error" Disabled="_busy" OnClick="() => DeleteAsync(thisProfile.Id)">Delete?</MudButton>
+                                }
+                                else
+                                {
+                                    <MudTooltip Text="Delete">
+                                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="() => _confirmDeleteId = thisProfile.Id" />
+                                    </MudTooltip>
+                                }
+                            }
+                        </div>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+}
+
+@code {
+    [Inject]
+    private ITuningQueryHandler TuningQueryHandler { get; set; } = null!;
+    [Inject]
+    private ITuningCommandHandler TuningCommandHandler { get; set; } = null!;
+    [Inject]
+    private NavigationManager NavigationManager { get; set; } = null!;
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = null!;
+
+    private List<TuningProfileSummary>? _profiles;
+    private string? _newName;
+    private Guid? _confirmDeleteId;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _profiles = (await TuningQueryHandler.GetProfiles()).ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load the tuning profiles: {ex.Message}";
+        }
+    }
+
+    private void Edit(Guid id) => NavigationManager.NavigateTo($"/tuning/{id}");
+
+    private async Task NewNameKeyUp(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && !string.IsNullOrWhiteSpace(_newName))
+        {
+            await CreateAsync();
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        Guid id = Guid.NewGuid();
+        if (await RunAsync(() => TuningCommandHandler.CreateProfile(id, _newName!.Trim())))
+        {
+            _newName = null;
+            Edit(id);
+        }
+    }
+
+    private async Task CopyAsync(TuningProfileSummary profile)
+    {
+        if (await RunAsync(() => TuningCommandHandler.CopyProfile(profile.Id, Guid.NewGuid(), $"{profile.Name} copy")))
+        {
+            Snackbar.Add($"Copied {profile.Name}", Severity.Success);
+        }
+    }
+
+    private async Task ActivateAsync(Guid id)
+    {
+        if (await RunAsync(() => TuningCommandHandler.ActivateProfile(id)))
+        {
+            Snackbar.Add($"{_profiles?.FirstOrDefault(x => x.Id == id)?.Name} is now applied to the timers", Severity.Success);
+        }
+    }
+
+    private Task DeactivateAsync() => RunAsync(TuningCommandHandler.DeactivateProfile);
+
+    private Task DeleteAsync(Guid id) => RunAsync(() => TuningCommandHandler.DeleteProfile(id));
+
+    /// <returns>True if it worked.</returns>
+    private async Task<bool> RunAsync(Func<Task> command)
+    {
+        _busy = true;
+        _confirmDeleteId = null;
+        try
+        {
+            await command();
+            _error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            return false;
+        }
+        finally
+        {
+            _busy = false;
+            await LoadAsync();
+        }
+    }
+}

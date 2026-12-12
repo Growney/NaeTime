@@ -1,0 +1,95 @@
+@typeparam T where T : class
+
+@* Edits one set of tuning values in a profile (its defaults, or a timer, lane or pilot override) and saves it *@
+<div>
+    @Fields(_draft)
+    <div class="d-flex flex-wrap align-center gap-2 mt-2">
+        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="!IsChanged || _busy" OnClick="SaveAsync">Save</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="!IsChanged || _busy" OnClick="Undo">Undo</MudButton>
+        @if (OnClear.HasDelegate && Saved != null && !Equals(Saved, Empty))
+        {
+            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning" Disabled="_busy" OnClick="ClearAsync">@ClearText</MudButton>
+        }
+        @if (_error != null)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Error">@_error</MudText>
+        }
+    </div>
+</div>
+
+@code {
+    public sealed class Draft
+    {
+        public required T Value { get; set; }
+    }
+
+    /// <summary>What's saved: null when there's no override.</summary>
+    [Parameter]
+    public T? Saved { get; set; }
+    /// <summary>Nothing set, which is where a new override starts.</summary>
+    [Parameter, EditorRequired]
+    public T Empty { get; set; } = null!;
+    /// <summary>The fields, bound to the draft's value.</summary>
+    [Parameter, EditorRequired]
+    public RenderFragment<Draft> Fields { get; set; } = null!;
+    [Parameter]
+    public EventCallback<T> OnSave { get; set; }
+    /// <summary>Removes what's saved; the clear button is only shown when this is set.</summary>
+    [Parameter]
+    public EventCallback OnClear { get; set; }
+    [Parameter]
+    public string ClearText { get; set; } = "Clear";
+
+    private Draft _draft = null!;
+    private T? _lastSaved;
+    private bool _initialised;
+    private bool _busy;
+    private string? _error;
+
+    private bool IsChanged => !Equals(_draft.Value, Saved ?? Empty);
+
+    protected override void OnParametersSet()
+    {
+        // Start again from what's saved whenever that changes
+        if (!_initialised || !Equals(_lastSaved, Saved))
+        {
+            _draft = new Draft { Value = Saved ?? Empty };
+            _lastSaved = Saved;
+            _initialised = true;
+        }
+    }
+
+    private void Undo()
+    {
+        _draft.Value = Saved ?? Empty;
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        await RunAsync(() => OnSave.InvokeAsync(_draft.Value));
+    }
+
+    private async Task ClearAsync()
+    {
+        await RunAsync(() => OnClear.InvokeAsync());
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -22,6 +22,8 @@ public static class Endpoints
         application.MapDetectionCommandHandlerEndpoints();
         application.MapRssiEndpoints();
         application.MapClockSyncEndpoints();
+        application.MapTuningCommandHandlerEndpoints();
+        application.MapTuningQueryHandlerEndpoints();
 
         return application;
     }

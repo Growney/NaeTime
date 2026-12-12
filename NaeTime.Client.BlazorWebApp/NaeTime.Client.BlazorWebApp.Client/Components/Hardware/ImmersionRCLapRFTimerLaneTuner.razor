@@ -1,13 +1,28 @@
 ﻿@using NaeTime.Client.BlazorWebApp.Client.Services
+@using NaeTime.Client.BlazorWebApp.Client.Components.Tuning
 @using NaeTime.Query.Abstractions.Models
 @implements IDisposable
 
 <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="lapRF-rssi" ChartSeries=_chartSeries HorizontalLines=_horizontalLines MaxValue="1000"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
 
-@if(_lane != null)
+@if (_lane != null && _resolved != null)
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+        From the <b>@_profile?.Name</b> tuning profile; each value says where it comes from. Saving puts changes in the profile, which applies them.
+    </MudText>
+    <MudNumericField Label="@Label("Threshold", x => x.Threshold)" T="float" @bind-Value="_editThreshold" Min="0"></MudNumericField>
+    <MudNumericField Label="@Label("Gain", x => x.Gain)" T="ushort" @bind-Value="_editGain"></MudNumericField>
+    <TuningProfileSaveBar PilotId="PilotId" HasLaneOverride="_resolved.Timer != null" HasPilotOverride="_resolved.Pilot != null" Notice="@_notice"
+                          OnSave="SaveToProfile" OnUndo="UndoProfileChanges" OnClearLane="ClearLaneOverride" OnClearPilot="ClearPilotOverride" />
+}
+else if (_lane != null)
 {
     <MudNumericField Label="Threshold" T="float" Value="_lane.Threshold.Requested ?? _lane.Threshold.Confirmed ?? 800" ValueChanged="ThresholdChanged"></MudNumericField>
     <MudNumericField Label="Gain" T="ushort" Value="_lane.Gain.Requested ?? _lane.Gain.Confirmed ?? 59" ValueChanged="GainChanged"></MudNumericField>
+}
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-1">@_error</MudAlert>
 }
 
 @code {
@@ -15,6 +30,9 @@
     public Guid TimerId { get; set; }
     [Parameter]
     public byte LaneId { get; set; }
+    /// <summary>The pilot flying the lane, if any, whose tuning profile override applies to it.</summary>
+    [Parameter]
+    public Guid? PilotId { get; set; }
 
     [Inject]
     private NaeTime.Command.Abstractions.IImmersionRCLapRFCommandHandler ImmersionRCLapRFCommandHandler { get; set; } = null!;
@@ -22,6 +40,20 @@
     private NaeTime.Query.Abstractions.IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
     [Inject]
     private RssiService RssiService { get; set; } = null!;
+    [Inject]
+    private ITuningQueryHandler TuningQueryHandler { get; set; } = null!;
+    [Inject]
+    private ITuningCommandHandler TuningCommandHandler { get; set; } = null!;
+
+    /// <summary>The active tuning profile, which the lane is tuned from; null when there isn't one and the lane is tuned directly.</summary>
+    private TuningProfile? _profile;
+    /// <summary>What the profile tunes the lane to, and where each value comes from.</summary>
+    private ResolvedTuning<ImmersionRCLapRFLaneTuningSettings>? _resolved;
+    private Guid? _resolvedPilotId;
+    private float _editThreshold;
+    private ushort _editGain;
+    private string? _notice;
+    private string? _error;
 
     private NaeTime.Query.Abstractions.Models.ImmersionRCLapRFLane? _lane;
 
@@ -43,6 +75,8 @@
         RssiService.OnRssiReceived += OnRssiReceived;
 
         _lane = laneConfiguration;
+
+        await LoadProfileAsync();
 
         await RssiService.StartAsync();
 
@@ -96,5 +130,132 @@
         }
         await ImmersionRCLapRFCommandHandler.RequestLaneGain(TimerId, LaneId, newGain);
         _lane = _lane with { Gain = _lane.Gain with { Requested = newGain } };
+    }
+
+    protected override void OnParametersSet()
+    {
+        // A different pilot on the lane brings their override with them
+        if (_profile != null && PilotId != _resolvedPilotId)
+        {
+            Resolve();
+            ResetEdit();
+            _notice = null;
+        }
+    }
+
+    private async Task LoadProfileAsync()
+    {
+        try
+        {
+            _profile = await TuningQueryHandler.GetActiveProfile();
+        }
+        catch (Exception ex)
+        {
+            _profile = null;
+            _error = $"Couldn't read the active tuning profile: {ex.Message}";
+        }
+        Resolve();
+        ResetEdit();
+    }
+
+    private void Resolve()
+    {
+        _resolved = _profile?.ResolveImmersionRCLapRFLane(TimerId, LaneId, PilotId);
+        _resolvedPilotId = PilotId;
+    }
+
+    private void ResetEdit()
+    {
+        if (_resolved != null)
+        {
+            _editThreshold = _resolved.Value.Threshold!.Value;
+            _editGain = _resolved.Value.Gain!.Value;
+        }
+    }
+
+    /// <summary>The name of a setting, with where its value comes from.</summary>
+    private string Label(string name, Func<ImmersionRCLapRFLaneTuningSettings, object?> value)
+        => _resolved == null ? name : $"{name} · {TuningText.Source(_resolved.SourceOf(value))}";
+
+    /// <summary>Saves what was changed into the active profile, at <paramref name="target"/>'s level; the profile then applies it.</summary>
+    private async Task SaveToProfile(TuningSaveTarget target)
+    {
+        if (_profile == null || _resolved == null)
+        {
+            return;
+        }
+
+        ImmersionRCLapRFLaneTuningSettings edited = new(_editGain, _editThreshold);
+        string? error = edited.ToCommand().GetValidationError();
+        if (error != null)
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        ImmersionRCLapRFLaneTuningSettings changes = edited.ChangedFrom(_resolved.Value);
+        if (changes.IsEmpty)
+        {
+            _notice = "Nothing has changed";
+            return;
+        }
+
+        switch (target)
+        {
+            case TuningSaveTarget.Lane:
+                await TuningCommandHandler.SetImmersionRCLapRFLaneOverride(_profile.Id, TimerId, LaneId, changes.Over(_resolved.Timer ?? ImmersionRCLapRFLaneTuningSettings.Empty).ToCommand());
+                break;
+            case TuningSaveTarget.Pilot when PilotId.HasValue:
+                await TuningCommandHandler.SetImmersionRCLapRFPilotOverride(_profile.Id, PilotId.Value, changes.Over(_resolved.Pilot ?? ImmersionRCLapRFLaneTuningSettings.Empty).ToCommand());
+                break;
+            case TuningSaveTarget.ProfileDefault:
+                await TuningCommandHandler.SetImmersionRCLapRFLaneDefaults(_profile.Id, changes.Over(_resolved.ProfileDefault).ToCommand());
+                break;
+            default:
+                return;
+        }
+
+        await ReloadProfileAsync();
+
+        // Values set at a higher level than the one saved to (e.g. by the pilot) still win on this lane
+        ImmersionRCLapRFLaneTuningSettings overridden = edited.ChangedFrom(_resolved!.Value);
+        _notice = overridden.IsEmpty
+            ? "Saved to the profile, which is applying it to the timer"
+            : $"Saved, but a higher level (the lane or pilot) still sets these on this lane, so they don't apply here: {TuningText.Describe(overridden)}";
+    }
+
+    private async Task ClearLaneOverride()
+    {
+        if (_profile != null)
+        {
+            await TuningCommandHandler.ClearImmersionRCLapRFLaneOverride(_profile.Id, TimerId, LaneId);
+            await ReloadProfileAsync();
+            _notice = "Cleared this lane's override";
+        }
+    }
+
+    private async Task ClearPilotOverride()
+    {
+        if (_profile != null && PilotId.HasValue)
+        {
+            await TuningCommandHandler.ClearImmersionRCLapRFPilotOverride(_profile.Id, PilotId.Value);
+            await ReloadProfileAsync();
+            _notice = "Cleared the pilot's override";
+        }
+    }
+
+    private void UndoProfileChanges()
+    {
+        ResetEdit();
+        _notice = null;
+    }
+
+    /// <summary>Reads the profile again after changing it, and shows what the lane is now tuned to.</summary>
+    private async Task ReloadProfileAsync()
+    {
+        await LoadProfileAsync();
+        if (_resolved?.Value.Threshold is float threshold && _rssiChart != null)
+        {
+            await _rssiChart.UpdateHorizontalLineValue("threshold", (int)threshold);
+        }
     }
 }

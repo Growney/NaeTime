@@ -1,0 +1,90 @@
+@using NaeTime.Query.Abstractions.Models
+
+@* The app bar's tuning profile switcher: shows the active profile, and changes it *@
+<MudTooltip Text="Tuning profile applied to the timers">
+    <MudMenu Label="@(_active?.Name ?? "No tuning profile")" StartIcon="@Icons.Material.Filled.Tune" Color="Color.Inherit" Variant="Variant.Text"
+             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" OpenChanged="OpenChanged">
+        @foreach (TuningProfileSummary profile in _profiles)
+        {
+            TuningProfileSummary thisProfile = profile;
+            <MudMenuItem Icon="@(profile.IsActive ? Icons.Material.Filled.Check : null)" OnClick="() => ActivateAsync(thisProfile)">@profile.Name</MudMenuItem>
+        }
+        @if (_active != null)
+        {
+            <MudMenuItem Icon="@Icons.Material.Filled.Close" OnClick="DeactivateAsync">No profile</MudMenuItem>
+        }
+        @if (_profiles.Count > 0)
+        {
+            <MudDivider />
+        }
+        <MudMenuItem Icon="@Icons.Material.Filled.Settings" Href="/tuning">Manage profiles</MudMenuItem>
+    </MudMenu>
+</MudTooltip>
+
+@code {
+    [Inject]
+    private ITuningQueryHandler TuningQueryHandler { get; set; } = null!;
+    [Inject]
+    private ITuningCommandHandler TuningCommandHandler { get; set; } = null!;
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = null!;
+
+    private List<TuningProfileSummary> _profiles = [];
+    private TuningProfileSummary? _active;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    // Read again each time it's opened, in case the profiles were changed elsewhere
+    private async Task OpenChanged(bool isOpen)
+    {
+        if (isOpen)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _profiles = (await TuningQueryHandler.GetProfiles()).ToList();
+            _active = _profiles.FirstOrDefault(x => x.IsActive);
+        }
+        catch
+        {
+            // Not worth interrupting anything for; it's read again when the menu opens
+        }
+    }
+
+    private async Task ActivateAsync(TuningProfileSummary profile)
+    {
+        if (profile.IsActive)
+        {
+            return;
+        }
+        try
+        {
+            await TuningCommandHandler.ActivateProfile(profile.Id);
+            Snackbar.Add($"{profile.Name} is now applied to the timers", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Couldn't change the tuning profile: {ex.Message}", Severity.Error);
+        }
+        await LoadAsync();
+    }
+
+    private async Task DeactivateAsync()
+    {
+        try
+        {
+            await TuningCommandHandler.DeactivateProfile();
+            Snackbar.Add("No tuning profile is applied; the timers keep how they're tuned", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Couldn't change the tuning profile: {ex.Message}", Severity.Error);
+        }
+        await LoadAsync();
+    }
+}

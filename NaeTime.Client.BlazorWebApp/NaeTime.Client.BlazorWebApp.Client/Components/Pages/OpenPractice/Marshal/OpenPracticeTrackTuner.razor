@@ -99,11 +99,11 @@
                         </div>
                         @if (stored?.Type.HasFlag(DetectorType.ImmersionRC) == true)
                         {
-                            <ImmersionRCLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" />
+                            <ImmersionRCLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" PilotId="LanePilotId()" />
                         }
                         else if (stored?.Type.HasFlag(DetectorType.NaeTime) == true)
                         {
-                            <NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" />
+                            <NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()" />
                         }
                         else
                         {
@@ -402,6 +402,9 @@
             await _view.CentreOnAsync(RssiTimeline.FromMs(_timeline.Place(peak.TimerId, peak.HardwareTime, peak.ClockEpoch, peak.PassUtcTime)));
         }
     }
+
+    /// <summary>The pilot flying the selected lane, whose tuning profile override applies to it.</summary>
+    private Guid? LanePilotId() => _session?.Lanes.FirstOrDefault(x => x.Lane == _lane)?.PilotId;
 
     private string GetSummary()
     {

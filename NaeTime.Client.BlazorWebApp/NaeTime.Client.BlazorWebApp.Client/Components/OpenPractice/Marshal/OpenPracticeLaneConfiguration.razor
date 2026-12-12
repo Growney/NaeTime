@@ -184,11 +184,11 @@
             </div>
             @if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.ImmersionRC))
             {
-                <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.ImmersionRCLapRFTimerLaneTuner TimerId=detectorId LaneId=LaneId></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.ImmersionRCLapRFTimerLaneTuner>
+                <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.ImmersionRCLapRFTimerLaneTuner TimerId=detectorId LaneId=LaneId PilotId="_lane.PilotId"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.ImmersionRCLapRFTimerLaneTuner>
             }
             else if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.NaeTime))
             {
-                <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId=detectorId LaneId=LaneId></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner>
+                <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId=detectorId LaneId=LaneId PilotId="_lane.PilotId"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner>
             }
         </MudPaper>
     }

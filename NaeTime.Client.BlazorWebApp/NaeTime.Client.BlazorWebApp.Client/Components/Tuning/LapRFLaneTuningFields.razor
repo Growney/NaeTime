@@ -1,0 +1,19 @@
+@using NaeTime.Query.Abstractions.Models
+
+@* The ImmersionRC LapRF lane values at one level of a tuning profile. Values left empty inherit from the level below. *@
+<MudGrid Spacing="1">
+    <MudItem xs="6" md="3"><TuningNumberField T="ushort" Label="Gain" Value="Value.Gain" ValueChanged="v => Set(Value with { Gain = v })" Inherited="Inherited.Gain" /></MudItem>
+    <MudItem xs="6" md="3"><TuningNumberField T="float" Label="Threshold" Value="Value.Threshold" ValueChanged="v => Set(Value with { Threshold = v })" Inherited="Inherited.Threshold" Min="0" /></MudItem>
+</MudGrid>
+
+@code {
+    [Parameter, EditorRequired]
+    public ImmersionRCLapRFLaneTuningSettings Value { get; set; } = ImmersionRCLapRFLaneTuningSettings.Empty;
+    [Parameter]
+    public EventCallback<ImmersionRCLapRFLaneTuningSettings> ValueChanged { get; set; }
+    /// <summary>The values used for any that aren't set here.</summary>
+    [Parameter, EditorRequired]
+    public ImmersionRCLapRFLaneTuningSettings Inherited { get; set; } = ImmersionRCLapRFLaneTuningSettings.BuiltIn;
+
+    private Task Set(ImmersionRCLapRFLaneTuningSettings value) => ValueChanged.InvokeAsync(value);
+}

@@ -1,0 +1,31 @@
+@using NaeTime.Query.Abstractions.Models
+
+@* The values for a whole NaeTime node at one level of a tuning profile. Values left empty inherit from the level below. *@
+<MudGrid Spacing="1">
+    <MudItem xs="12" sm="6">
+        <MudSelect T="string" Value="@(Value.AdcAttenuation?.ToString() ?? InheritKey)" ValueChanged="AttenuationChanged" Label="RSSI ADC attenuation"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                   HelperText="@(Value.AdcAttenuation.HasValue ? "Set here. Higher stops a strong signal saturating, at the cost of resolution" : $"Inherits {TuningText.AdcAttenuation(Inherited.AdcAttenuation)}")">
+            <MudSelectItem Value="@InheritKey">Inherit (@TuningText.AdcAttenuation(Inherited.AdcAttenuation))</MudSelectItem>
+            @foreach ((byte value, string label) in TuningText.AdcAttenuations)
+            {
+                <MudSelectItem Value="@value.ToString()">@label</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private const string InheritKey = "inherit";
+
+    [Parameter, EditorRequired]
+    public NaeTimeNodeTuningSettings Value { get; set; } = NaeTimeNodeTuningSettings.Empty;
+    [Parameter]
+    public EventCallback<NaeTimeNodeTuningSettings> ValueChanged { get; set; }
+    /// <summary>The values used for any that aren't set here.</summary>
+    [Parameter, EditorRequired]
+    public NaeTimeNodeTuningSettings Inherited { get; set; } = NaeTimeNodeTuningSettings.BuiltIn;
+
+    private Task AttenuationChanged(string key)
+        => ValueChanged.InvokeAsync(Value with { AdcAttenuation = byte.TryParse(key, out byte attenuation) ? attenuation : null });
+}

@@ -1,0 +1,352 @@
+@page "/tuning/{Id:guid}"
+@using NaeTime.Query.Abstractions.Models
+@using NaeTime.Client.BlazorWebApp.Client.Components.Tuning
+
+<div class="d-flex align-center flex-wrap gap-2 mb-2">
+    <MudTooltip Text="All profiles">
+        <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="/tuning" />
+    </MudTooltip>
+    <MudText Typo="Typo.h5" Class="flex-grow-1">@(_profile?.Name ?? "Tuning profile")</MudText>
+    @if (_profile != null)
+    {
+        @if (_profile.IsActive)
+        {
+            <MudChip T="string" Color="Color.Success" Icon="@Icons.Material.Filled.CheckCircle">Active: applied to the timers</MudChip>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="ActivateAsync">Activate</MudButton>
+        }
+    }
+</div>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2" ShowCloseIcon="true" CloseIconClicked="() => _error = null">@_error</MudAlert>
+}
+
+@if (_profile is null)
+{
+    @if (_loaded)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true">This tuning profile doesn't exist.</MudAlert>
+    }
+    else
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+}
+else
+{
+    <div class="d-flex align-center gap-2 mb-2">
+        <MudTextField T="string" @bind-Value="_name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Style="max-width:320px" />
+        <MudButton Variant="Variant.Outlined" Disabled="_busy || string.IsNullOrWhiteSpace(_name) || _name.Trim() == _profile.Name" OnClick="RenameAsync">Rename</MudButton>
+    </div>
+
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+        Each value comes from the highest level that sets it: a pilot's override, then the timer lane's (or timer's), then the profile's
+        defaults, then the timer's built-in defaults. Leave a value empty to inherit it.
+    </MudText>
+
+    <MudTabs Outlined="true" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-3">
+        <MudTabPanel Text="Defaults">
+            <MudText Typo="Typo.h6">NaeTime node lanes</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Every lane of every NaeTime node, unless a lane or pilot override sets it.</MudText>
+            <TuningEditor T="NaeTimeNodeLaneTuningSettings" Saved="_profile.NaeTimeNodeLaneDefaults" Empty="NaeTimeNodeLaneTuningSettings.Empty" OnSave="SaveNodeLaneDefaults"
+                          OnClear="() => SaveNodeLaneDefaults(NaeTimeNodeLaneTuningSettings.Empty)" ClearText="Use built-in defaults">
+                <Fields Context="draft"><NodeLaneTuningFields @bind-Value="draft.Value" Inherited="NaeTimeNodeLaneTuningSettings.BuiltIn" /></Fields>
+            </TuningEditor>
+
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.h6">NaeTime nodes</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Every NaeTime node as a whole, unless a timer override sets it.</MudText>
+            <TuningEditor T="NaeTimeNodeTuningSettings" Saved="_profile.NaeTimeNodeDefaults" Empty="NaeTimeNodeTuningSettings.Empty" OnSave="SaveNodeDefaults"
+                          OnClear="() => SaveNodeDefaults(NaeTimeNodeTuningSettings.Empty)" ClearText="Use built-in defaults">
+                <Fields Context="draft"><NodeTuningFields @bind-Value="draft.Value" Inherited="NaeTimeNodeTuningSettings.BuiltIn" /></Fields>
+            </TuningEditor>
+
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.h6">ImmersionRC LapRF lanes</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Every lane of every LapRF, unless a lane or pilot override sets it.</MudText>
+            <TuningEditor T="ImmersionRCLapRFLaneTuningSettings" Saved="_profile.ImmersionRCLapRFLaneDefaults" Empty="ImmersionRCLapRFLaneTuningSettings.Empty" OnSave="SaveLapRFLaneDefaults"
+                          OnClear="() => SaveLapRFLaneDefaults(ImmersionRCLapRFLaneTuningSettings.Empty)" ClearText="Use built-in defaults">
+                <Fields Context="draft"><LapRFLaneTuningFields @bind-Value="draft.Value" Inherited="ImmersionRCLapRFLaneTuningSettings.BuiltIn" /></Fields>
+            </TuningEditor>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Timers">
+            @if (_detectors.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">There are no timers.</MudText>
+            }
+            <MudExpansionPanels MultiExpansion="true" Elevation="0" Outlined="true">
+                @foreach (Detector detector in _detectors)
+                {
+                    Detector thisDetector = detector;
+                    bool isNode = detector.Type.HasFlag(DetectorType.NaeTime);
+                    bool isLapRF = detector.Type.HasFlag(DetectorType.ImmersionRC);
+                    <MudExpansionPanel @key="detector.Id">
+                        <TitleContent>
+                            <div class="d-flex align-center gap-2">
+                                <MudText Typo="Typo.subtitle1">@(detector.Name ?? "Timer")</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@TimerSummary(detector)</MudText>
+                            </div>
+                        </TitleContent>
+                        <ChildContent>
+                            @if (isNode)
+                            {
+                                NaeTimeNodeTuningSettings? nodeOverride = _profile.GetNaeTimeNodeOverride(detector.Id);
+                                <MudText Typo="Typo.subtitle2">Whole node</MudText>
+                                <TuningEditor T="NaeTimeNodeTuningSettings" Saved="nodeOverride" Empty="NaeTimeNodeTuningSettings.Empty"
+                                              OnSave="t => Save(() => TuningCommandHandler.SetNaeTimeNodeOverride(Id, thisDetector.Id, t.ToCommand()))"
+                                              OnClear="() => Save(() => TuningCommandHandler.ClearNaeTimeNodeOverride(Id, thisDetector.Id))">
+                                    <Fields Context="draft"><NodeTuningFields @bind-Value="draft.Value" Inherited="_profile.NaeTimeNodeDefaults.Over(NaeTimeNodeTuningSettings.BuiltIn)" /></Fields>
+                                </TuningEditor>
+                                <MudDivider Class="my-3" />
+                            }
+
+                            <MudExpansionPanels MultiExpansion="true" Elevation="0" Outlined="true">
+                                @for (byte lane = 0; lane < detector.SupportedLanes; lane++)
+                                {
+                                    byte thisLane = lane;
+                                    @if (isNode)
+                                    {
+                                        NaeTimeNodeLaneTuningSettings? laneOverride = _profile.GetNaeTimeNodeLaneOverride(detector.Id, lane);
+                                        <MudExpansionPanel @key="@($"{thisDetector.Id}-{thisLane}")">
+                                            <TitleContent><LaneTitle Lane="thisLane" Summary="@(laneOverride is null ? null : TuningText.Describe(laneOverride))" /></TitleContent>
+                                            <ChildContent>
+                                                <TuningEditor T="NaeTimeNodeLaneTuningSettings" Saved="laneOverride" Empty="NaeTimeNodeLaneTuningSettings.Empty"
+                                                              OnSave="t => Save(() => TuningCommandHandler.SetNaeTimeNodeLaneOverride(Id, thisDetector.Id, thisLane, t.ToCommand()))"
+                                                              OnClear="() => Save(() => TuningCommandHandler.ClearNaeTimeNodeLaneOverride(Id, thisDetector.Id, thisLane))">
+                                                    <Fields Context="draft"><NodeLaneTuningFields @bind-Value="draft.Value" Inherited="_profile.NaeTimeNodeLaneDefaults.Over(NaeTimeNodeLaneTuningSettings.BuiltIn)" /></Fields>
+                                                </TuningEditor>
+                                            </ChildContent>
+                                        </MudExpansionPanel>
+                                    }
+                                    else if (isLapRF)
+                                    {
+                                        ImmersionRCLapRFLaneTuningSettings? laneOverride = _profile.GetImmersionRCLapRFLaneOverride(detector.Id, lane);
+                                        <MudExpansionPanel @key="@($"{thisDetector.Id}-{thisLane}")">
+                                            <TitleContent><LaneTitle Lane="thisLane" Summary="@(laneOverride is null ? null : TuningText.Describe(laneOverride))" /></TitleContent>
+                                            <ChildContent>
+                                                <TuningEditor T="ImmersionRCLapRFLaneTuningSettings" Saved="laneOverride" Empty="ImmersionRCLapRFLaneTuningSettings.Empty"
+                                                              OnSave="t => Save(() => TuningCommandHandler.SetImmersionRCLapRFLaneOverride(Id, thisDetector.Id, thisLane, t.ToCommand()))"
+                                                              OnClear="() => Save(() => TuningCommandHandler.ClearImmersionRCLapRFLaneOverride(Id, thisDetector.Id, thisLane))">
+                                                    <Fields Context="draft"><LapRFLaneTuningFields @bind-Value="draft.Value" Inherited="_profile.ImmersionRCLapRFLaneDefaults.Over(ImmersionRCLapRFLaneTuningSettings.BuiltIn)" /></Fields>
+                                                </TuningEditor>
+                                            </ChildContent>
+                                        </MudExpansionPanel>
+                                    }
+                                }
+                            </MudExpansionPanels>
+                        </ChildContent>
+                    </MudExpansionPanel>
+                }
+            </MudExpansionPanels>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Pilots">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                A pilot's values apply to whichever lane they fly in the active session, on the timers on its track, and replace the lane's own.
+                Below, empty values show what they'd inherit from the profile's defaults; a lane override can change that for its lane.
+            </MudText>
+
+            <div class="d-flex align-center gap-2 mb-3">
+                <MudSelect T="Guid?" @bind-Value="_pilotToAdd" Label="Add a pilot" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="max-width:320px"
+                           ToStringFunc="@(id => id.HasValue ? TuningText.PilotName(_pilots.GetValueOrDefault(id.Value)) : string.Empty)">
+                    @foreach (Pilot pilot in _pilots.Values.Where(x => !ShownPilotIds().Contains(x.Id)).OrderBy(x => TuningText.PilotName(x)))
+                    {
+                        <MudSelectItem T="Guid?" Value="pilot.Id">@TuningText.PilotName(pilot)</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudButton Variant="Variant.Outlined" Disabled="!_pilotToAdd.HasValue" OnClick="AddPilot">Add</MudButton>
+            </div>
+
+            <MudExpansionPanels MultiExpansion="true" Elevation="0" Outlined="true">
+                @foreach (Guid pilotId in ShownPilotIds())
+                {
+                    Guid thisPilot = pilotId;
+                    NaeTimeNodeLaneTuningSettings? nodeOverride = _profile.GetNaeTimeNodePilotOverride(pilotId);
+                    ImmersionRCLapRFLaneTuningSettings? lapRFOverride = _profile.GetImmersionRCLapRFPilotOverride(pilotId);
+                    <MudExpansionPanel @key="pilotId">
+                        <TitleContent>
+                            <div class="d-flex align-center gap-2">
+                                <MudText Typo="Typo.subtitle1">@TuningText.PilotName(_pilots.GetValueOrDefault(pilotId))</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@PilotSummary(nodeOverride, lapRFOverride)</MudText>
+                            </div>
+                        </TitleContent>
+                        <ChildContent>
+                            <MudText Typo="Typo.subtitle2">NaeTime node lanes</MudText>
+                            <TuningEditor T="NaeTimeNodeLaneTuningSettings" Saved="nodeOverride" Empty="NaeTimeNodeLaneTuningSettings.Empty"
+                                          OnSave="t => Save(() => TuningCommandHandler.SetNaeTimeNodePilotOverride(Id, thisPilot, t.ToCommand()))"
+                                          OnClear="() => Save(() => TuningCommandHandler.ClearNaeTimeNodePilotOverride(Id, thisPilot))">
+                                <Fields Context="draft"><NodeLaneTuningFields @bind-Value="draft.Value" Inherited="_profile.NaeTimeNodeLaneDefaults.Over(NaeTimeNodeLaneTuningSettings.BuiltIn)" /></Fields>
+                            </TuningEditor>
+
+                            <MudDivider Class="my-3" />
+                            <MudText Typo="Typo.subtitle2">ImmersionRC LapRF lanes</MudText>
+                            <TuningEditor T="ImmersionRCLapRFLaneTuningSettings" Saved="lapRFOverride" Empty="ImmersionRCLapRFLaneTuningSettings.Empty"
+                                          OnSave="t => Save(() => TuningCommandHandler.SetImmersionRCLapRFPilotOverride(Id, thisPilot, t.ToCommand()))"
+                                          OnClear="() => Save(() => TuningCommandHandler.ClearImmersionRCLapRFPilotOverride(Id, thisPilot))">
+                                <Fields Context="draft"><LapRFLaneTuningFields @bind-Value="draft.Value" Inherited="_profile.ImmersionRCLapRFLaneDefaults.Over(ImmersionRCLapRFLaneTuningSettings.BuiltIn)" /></Fields>
+                            </TuningEditor>
+                        </ChildContent>
+                    </MudExpansionPanel>
+                }
+            </MudExpansionPanels>
+        </MudTabPanel>
+    </MudTabs>
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [Inject]
+    private ITuningQueryHandler TuningQueryHandler { get; set; } = null!;
+    [Inject]
+    private ITuningCommandHandler TuningCommandHandler { get; set; } = null!;
+    [Inject]
+    private IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
+    [Inject]
+    private IPilotQueryHandler PilotQueryHandler { get; set; } = null!;
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = null!;
+
+    private TuningProfile? _profile;
+    private bool _loaded;
+    private string? _name;
+    private List<Detector> _detectors = [];
+    private Dictionary<Guid, Pilot> _pilots = [];
+    /// <summary>Pilots added to the list that don't have any overrides saved yet.</summary>
+    private readonly HashSet<Guid> _addedPilots = [];
+    private Guid? _pilotToAdd;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            _detectors = (await HardwareQueryHandler.GetAllDetectors()).OrderBy(x => x.Name).ToList();
+            _pilots = (await PilotQueryHandler.GetAllPilots()).ToDictionary(x => x.Id);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load the tuning profile: {ex.Message}";
+        }
+        _name = _profile?.Name;
+        _loaded = true;
+    }
+
+    private async Task LoadAsync()
+    {
+        _profile = await TuningQueryHandler.GetProfile(Id);
+    }
+
+    private IEnumerable<Guid> ShownPilotIds()
+    {
+        if (_profile is null)
+        {
+            return [];
+        }
+        return _profile.NaeTimeNodePilotOverrides.Select(x => x.PilotId)
+            .Concat(_profile.ImmersionRCLapRFPilotOverrides.Select(x => x.PilotId))
+            .Concat(_addedPilots)
+            .Distinct()
+            .OrderBy(x => TuningText.PilotName(_pilots.GetValueOrDefault(x)))
+            .ToList();
+    }
+
+    private void AddPilot()
+    {
+        if (_pilotToAdd.HasValue)
+        {
+            _addedPilots.Add(_pilotToAdd.Value);
+            _pilotToAdd = null;
+        }
+    }
+
+    private string TimerSummary(Detector detector)
+    {
+        if (_profile is null)
+        {
+            return string.Empty;
+        }
+        int lanes = detector.Type.HasFlag(DetectorType.NaeTime)
+            ? _profile.NaeTimeNodeLaneOverrides.Count(x => x.TimerId == detector.Id)
+            : _profile.ImmersionRCLapRFLaneOverrides.Count(x => x.TimerId == detector.Id);
+        bool node = _profile.GetNaeTimeNodeOverride(detector.Id) != null;
+
+        List<string> parts = [];
+        if (node)
+        {
+            parts.Add("node override");
+        }
+        if (lanes > 0)
+        {
+            parts.Add(lanes == 1 ? "1 lane override" : $"{lanes} lane overrides");
+        }
+        return parts.Count == 0 ? "Profile defaults" : string.Join(", ", parts);
+    }
+
+    private static string PilotSummary(NaeTimeNodeLaneTuningSettings? node, ImmersionRCLapRFLaneTuningSettings? lapRF)
+    {
+        List<string> parts = [];
+        if (node != null)
+        {
+            parts.Add($"NaeTime: {TuningText.Describe(node)}");
+        }
+        if (lapRF != null)
+        {
+            parts.Add($"LapRF: {TuningText.Describe(lapRF)}");
+        }
+        return parts.Count == 0 ? "Nothing set" : string.Join(" · ", parts);
+    }
+
+    /// <summary>Saves a change and shows it. Errors are left to the editor that made the change to show.</summary>
+    private async Task Save(Func<Task> command)
+    {
+        await command();
+        await LoadAsync();
+    }
+
+    private Task SaveNodeLaneDefaults(NaeTimeNodeLaneTuningSettings tuning) => Save(() => TuningCommandHandler.SetNaeTimeNodeLaneDefaults(Id, tuning.ToCommand()));
+    private Task SaveNodeDefaults(NaeTimeNodeTuningSettings tuning) => Save(() => TuningCommandHandler.SetNaeTimeNodeDefaults(Id, tuning.ToCommand()));
+    private Task SaveLapRFLaneDefaults(ImmersionRCLapRFLaneTuningSettings tuning) => Save(() => TuningCommandHandler.SetImmersionRCLapRFLaneDefaults(Id, tuning.ToCommand()));
+
+    private async Task RenameAsync()
+    {
+        await RunAsync(() => TuningCommandHandler.RenameProfile(Id, _name!.Trim()));
+        _name = _profile?.Name;
+    }
+
+    private async Task ActivateAsync()
+    {
+        await RunAsync(() => TuningCommandHandler.ActivateProfile(Id));
+        if (_profile?.IsActive == true)
+        {
+            Snackbar.Add($"{_profile.Name} is now applied to the timers", Severity.Success);
+        }
+    }
+
+    private async Task RunAsync(Func<Task> command)
+    {
+        _busy = true;
+        try
+        {
+            await command();
+            _error = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

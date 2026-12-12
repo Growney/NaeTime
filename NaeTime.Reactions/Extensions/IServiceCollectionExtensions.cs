@@ -24,6 +24,7 @@ public static class IServiceCollectionExtensions
         services.AddConstantReactionClass<NaeTimeNodeConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeLaneConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeLanePilotColourReactions>();
+        services.AddConstantReactionClass<TuningReactions>();
 
         return services;
     }

@@ -16,4 +16,8 @@
     <ProjectReference Include="..\NaeTime.Query.Abstractions\NaeTime.Query.Abstractions.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="NaeTime.Tuning.Tests" />
+  </ItemGroup>
+
 </Project>

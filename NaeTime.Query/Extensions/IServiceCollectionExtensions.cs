@@ -14,6 +14,7 @@ public static class IServiceCollectionExtensions
         services.AddTransient<ITrackQueryHandler, TrackQueryHandler>();
         services.AddTransient<ITimingQueryHandler, TimingQueryHandler>();
         services.AddTransient<ISessionQueryHandler, SessionQueryHandler>();
+        services.AddTransient<ITuningQueryHandler, TuningQueryHandler>();
 
         services.AddSingletonLiveProjection<IOpenPracticeProjection, OpenPracticeProjection>();
         services.AddSingletonLiveProjection<IDetectorProjection, DetectorProjection>();
@@ -27,6 +28,7 @@ public static class IServiceCollectionExtensions
         services.AddSingletonLiveProjection<INaeTimeNodeProjection, NaeTimeNodeProjection>();
         services.AddSingletonLiveProjection<IInterfaceProjection, InterfaceProjection>();
         services.AddSingletonLiveProjection<IELRSBackpackProjection, ELRSBackpackProjection>();
+        services.AddSingletonLiveProjection<ITuningProfileProjection, TuningProfileProjection>();
 
         return services;
     }
