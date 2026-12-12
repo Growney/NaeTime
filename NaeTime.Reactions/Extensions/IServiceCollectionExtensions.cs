@@ -17,6 +17,7 @@ public static class IServiceCollectionExtensions
         services.AddConstantReactionClass<TimerStatusReactions>();
         services.AddConstantReactionClass<SessionLaneReactions>();
         services.AddConstantReactionClass<ActiveSessionReactions>();
+        services.AddConstantReactionClass<TrackReactions>();
         services.AddConstantReactionClass<ElrsBackpackConnectorReactions>();
         services.AddConstantReactionClass<ImmersionRCLapRFConnectorReactions>();
         services.AddConstantReactionClass<ImmersionRCLapRFLaneConnectorReactions>();

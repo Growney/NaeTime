@@ -6,7 +6,7 @@ using NaeTime.Events.Integration.Models;
 namespace NaeTime.Reactions;
 
 /// <summary>
-/// Publishes session activation domain events as integration events so clients can track the active session.
+/// Publishes session activation and session track domain events as integration events so clients can track the active session.
 /// </summary>
 internal class ActiveSessionReactions
 {
@@ -21,4 +21,6 @@ internal class ActiveSessionReactions
         => _eventChannel.PublishAsync(new SessionActivated(activated.SessionId, SessionType.OpenPractice)).AsTask();
     private Task When(OpenPracticeSessionDeactivated deactivated)
         => _eventChannel.PublishAsync(new SessionDeactivated(deactivated.SessionId, SessionType.OpenPractice)).AsTask();
+    private Task When(OpenPracticeSessionTrackChanged changed)
+        => _eventChannel.PublishAsync(new SessionTrackChanged(changed.SessionId, SessionType.OpenPractice, changed.NewTrackId)).AsTask();
 }

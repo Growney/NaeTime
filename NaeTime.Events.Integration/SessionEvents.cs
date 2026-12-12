@@ -16,3 +16,8 @@ public record SessionActivated(Guid SessionId, SessionType SessionType);
 /// Raised when a session stops being the active session.
 /// </summary>
 public record SessionDeactivated(Guid SessionId, SessionType SessionType);
+
+/// <summary>
+/// Raised when a session is moved to a different track.
+/// </summary>
+public record SessionTrackChanged(Guid SessionId, SessionType SessionType, Guid TrackId);

@@ -16,4 +16,9 @@ public class LapRFConnectionProvider : ILapRFConnectionProvider
     {
         _connections.AddOrUpdate(timerId, connection, (key, oldValue) => connection);
     }
+
+    public void RemoveLapRFConnection(Guid timerId)
+    {
+        _connections.TryRemove(timerId, out _);
+    }
 }

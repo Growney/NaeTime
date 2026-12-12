@@ -16,4 +16,9 @@ public class NodeConnectionProvider : INodeConnectionProvider
     {
         _connections.AddOrUpdate(timerId, connection, (key, oldValue) => connection);
     }
+
+    public void RemoveNodeConnection(Guid timerId)
+    {
+        _connections.TryRemove(timerId, out _);
+    }
 }
