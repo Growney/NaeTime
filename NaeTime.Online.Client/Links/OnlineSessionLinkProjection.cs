@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 
 namespace NaeTime.Online.Client.Links;
 
-/// <summary>The sessions on this device that are linked to NaeTime Online.</summary>
+/// <summary>The sessions on this device that are timing club sessions in NaeTime Online.</summary>
 public class OnlineSessionLinkProjection
 {
     private readonly ConcurrentDictionary<Guid, OnlineSessionLink> _links = new();
@@ -14,6 +14,8 @@ public class OnlineSessionLinkProjection
 
     public IReadOnlyList<OnlineSessionLink> GetLinks() => _links.Values.OrderBy(x => x.LinkedUtc).ToList();
     public OnlineSessionLink? GetLink(Guid sessionId) => _links.TryGetValue(sessionId, out OnlineSessionLink? link) ? link : null;
+    /// <summary>The session on this device timing the club session, if one is.</summary>
+    public OnlineSessionLink? GetLinkToOnlineSession(Guid onlineSessionId) => _links.Values.FirstOrDefault(x => x.OnlineSessionId == onlineSessionId);
 
     /// <summary>Waits briefly for a change that was just saved to reach the projection.</summary>
     public async Task WaitFor(Guid sessionId, Func<OnlineSessionLink?, bool> condition, CancellationToken cancellationToken = default)
@@ -27,7 +29,7 @@ public class OnlineSessionLinkProjection
 
     private void When(OnlineSessionLinked linked)
     {
-        _links[linked.SessionId] = new OnlineSessionLink(linked.SessionId, linked.OnlineSessionId, linked.LinkId, linked.OnlineSessionName, linked.ClubName, linked.ServerUrl, linked.ResultsUrl, linked.LinkedUtc);
+        _links[linked.SessionId] = new OnlineSessionLink(linked.SessionId, linked.OnlineSessionId, linked.LinkId, linked.OnlineSessionName, linked.ClubName, linked.ServerUrl, linked.ResultsUrl, linked.LinkedUtc, linked.ClubId);
         Changed?.Invoke(linked.SessionId);
     }
 

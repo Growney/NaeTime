@@ -13,3 +13,9 @@ The repo contains many old and experimental projects. Unless the user says other
   - The old MicroPython `comms_board/` folder is superseded; don't edit it.
 - **UI board:** `ui_board/` – MicroPython firmware (display, d-pad, menu, UART link to the comms board). Deploy with `deployui.sh`.
 - Ignore the other node projects (`NaeTime.Node.Esp32`, `NaeTime.Node.Receiver.MicroPython.PiPico`, `NaeTime Receiver`, etc.) unless asked.
+
+# Nae Time Online
+
+- `NaeTime.Online.Web/` A public facing site that results and sessions are synced with.
+- Nae time client is intended to run the race on locally in the field. It syncs to NaeTime online which is a event scheduling and results viewing platform.
+- The sync should be kept up to date when making changes.

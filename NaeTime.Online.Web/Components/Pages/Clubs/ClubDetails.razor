@@ -52,6 +52,7 @@
                         <tr>
                             <th>Session</th>
                             <th>When</th>
+                            <th>Track</th>
                             <th>Results</th>
                         </tr>
                     </thead>
@@ -72,6 +73,16 @@
                                 </td>
                                 <td>@ClubTime.ToClubTime(session.StartsUtc, _club.TimeZoneId).ToString("ddd d MMM yyyy HH:mm")</td>
                                 <td>
+                                    @if (Directory.GetTrack(session) is ClubTrackView track)
+                                    {
+                                        <MudLink Href="@($"/tracks/{track.Id}")">@track.Name</MudLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="mud-text-secondary">–</span>
+                                    }
+                                </td>
+                                <td>
                                     @if (session.Link?.IsLive(now) == true)
                                     {
                                         <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.FiberManualRecord" Href="@($"/sessions/{session.Id}/results")">Live</MudChip>
@@ -91,6 +102,40 @@
                 </MudSimpleTable>
             }
         </MudPaper>
+
+        @if (_tracks.Count > 0)
+        {
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Tracks</MudText>
+                <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                    <thead>
+                        <tr>
+                            <th>Track</th>
+                            <th>Sessions</th>
+                            <th>Last flown</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (ClubTrackView track in _tracks)
+                        {
+                            IReadOnlyList<ClubSessionView> onTrack = Directory.GetSessionsOnTrack(track);
+                            <tr>
+                                <td><MudLink Href="@($"/tracks/{track.Id}")">@track.Name</MudLink></td>
+                                <td>@onTrack.Count</td>
+                                <td>@(onTrack.Count > 0 ? ClubTime.ToClubTime(onTrack[^1].StartsUtc, _club.TimeZoneId).ToString("ddd d MMM yyyy") : "–")</td>
+                                <td>
+                                    @if (onTrack.Any(x => x.Link?.LastSyncUtc != null))
+                                    {
+                                        <MudLink Href="@($"/tracks/{track.Id}/results")">Track results</MudLink>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        }
 
         <MudPaper Outlined="true" Class="pa-4">
             <MudText Typo="Typo.h6" Class="mb-2">Organisers</MudText>
@@ -114,7 +159,7 @@
                     <MudTextField @bind-Value="_newOrganiserEmail" Label="Their account's email" InputType="InputType.Email" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     <MudButton Variant="Variant.Outlined" OnClick="AddOrganiser" Disabled="string.IsNullOrWhiteSpace(_newOrganiserEmail)">Add organiser</MudButton>
                 </div>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Organisers can schedule sessions and link a NaeTime client to them. They need an account first.</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Organisers can schedule sessions, and time them with a NaeTime client signed in to their account. They need an account first.</MudText>
             }
         </MudPaper>
     }
@@ -125,6 +170,7 @@
 
     private ClubView? _club;
     private IReadOnlyList<ClubSessionView> _sessions = [];
+    private IReadOnlyList<ClubTrackView> _tracks = [];
     private string? _newOrganiserEmail;
 
     protected override void OnParametersSet() => Load();
@@ -133,6 +179,7 @@
     {
         _club = Directory.GetClubBySlug(Slug);
         _sessions = _club != null ? Directory.GetSessions(_club.Id) : [];
+        _tracks = _club != null ? Directory.GetTracks(_club.Id) : [];
     }
 
     private async Task AddOrganiser()

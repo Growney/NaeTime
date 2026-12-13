@@ -40,6 +40,8 @@ public class OnlineClient : IOnlineQueryHandler, IOnlineCommandHandler
 
     public Task<OnlineAccountStatus> GetAccountStatus() => GetAsync<OnlineAccountStatus>("/api/online/account");
 
+    public async Task<IReadOnlyList<OnlineClub>> GetClubs() => await GetAsync<List<OnlineClub>>("/api/online/clubs").ConfigureAwait(false);
+
     public async Task<IReadOnlyList<OnlineClubSession>> GetOnlineSessions() => await GetAsync<List<OnlineClubSession>>("/api/online/sessions").ConfigureAwait(false);
 
     public async Task<IReadOnlyList<OnlineSessionLinkDetails>> GetSessionLinks() => await GetAsync<List<OnlineSessionLinkDetails>>("/api/online/links").ConfigureAwait(false);
@@ -64,9 +66,11 @@ public class OnlineClient : IOnlineQueryHandler, IOnlineCommandHandler
 
     public Task Disconnect() => PostAsync("/api/online/disconnect");
 
-    public Task LinkSession(Guid sessionId, Guid onlineSessionId) => PostAsync($"/api/online/links/{sessionId}", new { OnlineSessionId = onlineSessionId });
+    public Task PublishSession(Guid sessionId, Guid clubId) => PostAsync($"/api/online/links/{sessionId}", new { ClubId = clubId });
 
-    public async Task UnlinkSession(Guid sessionId)
+    public Task StartOnlineSession(Guid onlineSessionId, Guid trackId) => PostAsync($"/api/online/sessions/{onlineSessionId}/start", new { TrackId = trackId });
+
+    public async Task StopSyncing(Guid sessionId)
     {
         using HttpResponseMessage response = await _http.DeleteAsync($"/api/online/links/{sessionId}").ConfigureAwait(false);
         await EnsureSuccess(response).ConfigureAwait(false);

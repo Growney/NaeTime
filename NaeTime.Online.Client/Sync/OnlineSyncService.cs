@@ -10,27 +10,33 @@ using NaeTime.Online.Client.Links;
 using NaeTime.Query.Abstractions;
 using NaeTime.Query.Abstractions.Models;
 using System.Collections.Concurrent;
+using System.Net;
 using System.Reflection;
 using SessionType = NaeTime.Events.Integration.Models.SessionType;
 
 namespace NaeTime.Online.Client.Sync;
 
 /// <summary>
-/// Syncs linked sessions to NaeTime Online by sending on the integration events the device's reactions publish about them: the
-/// session's details and lanes, its pilots, what changed in each pilot's timing, and its races. NaeTime Online applies them in order
-/// and records what changed as its own events.
+/// Syncs the sessions this device is timing in NaeTime Online by sending on the integration events its reactions publish about them: the
+/// session's details and lanes, its pilots, what changed in each pilot's timing, and its races. NaeTime Online applies each once, in
+/// order, and records what changed as its own events.
 /// <para>
-/// Each link's events wait in an <see cref="OnlineSyncOutbox"/> on disk until NaeTime Online has them, so nothing is lost while the
-/// device is offline. A link is started with the events that describe its session as it is now (as if each part had just been
-/// recorded), which is also how it recovers if events go missing: NaeTime Online says it's out of step and the link is started again.
+/// Each link starts with a snapshot of its session as it is now (see <see cref="SyncedEventBatch"/>), then sends each change after it,
+/// numbered, from its <see cref="OnlineSyncOutbox"/>. Whenever the device can't be sure it has every change it starts the link again
+/// with a new snapshot, which NaeTime Online applies as only what's different: when it starts up, when NaeTime Online says it's out of
+/// step, or when a change couldn't be queued.
 /// </para>
 /// </summary>
 public sealed class OnlineSyncService : BackgroundService
 {
     private const int BatchSize = 1000;
-    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(30);
     // Laps come in bursts as a group of pilots cross the gate; let a burst settle so it goes in one upload.
     private static readonly TimeSpan Debounce = TimeSpan.FromSeconds(1);
+    // After a failure, the wait before trying again doubles from this, up to the most.
+    private static readonly TimeSpan MinimumRetryInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan MaximumRetryInterval = TimeSpan.FromMinutes(5);
+    // The longest the upload loop sleeps, so retries and link checks come round without being woken.
+    private static readonly TimeSpan MaximumIdle = TimeSpan.FromMinutes(1);
     // With nothing to send nothing tells the device a link was removed online, so it checks now and then.
     private static readonly TimeSpan LinkCheckInterval = TimeSpan.FromMinutes(5);
 
@@ -45,6 +51,9 @@ public sealed class OnlineSyncService : BackgroundService
         public bool IsRemoved { get; set; }
         public volatile bool CheckNow = true;
         public DateTime NextCheckUtc { get; set; }
+        /// <summary>Failures in a row, which set how long to wait before trying again.</summary>
+        public int Failures { get; set; }
+        public DateTime NextAttemptUtc { get; set; }
     }
 
     private static readonly Dictionary<Type, PropertyInfo> _sessionIds = SyncedEventTypes.All
@@ -59,7 +68,7 @@ public sealed class OnlineSyncService : BackgroundService
     private readonly OnlineAuthenticationService _authentication;
     private readonly IEventChannel _eventChannel;
     private readonly ILogger<OnlineSyncService> _logger;
-    private readonly string _outboxDirectory;
+    private readonly string _legacyOutboxDirectory;
 
     // By client session id.
     private readonly ConcurrentDictionary<Guid, LinkState> _states = new();
@@ -74,7 +83,7 @@ public sealed class OnlineSyncService : BackgroundService
         _authentication = authentication;
         _eventChannel = eventChannel;
         _logger = logger;
-        _outboxDirectory = Path.Combine(environment.ContentRootPath, "naetime-online-sync");
+        _legacyOutboxDirectory = Path.Combine(environment.ContentRootPath, "naetime-online-sync");
     }
 
     /// <summary>Asks for waiting events to be sent now, rather than at the next retry, and the link checked.</summary>
@@ -106,11 +115,12 @@ public sealed class OnlineSyncService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _authentication.Changed += Wake;
+        DeleteLegacyOutbox();
+        _authentication.Changed += OnAuthenticationChanged;
         _links.Changed += OnLinkChanged;
         try
         {
-            // Subscribed first, so no event published from now on is missed.
+            // Subscribed before any link is started, so every event published after its snapshot is taken is seen.
             Task forwarding = Forward(stoppingToken);
             Wake();
             await UploadLoop(stoppingToken).ConfigureAwait(false);
@@ -121,26 +131,37 @@ public sealed class OnlineSyncService : BackgroundService
         }
         finally
         {
-            _authentication.Changed -= Wake;
+            _authentication.Changed -= OnAuthenticationChanged;
             _links.Changed -= OnLinkChanged;
         }
     }
 
+    // Signing in again is worth trying straight away, whatever failed before.
+    private void OnAuthenticationChanged() => RequestSync();
+
     private void OnLinkChanged(Guid sessionId) => Wake();
 
-    /// <summary>The link's state, opening its outbox the first time, or a new one when the session has been linked again.</summary>
+    /// <summary>Earlier versions kept each link's events on disk; they're sent in a snapshot now instead.</summary>
+    private void DeleteLegacyOutbox()
+    {
+        try
+        {
+            if (Directory.Exists(_legacyOutboxDirectory))
+            {
+                Directory.Delete(_legacyOutboxDirectory, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "Couldn't delete the old NaeTime Online sync folder {Directory}", _legacyOutboxDirectory);
+        }
+    }
+
+    /// <summary>The link's state, with a new outbox the first time, or when the session has been linked again.</summary>
     private LinkState GetState(OnlineSessionLink link)
         => _states.AddOrUpdate(link.SessionId,
-            _ => new LinkState(OnlineSyncOutbox.Open(_outboxDirectory, link.LinkId)),
-            (_, existing) =>
-            {
-                if (existing.Outbox.LinkId == link.LinkId)
-                {
-                    return existing;
-                }
-                existing.Outbox.Delete();
-                return new LinkState(OnlineSyncOutbox.Open(_outboxDirectory, link.LinkId));
-            });
+            _ => new LinkState(new OnlineSyncOutbox(link.LinkId)),
+            (_, existing) => existing.Outbox.LinkId == link.LinkId ? existing : new LinkState(new OnlineSyncOutbox(link.LinkId)));
 
     /// <summary>Puts every synced integration event about a linked session in its outbox, in the order they're published.</summary>
     private async Task Forward(CancellationToken cancellationToken)
@@ -151,39 +172,48 @@ public sealed class OnlineSyncService : BackgroundService
             {
                 continue;
             }
-            try
+            if (_sessionIds.TryGetValue(@event.GetType(), out PropertyInfo? sessionIdProperty))
             {
-                if (_sessionIds.TryGetValue(@event.GetType(), out PropertyInfo? sessionIdProperty))
+                if (_links.GetLink((Guid)sessionIdProperty.GetValue(@event)!) is not OnlineSessionLink link)
                 {
-                    if (_links.GetLink((Guid)sessionIdProperty.GetValue(@event)!) is not OnlineSessionLink link)
-                    {
-                        continue;
-                    }
-                    OnlineSyncOutbox outbox = GetState(link).Outbox;
-                    outbox.Add(@event);
-                    // A pilot new to the session needs their details too.
-                    if (@event is SessionPilotAttended attended)
-                    {
-                        foreach (PilotDetailsChanged details in await GetPilotDetails([attended.PilotId]).ConfigureAwait(false))
-                        {
-                            outbox.Add(details);
-                        }
-                    }
+                    continue;
                 }
-                else
-                {
-                    // About a pilot rather than a session: every linked session may show them.
-                    foreach (OnlineSessionLink link in _links.GetLinks())
-                    {
-                        GetState(link).Outbox.Add(@event);
-                    }
-                }
-                Wake();
+                Queue(link, @event);
             }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            else
             {
-                _logger.LogWarning(ex, "Couldn't queue a {EventType} event for NaeTime Online", @event.GetType().Name);
+                // About a pilot or a track rather than a session: every linked session may show them.
+                foreach (OnlineSessionLink link in _links.GetLinks())
+                {
+                    Queue(link, @event);
+                }
             }
+            Wake();
+        }
+    }
+
+    private void Queue(OnlineSessionLink link, object @event)
+    {
+        OnlineSyncOutbox outbox = GetState(link).Outbox;
+        try
+        {
+            outbox.Add(@event);
+            // A pilot new to the session needs their details too. They're looked up when uploading, so a query doesn't hold up events.
+            if (@event is SessionPilotAttended attended)
+            {
+                outbox.NeedPilotDetails(attended.PilotId);
+            }
+            // As does the track the session is on, which may be a new one.
+            if (@event is SessionDetailsChanged details)
+            {
+                outbox.NeedTrackDetails(details.TrackId);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Without it NaeTime Online would never have the change, so the link starts again with a snapshot that does.
+            _logger.LogWarning(ex, "Couldn't queue a {EventType} event for NaeTime Online, so session {SessionId} is being started again", @event.GetType().Name, link.SessionId);
+            outbox.RequireStart();
         }
     }
 
@@ -191,16 +221,13 @@ public sealed class OnlineSyncService : BackgroundService
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            await _wake.WaitAsync(RetryInterval, stoppingToken).ConfigureAwait(false);
+            await _wake.WaitAsync(GetIdle(), stoppingToken).ConfigureAwait(false);
             await Task.Delay(Debounce, stoppingToken).ConfigureAwait(false);
 
             IReadOnlyList<OnlineSessionLink> links = _links.GetLinks();
             foreach (Guid unlinked in _states.Keys.Where(x => links.All(link => link.SessionId != x)).ToList())
             {
-                if (_states.TryRemove(unlinked, out LinkState? removed))
-                {
-                    removed.Outbox.Delete();
-                }
+                _states.TryRemove(unlinked, out _);
             }
             if (!_authentication.IsConnected)
             {
@@ -213,57 +240,76 @@ public sealed class OnlineSyncService : BackgroundService
         }
     }
 
+    /// <summary>How long to sleep unless woken: until the next retry that's due, up to <see cref="MaximumIdle"/>.</summary>
+    private TimeSpan GetIdle()
+    {
+        DateTime now = DateTime.UtcNow;
+        TimeSpan idle = MaximumIdle;
+        foreach (LinkState state in _states.Values.Where(x => x.Failures > 0 && !x.IsRemoved))
+        {
+            TimeSpan untilRetry = state.NextAttemptUtc - now;
+            if (untilRetry < idle)
+            {
+                idle = untilRetry;
+            }
+        }
+        return idle < TimeSpan.Zero ? TimeSpan.Zero : idle;
+    }
+
     private async Task SyncLink(OnlineSessionLink link, CancellationToken cancellationToken)
     {
         LinkState state = GetState(link);
         OnlineSyncOutbox outbox = state.Outbox;
-        bool check = state.CheckNow || DateTime.UtcNow >= state.NextCheckUtc;
-        bool waiting = outbox.NeedsStart || outbox.Count > 0;
-        if ((state.IsRemoved && !state.CheckNow) || (!waiting && !check))
+        DateTime now = DateTime.UtcNow;
+        bool checkNow = state.CheckNow;
+        bool waiting = outbox.HasWaiting;
+        if (state.IsRemoved && !checkNow)
+        {
+            return;
+        }
+        if (!checkNow && (waiting ? now < state.NextAttemptUtc : now < state.NextCheckUtc))
         {
             return;
         }
         state.CheckNow = false;
-        state.NextCheckUtc = DateTime.UtcNow + LinkCheckInterval;
+        state.NextCheckUtc = now + LinkCheckInterval;
 
         state.IsSyncing = true;
+        SyncedEventBatch? sending = null;
         try
         {
             if (!waiting)
             {
                 _ = await _api.GetSyncState(link.LinkId, cancellationToken).ConfigureAwait(false) ?? throw new OnlineLinkRemovedException();
-                state.IsRemoved = false;
-                state.Error = null;
+                Succeeded(state);
                 return;
             }
 
-            if (outbox.NeedsStart)
+            if (outbox.NeedsStart && !await Start(link, outbox).ConfigureAwait(false))
             {
-                outbox.Start(await GetStartEvents(link.SessionId).ConfigureAwait(false));
-                _logger.LogInformation("Starting session {SessionId} in NaeTime Online with {Count} events", link.SessionId, outbox.Count);
+                state.CheckNow = true;
+                Wake();
+                return;
             }
+            await AddDetails(outbox).ConfigureAwait(false);
 
-            while (true)
+            while ((sending = outbox.Peek(BatchSize)) != null)
             {
-                (IReadOnlyList<SyncedEvent> events, bool isStart) = outbox.Peek(BatchSize);
-                if (events.Count == 0)
-                {
-                    break;
-                }
-                await _api.PostEvents(link.LinkId, new SyncedEventBatch(isStart, events), cancellationToken).ConfigureAwait(false);
-                outbox.Sent(events.Count);
-                state.Uploads += events.Count;
+                await _api.PostEvents(link.LinkId, sending, cancellationToken).ConfigureAwait(false);
+                outbox.Sent(sending);
+                state.Uploads += sending.Events.Count;
             }
 
             state.LastSyncUtc = DateTime.UtcNow;
-            state.Error = null;
-            state.IsRemoved = false;
+            Succeeded(state);
         }
         catch (OnlineSyncOutOfStepException ex)
         {
             _logger.LogWarning("NaeTime Online is out of step with session {SessionId}, so it's being started again: {Message}", link.SessionId, ex.Message);
             outbox.RequireStart();
             state.Error = null;
+            // Straight away the first time; if it keeps happening, backing off.
+            Failed(state);
             Wake();
         }
         catch (OnlineLinkRemovedException ex)
@@ -274,16 +320,103 @@ public sealed class OnlineSyncService : BackgroundService
         }
         catch (OnlineNotConnectedException ex)
         {
+            // Tried again once signed in.
             state.Error = ex.Message;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest && sending is { IsSnapshot: false })
+        {
+            // NaeTime Online won't take these changes, and won't be sent anything after them until it does. A snapshot may say the same
+            // thing in a way it will take.
+            _logger.LogWarning(ex, "NaeTime Online refused changes to session {SessionId}, so it's being started again", link.SessionId);
+            outbox.RequireStart();
+            state.Error = ex.Message;
+            Failed(state);
+            Wake();
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Syncing session {SessionId} to NaeTime Online failed", link.SessionId);
             state.Error = ex is HttpRequestException ? $"Couldn't reach NaeTime Online: {ex.Message}" : ex.Message;
+            Failed(state);
         }
         finally
         {
             state.IsSyncing = false;
+        }
+    }
+
+    private static void Succeeded(LinkState state)
+    {
+        state.Error = null;
+        state.IsRemoved = false;
+        state.Failures = 0;
+        state.NextAttemptUtc = DateTime.MinValue;
+    }
+
+    /// <summary>Waits longer before trying again after each failure in a row: not at all the first time, then doubling, with some jitter.</summary>
+    private static void Failed(LinkState state)
+    {
+        TimeSpan wait = state.Failures == 0
+            ? TimeSpan.Zero
+            : TimeSpan.FromTicks(Math.Min(MaximumRetryInterval.Ticks, MinimumRetryInterval.Ticks << Math.Min(state.Failures - 1, 16)));
+        state.Failures++;
+        state.NextAttemptUtc = DateTime.UtcNow + wait * (0.8 + Random.Shared.NextDouble() * 0.4);
+    }
+
+    /// <summary>Starts the link again with a snapshot of its session, holding the changes published while it's taken to go after it.</summary>
+    /// <returns>False when the link was told to start again while the snapshot was taken, so it needs another.</returns>
+    private async Task<bool> Start(OnlineSessionLink link, OnlineSyncOutbox outbox)
+    {
+        outbox.BeginStart();
+        List<object> snapshot;
+        try
+        {
+            snapshot = await GetStartEvents(link.SessionId).ConfigureAwait(false);
+        }
+        catch
+        {
+            outbox.AbandonStart();
+            throw;
+        }
+        if (!outbox.CompleteStart(snapshot))
+        {
+            return false;
+        }
+        _logger.LogInformation("Starting session {SessionId} in NaeTime Online with a snapshot of {Count} events", link.SessionId, snapshot.Count);
+        return true;
+    }
+
+    /// <summary>Adds the details of pilots who've joined the session, and of the track it's on, since it was last uploaded.</summary>
+    private async Task AddDetails(OnlineSyncOutbox outbox)
+    {
+        IReadOnlyList<Guid> pilots = outbox.TakePilotsNeedingDetails();
+        IReadOnlyList<Guid> tracks = outbox.TakeTracksNeedingDetails();
+        if (pilots.Count == 0 && tracks.Count == 0)
+        {
+            return;
+        }
+        try
+        {
+            if (pilots.Count > 0)
+            {
+                foreach (PilotDetailsChanged details in await GetPilotDetails(pilots).ConfigureAwait(false))
+                {
+                    outbox.Add(details);
+                }
+            }
+            foreach (Guid trackId in tracks)
+            {
+                if (await GetTrackDetails(trackId).ConfigureAwait(false) is TrackDetailsChanged details)
+                {
+                    outbox.Add(details);
+                }
+            }
+        }
+        catch
+        {
+            // They'd be missing online, so the link starts again with a snapshot that has them.
+            outbox.RequireStart();
+            throw;
         }
     }
 
@@ -324,7 +457,19 @@ public sealed class OnlineSyncService : BackgroundService
         }
 
         events.AddRange(races.Select(x => new RaceChanged(session.Id, type, x)));
+        if (await GetTrackDetails(session.TrackId).ConfigureAwait(false) is TrackDetailsChanged track)
+        {
+            events.Add(track);
+        }
         return events;
+    }
+
+    /// <summary>The track's details as they are now; null when it no longer exists on this device.</summary>
+    private async Task<TrackDetailsChanged?> GetTrackDetails(Guid trackId)
+    {
+        using IServiceScope scope = _scopeFactory.CreateScope();
+        ITrackQueryHandler tracks = scope.ServiceProvider.GetRequiredService<ITrackQueryHandler>();
+        return await tracks.GetTrack(trackId).ConfigureAwait(false) is Track track ? new TrackDetailsChanged(track.Id, track.Name) : null;
     }
 
     private async Task<IReadOnlyList<PilotDetailsChanged>> GetPilotDetails(IReadOnlyCollection<Guid> pilotIds)

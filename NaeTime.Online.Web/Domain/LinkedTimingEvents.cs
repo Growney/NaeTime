@@ -19,6 +19,8 @@ public record LinkedLap(Guid StartDetectionId, Guid EndDetectionId, TimeSpan Dur
 /// <summary>Timing started being synced for a link.</summary>
 public record LinkedSessionStarted(Guid LinkId, Guid ClientSessionId);
 public record LinkedSessionDetailsChanged(Guid LinkId, string Name, Guid TrackId, TimeSpan? MinimumLapTime, TimeSpan? MaximumLapTime);
+/// <summary>The device's details for one of its tracks: the session's, or one it may move to.</summary>
+public record LinkedTrackDetailsChanged(Guid LinkId, Guid TrackId, string? Name);
 /// <summary>The session became the device's active session, so it's being flown now.</summary>
 public record LinkedSessionActivated(Guid LinkId);
 public record LinkedSessionDeactivated(Guid LinkId);
@@ -32,6 +34,11 @@ public record LinkedRaceChanged(Guid LinkId, OpenPracticeRace Race);
 public record LinkedRaceRemoved(Guid LinkId, Guid RaceId);
 /// <summary>The device synced timing for the link. Recorded at most every <see cref="LinkedSession.SyncMarkerInterval"/>.</summary>
 public record LinkedSessionSynced(Guid LinkId, DateTime SyncedUtc);
+/// <summary>
+/// NaeTime Online has applied the device's events for the link up to <paramref name="NextSequence"/> in <paramref name="Epoch"/>: the
+/// sync the device started with its last snapshot.
+/// </summary>
+public record LinkedSyncPositionChanged(Guid LinkId, Guid Epoch, long NextSequence);
 
 /// <summary>Timing started being synced for a pilot in a link.</summary>
 public record LinkedPilotTimingStarted(Guid LinkId, Guid PilotId);
@@ -49,5 +56,5 @@ public record LinkedLapRemoved(Guid LinkId, Guid PilotId, Guid StartDetectionId,
 /// </summary>
 public record LinkedTimingMomentsChanged(Guid LinkId, Guid PilotId, int From, IReadOnlyList<TimingMoment> Moments);
 public record LinkedLastLapGateDetectionChanged(Guid LinkId, Guid PilotId, Guid? DetectionId);
-/// <summary>The pilot's timing was cleared, as the device started syncing the link again from the start.</summary>
+/// <summary>The pilot's timing was cleared, as the device's snapshot of the session has none for them.</summary>
 public record LinkedPilotTimingCleared(Guid LinkId, Guid PilotId);

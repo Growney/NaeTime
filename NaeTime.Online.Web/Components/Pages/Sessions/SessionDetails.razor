@@ -31,6 +31,10 @@
             </div>
             <MudText Class="mud-text-secondary">
                 @ClubTime.ToClubTime(_session.StartsUtc, _club.TimeZoneId).ToString("dddd d MMMM yyyy, HH:mm")@(_session.Location != null ? $" · {_session.Location}" : null)
+                @if (_track != null)
+                {
+                    <span> · </span><MudLink Href="@($"/tracks/{_track.Id}")" Color="Color.Inherit" Underline="Underline.Always">@_track.Name</MudLink>
+                }
             </MudText>
             @if (_session.Description != null)
             {
@@ -53,11 +57,11 @@
                     }
                     else if (link != null)
                     {
-                        @("Linked to a NaeTime client. Results will appear once it syncs.")
+                        @("Being timed by a NaeTime client. Results will appear once it syncs.")
                     }
                     else
                     {
-                        @("No results yet: a NaeTime client needs to be linked to this session.")
+                        @("No results yet: a NaeTime client needs to start this session.")
                     }
                 </MudText>
             </div>
@@ -74,18 +78,20 @@
                 @if (link != null)
                 {
                     <MudText Class="mb-3">
-                        Linked to <strong>@link.ClientSessionName</strong>@(link.DeviceName != null ? $" on {link.DeviceName}" : null),
-                        @ClubTime.ToClubTime(link.LinkedUtc, _club.TimeZoneId).ToString("d MMM HH:mm").
+                        Timed@(link.DeviceName != null ? $" on {link.DeviceName}" : " by a NaeTime client"),
+                        started @ClubTime.ToClubTime(link.LinkedUtc, _club.TimeZoneId).ToString("d MMM HH:mm").
+                        Only that device can publish to this session.
                     </MudText>
-                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="Unlink">Unlink</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="Release">Release from device</MudButton>
                 }
                 else
                 {
                     <ol class="nt-steps">
                         <li>On the NaeTime client, open <strong>NaeTime Online</strong> (the cloud button at the top) and connect the device with your account.</li>
-                        <li>Pick this session next to the client session you'll time it with, and press <strong>Link</strong>.</li>
+                        <li>This session shows in the client's session list. Pick the track it's flown on and press <strong>Start</strong>.</li>
                         <li>Laps sync here as they're flown, and catch up whenever the device gets back online.</li>
                     </ol>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Sessions created on the client can be published straight to the club instead.</MudText>
                 }
             </MudPaper>
 
@@ -105,6 +111,7 @@
 
     private ClubSessionView? _session;
     private ClubView? _club;
+    private ClubTrackView? _track;
 
     protected override void OnParametersSet() => Load();
 
@@ -112,12 +119,15 @@
     {
         _session = Directory.GetSession(Id);
         _club = _session != null ? Directory.GetClub(_session.ClubId) : null;
+        _track = _session != null ? Directory.GetTrack(_session) : null;
     }
 
-    private async Task Unlink()
+    private async Task Release()
     {
-        if (await Dialogs.ShowMessageBox("Unlink", "Stop showing this client session's results here? The device will stop syncing.", yesText: "Unlink", cancelText: "Cancel") == true
-            && await TryRun(() => Clubs.UnlinkSession(Id)))
+        if (await Dialogs.ShowMessageBox("Release from device",
+                "Stop taking this session's timing from the device? Its results here are cleared, and another NaeTime client can start the session.",
+                yesText: "Release", cancelText: "Cancel") == true
+            && await TryRun(() => Clubs.ReleaseSession(Id)))
         {
             Load();
         }

@@ -16,7 +16,8 @@ public static class IServiceCollectionExtensions
         services.AddTransient<ISessionQueryHandler, SessionQueryHandler>();
         services.AddTransient<ITuningQueryHandler, TuningQueryHandler>();
 
-        services.AddSingletonLiveProjection<IOpenPracticeProjection, OpenPracticeProjection>();
+        // Pulled when read rather than live, so a reaction reading it sees the event it's handling.
+        services.TryAddTransient<IOpenPracticeProjection, OpenPracticeProjection>();
         services.AddSingletonLiveProjection<IDetectorProjection, DetectorProjection>();
         services.AddSingletonLiveProjection<IImmersionRCProjection, ImmersionRCProjection>();
         services.AddSingletonLiveProjection<IPilotProjection, PilotProjection>();

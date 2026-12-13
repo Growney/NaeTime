@@ -1,0 +1,96 @@
+@page "/tracks/{Id:guid}"
+@inherits OnlinePage
+@inject ClubDirectoryProjection Directory
+
+<PageTitle>@(_track?.Name ?? "Track") · NaeTime Online</PageTitle>
+
+<div class="nt-page">
+    @if (_track == null || _club == null)
+    {
+        <MudAlert Severity="Severity.Warning">That track doesn't exist.</MudAlert>
+    }
+    else
+    {
+        DateTime now = DateTime.UtcNow;
+        bool hasResults = _sessions.Any(x => x.Link?.LastSyncUtc != null);
+
+        <div>
+            <MudLink Href="@($"/clubs/{_club.Slug}")" Typo="Typo.body2" Color="Color.Secondary">@_club.Name</MudLink>
+            <div class="d-flex align-center gap-2 flex-wrap">
+                <MudIcon Icon="@Icons.Material.Filled.Route" />
+                <MudText Typo="Typo.h4" HtmlTag="h1">@_track.Name</MudText>
+                @if (_sessions.Any(x => x.Link?.IsLive(now) == true))
+                {
+                    <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.FiberManualRecord">Live</MudChip>
+                }
+            </div>
+            <MudText Class="mud-text-secondary">@_sessions.Count @(_sessions.Count == 1 ? "session" : "sessions") flown on this track</MudText>
+        </div>
+
+        <MudPaper Outlined="true" Class="pa-4 d-flex align-center justify-space-between flex-wrap gap-3">
+            <div>
+                <MudText Typo="Typo.h6">Track results</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    @(hasResults
+                        ? "Every session on the track put together: fastest laps, records and standings across all of them."
+                        : "Results will appear once a session on this track has synced its timing.")
+                </MudText>
+            </div>
+            @if (hasResults)
+            {
+                <MudButton Href="@($"/tracks/{Id}/results")" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Leaderboard">View track results</MudButton>
+            }
+        </MudPaper>
+
+        <MudPaper Outlined="true" Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Sessions</MudText>
+            <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                <thead>
+                    <tr>
+                        <th>Session</th>
+                        <th>When</th>
+                        <th>Results</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (ClubSessionView session in _sessions.AsEnumerable().Reverse())
+                    {
+                        <tr>
+                            <td><MudLink Href="@($"/sessions/{session.Id}")">@session.Name</MudLink></td>
+                            <td>@ClubTime.ToClubTime(session.StartsUtc, _club.TimeZoneId).ToString("ddd d MMM yyyy HH:mm")</td>
+                            <td>
+                                @if (session.Link?.IsLive(now) == true)
+                                {
+                                    <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.FiberManualRecord" Href="@($"/sessions/{session.Id}/results")">Live</MudChip>
+                                }
+                                else if (session.Link?.LastSyncUtc != null)
+                                {
+                                    <MudLink Href="@($"/sessions/{session.Id}/results")">Results</MudLink>
+                                }
+                                else
+                                {
+                                    <span class="mud-text-secondary">–</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ClubTrackView? _track;
+    private ClubView? _club;
+    private IReadOnlyList<ClubSessionView> _sessions = [];
+
+    protected override void OnParametersSet()
+    {
+        _track = Directory.GetTrack(Id);
+        _club = _track != null ? Directory.GetClub(_track.ClubId) : null;
+        _sessions = _track != null ? Directory.GetSessionsOnTrack(_track) : [];
+    }
+}

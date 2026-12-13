@@ -48,16 +48,47 @@ public partial class ClubService(IAggregateRepository repository, ClubDirectoryP
 
     public Task CancelSession(Guid sessionId) => UpdateSession(sessionId, session => session.Cancel(), x => x.GetSession(sessionId)?.IsCancelled == true);
 
-    /// <summary>Links a NaeTime client session to the club session, returning the link to sync its timing to.</summary>
-    public async Task<Guid> LinkSession(Guid sessionId, Guid clientSessionId, string clientSessionName, string? deviceName, string userId)
+    /// <summary>
+    /// Publishes a session a NaeTime client created to the club: schedules a club session for it, with the client session's id and
+    /// starting now, timed by the device. Publishing it again changes nothing, so the device can retry. Returns the link to sync its
+    /// timing to.
+    /// </summary>
+    /// <exception cref="SessionTimedElsewhereException">The session is in another club, or another device is timing it.</exception>
+    public async Task<Guid> PublishSession(Guid clubId, Guid clientSessionId, string name, Guid trackId, string? trackName, Guid deviceId, string? deviceName, string userId)
+    {
+        _ = directory.GetClub(clubId) ?? throw new ArgumentException("The club doesn't exist.", nameof(clubId));
+        // A device's session names aren't limited as the site's are, so a long one is cut short rather than refused.
+        string sessionName = RequireText(Truncate(name?.Trim()), "name");
+        Guid linkId = Guid.Empty;
+        await ConcurrencyException.Retry(async () =>
+        {
+            ClubSession session = await repository.Get<ClubSession, Guid>(clientSessionId).ConfigureAwait(false)
+                ?? repository.CreateNew(() => new ClubSession(clientSessionId, clubId, sessionName, DateTime.UtcNow, null, null));
+            if (session.ClubId != clubId)
+            {
+                throw new SessionTimedElsewhereException("That session is already published to another club.");
+            }
+            linkId = session.StartTiming(clientSessionId, sessionName, deviceId, Clean(deviceName), trackId, Clean(trackName), userId);
+            await repository.Save<ClubSession, Guid>(session).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        await directory.WaitFor(x => x.GetSession(clientSessionId)?.Link?.LinkId == linkId).ConfigureAwait(false);
+        return linkId;
+    }
+
+    /// <summary>Starts timing the club session on a NaeTime client's session, returning the link to sync its timing to.</summary>
+    /// <exception cref="SessionTimedElsewhereException">Another device is timing it.</exception>
+    public async Task<Guid> StartSession(Guid sessionId, Guid clientSessionId, Guid trackId, string? trackName, Guid deviceId, string? deviceName, string userId)
     {
         Guid linkId = Guid.Empty;
-        await UpdateSession(sessionId, session => linkId = session.Link(clientSessionId, Clean(clientSessionName) ?? "Session", Clean(deviceName), userId),
+        await UpdateSession(sessionId, session => linkId = session.StartTiming(clientSessionId, session.Name, deviceId, Clean(deviceName), trackId, Clean(trackName), userId),
             x => x.GetSession(sessionId)?.Link?.LinkId == linkId).ConfigureAwait(false);
         return linkId;
     }
 
-    public Task UnlinkSession(Guid sessionId) => UpdateSession(sessionId, session => session.Unlink(), x => x.GetSession(sessionId)?.Link == null);
+    /// <summary>Releases the session from the device timing it, so another can start it.</summary>
+    public Task ReleaseSession(Guid sessionId) => UpdateSession(sessionId, session => session.Release(), x => x.GetSession(sessionId)?.Link == null);
+
+    private static string Truncate(string? value) => value is { Length: > 120 } ? value[..120].TrimEnd() : value ?? string.Empty;
 
     private async Task UpdateClub(Guid clubId, Action<Club> update, Func<ClubDirectoryProjection, bool> applied)
     {

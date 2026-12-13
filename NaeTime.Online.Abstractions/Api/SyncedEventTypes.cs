@@ -3,8 +3,8 @@ using NaeTime.Events.Integration;
 namespace NaeTime.Online.Abstractions.Api;
 
 /// <summary>
-/// The integration events a device syncs to NaeTime Online for a linked session: what NaeTime Online needs to show the session's
-/// results. NaeTime Online accepts no others.
+/// The integration events a device syncs to NaeTime Online for a session it's timing: what NaeTime Online needs to show the session's
+/// results, and its track's. NaeTime Online accepts no others.
 /// </summary>
 public static class SyncedEventTypes
 {
@@ -26,6 +26,7 @@ public static class SyncedEventTypes
         typeof(PilotsMostRecentDetectionChanged),
         typeof(PilotsMostRecentDetectionCleared),
         typeof(RaceChanged),
+        typeof(TrackDetailsChanged),
     ];
 
     private static readonly Dictionary<string, Type> _byName = All.ToDictionary(x => x.Name);

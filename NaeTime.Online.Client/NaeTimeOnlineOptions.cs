@@ -7,7 +7,7 @@ public class NaeTimeOnlineOptions
     /// <summary>The address of NaeTime Online.</summary>
     public string Url { get; set; } = "https://localhost:7190";
 
-    /// <summary>How this device is named online when it links a session. Defaults to the machine name.</summary>
+    /// <summary>How this device is named online when it times a session. Defaults to the machine name.</summary>
     public string? DeviceName { get; set; }
 
     public string BaseUrl => Url.TrimEnd('/');

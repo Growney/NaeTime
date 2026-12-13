@@ -5,7 +5,7 @@ using NaeTime.Events.Integration.Abstractions;
 namespace NaeTime.Reactions;
 
 /// <summary>
-/// Publishes changes to the timers on a track as integration events.
+/// Publishes changes to a track's details and timers as integration events.
 /// </summary>
 internal class TrackReactions
 {
@@ -16,8 +16,13 @@ internal class TrackReactions
         _eventChannel = eventChannel;
     }
 
-    private Task When(TrackDesigned designed)
-        => _eventChannel.PublishAsync(new TrackTimersChanged(designed.TrackId)).AsTask();
+    private async Task When(TrackDesigned designed)
+    {
+        await _eventChannel.PublishAsync(new TrackDetailsChanged(designed.TrackId, designed.Name)).ConfigureAwait(false);
+        await _eventChannel.PublishAsync(new TrackTimersChanged(designed.TrackId)).ConfigureAwait(false);
+    }
+    private Task When(TrackRenamed renamed)
+        => _eventChannel.PublishAsync(new TrackDetailsChanged(renamed.TrackId, renamed.Name)).AsTask();
     private Task When(TrackDetectorAdded added)
         => _eventChannel.PublishAsync(new TrackTimersChanged(added.TrackId)).AsTask();
     private Task When(TrackDetectorRemoved removed)

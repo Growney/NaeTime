@@ -1,0 +1,10 @@
+@page "/tracks/{Id:guid}/results"
+
+@* Every session flown on the track, put together as if it were one. *@
+<ResultsHost Id="Id" IsTrack="true" Title="Track results">
+    <OpenPracticeSessionResultsView Id="Id" />
+</ResultsHost>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+}

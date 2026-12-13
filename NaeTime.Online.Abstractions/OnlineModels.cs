@@ -15,11 +15,23 @@ public enum OnlineConnectionState
 /// <param name="Error">Why the last attempt to sign in failed, if it did.</param>
 public record OnlineAccountStatus(string ServerUrl, OnlineConnectionState State, string? UserName, string? UserCode, string? VerificationUri, string? VerificationUriComplete, DateTime? CodeExpiresUtc, string? Error);
 
-/// <summary>A club session in NaeTime Online that a session on this device can be linked to.</summary>
-public record OnlineClubSession(Guid Id, Guid ClubId, string ClubName, string Name, DateTime StartsUtc, string? Location, Guid? LinkedClientSessionId, string? LinkedClientSessionName, string? LinkedDeviceName);
+/// <summary>A club in NaeTime Online the signed in user organises, which sessions on this device can be published to.</summary>
+public record OnlineClub(Guid Id, string Name);
 
-/// <summary>A session on this device that syncs to a club session in NaeTime Online.</summary>
-public record OnlineSessionLink(Guid SessionId, Guid OnlineSessionId, Guid LinkId, string OnlineSessionName, string ClubName, string ServerUrl, string ResultsUrl, DateTime LinkedUtc);
+/// <summary>A session scheduled in NaeTime Online, in a club the signed in user organises.</summary>
+/// <param name="LocalSessionId">The session on this device that's timing it, if there is one.</param>
+/// <param name="TimedElsewhereBy">
+/// When another device is timing it, how that device is named. Only that device can publish to it, so it can't be started here.
+/// </param>
+public record OnlineClubSession(Guid Id, Guid ClubId, string ClubName, string Name, DateTime StartsUtc, string? Location, string? TrackName, Guid? LocalSessionId, string? TimedElsewhereBy)
+{
+    /// <summary>It can be started on this device.</summary>
+    public bool CanStart => LocalSessionId == null && TimedElsewhereBy == null;
+}
+
+/// <summary>A session on this device that's published to a club session in NaeTime Online, so its timing syncs there.</summary>
+/// <param name="ClubId">The club it's published to; null for sessions linked before it was recorded.</param>
+public record OnlineSessionLink(Guid SessionId, Guid OnlineSessionId, Guid LinkId, string OnlineSessionName, string ClubName, string ServerUrl, string ResultsUrl, DateTime LinkedUtc, Guid? ClubId);
 
 /// <param name="Uploads">Changes uploaded to NaeTime Online since this device started.</param>
 /// <param name="Error">Why the last sync failed, if it did. Syncing is retried.</param>

@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <!-- The NaeTime client's side of NaeTime Online: signing the device in, linking sessions and syncing their timing. Runs on the device's server. -->
+  <!-- The NaeTime client's side of NaeTime Online: signing the device in, publishing and starting sessions and syncing their timing. Runs on the device's server. -->
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\EventDbLite\EventDbLite\EventDbLite.csproj" />
+    <ProjectReference Include="..\NaeTime.Command.Abstractions\NaeTime.Command.Abstractions.csproj" />
     <ProjectReference Include="..\NaeTime.Events.Domain\NaeTime.Events.Domain.csproj" />
     <ProjectReference Include="..\NaeTime.Events.Integration\NaeTime.Events.Integration.csproj" />
     <ProjectReference Include="..\NaeTime.Online.Abstractions\NaeTime.Online.Abstractions.csproj" />

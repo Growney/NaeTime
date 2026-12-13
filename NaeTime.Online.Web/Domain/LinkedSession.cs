@@ -15,6 +15,7 @@ public class LinkedSession : AggregateRoot<Guid>
     public const int MaxNameLength = 200;
     public const int MaxPilots = 1000;
     public const int MaxRaces = 1000;
+    public const int MaxTracks = 100;
 
     private string? _name;
     private Guid _trackId;
@@ -26,9 +27,16 @@ public class LinkedSession : AggregateRoot<Guid>
     private readonly Dictionary<Guid, LinkedPilot> _pilots = new();
     // Races as JSON, as their lists don't compare by value.
     private readonly Dictionary<Guid, string> _races = new();
+    private readonly Dictionary<Guid, string?> _tracks = new();
     private DateTime? _lastSyncMarkerUtc;
 
     public Guid ClientSessionId { get; private set; }
+
+    /// <summary>The sync the device's events belong to: a new one starts each time it sends a snapshot. Empty until the first.</summary>
+    public Guid SyncEpoch { get; private set; }
+
+    /// <summary>The sequence number of the next event expected in <see cref="SyncEpoch"/>: every one before it has been applied.</summary>
+    public long NextSequence { get; private set; }
 
     public LinkedSession()
     {
@@ -121,24 +129,93 @@ public class LinkedSession : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Forgets the session's lanes, attendance and races, as the device is about to send them again from what it has now. Its details
-    /// and pilots are kept, as they're sent again whole anyway.
+    /// Records one of the device's tracks' details. The device sends them for every track that's renamed, so past
+    /// <see cref="MaxTracks"/> new ones are ignored rather than refused.
     /// </summary>
-    public void Reset()
+    public void ChangeTrackDetails(Guid trackId, string? name)
     {
-        foreach (byte lane in _lanes.Keys.ToList())
+        name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        if (name?.Length > MaxNameLength)
+        {
+            name = name[..MaxNameLength];
+        }
+        if (_tracks.TryGetValue(trackId, out string? current))
+        {
+            if (current == name)
+            {
+                return;
+            }
+        }
+        else if (_tracks.Count >= MaxTracks)
+        {
+            return;
+        }
+        Raise(new LinkedTrackDetailsChanged(Id, trackId, name));
+    }
+
+    /// <summary>
+    /// Makes the session match the device's snapshot of it, recording only what's different: lanes, attendance and races it no longer
+    /// has are removed. Pilots' and tracks' details are kept, as they're only what's shown of them.
+    /// </summary>
+    public void ReplaceWith(LinkedSessionSnapshot snapshot)
+    {
+        if (snapshot.Details is LinkedSessionSnapshot.SessionDetails details)
+        {
+            ChangeDetails(details.Name, details.TrackId, details.MinimumLapTime, details.MaximumLapTime);
+        }
+        foreach ((Guid trackId, string? name) in snapshot.Tracks)
+        {
+            ChangeTrackDetails(trackId, name);
+        }
+        if (snapshot.IsActive)
+        {
+            Activate();
+        }
+        else
+        {
+            Deactivate();
+        }
+
+        foreach (byte lane in _lanes.Keys.Where(x => !snapshot.Lanes.ContainsKey(x)).ToList())
         {
             Raise(new LinkedSessionLaneRemoved(Id, lane));
         }
-        foreach (Guid pilotId in _attendingPilots.ToList())
+        foreach (LinkedLane lane in snapshot.Lanes.Values)
+        {
+            ChangeLane(lane);
+        }
+
+        foreach (Guid pilotId in _attendingPilots.Where(x => !snapshot.AttendingPilots.Contains(x)).ToList())
         {
             Raise(new LinkedSessionPilotLeft(Id, pilotId));
         }
-        foreach (Guid raceId in _races.Keys.ToList())
+        foreach (Guid pilotId in snapshot.AttendingPilots)
+        {
+            PilotAttended(pilotId);
+        }
+
+        foreach (LinkedPilot pilot in snapshot.Pilots.Values)
+        {
+            ChangePilotDetails(pilot);
+        }
+
+        foreach (Guid raceId in _races.Keys.Where(x => !snapshot.Races.ContainsKey(x)).ToList())
         {
             Raise(new LinkedRaceRemoved(Id, raceId));
         }
-        Deactivate();
+        foreach (OpenPracticeRace race in snapshot.Races.Values)
+        {
+            ChangeRace(race);
+        }
+    }
+
+    /// <summary>Records how far through the device's events NaeTime Online is, so a batch sent again is ignored and a gap is noticed.</summary>
+    public void RecordSyncPosition(Guid epoch, long nextSequence)
+    {
+        if (epoch != SyncEpoch || nextSequence != NextSequence)
+        {
+            Raise(new LinkedSyncPositionChanged(Id, epoch, nextSequence));
+        }
     }
 
     /// <summary>Records that the device synced, unless that was recorded recently.</summary>
@@ -174,4 +251,11 @@ public class LinkedSession : AggregateRoot<Guid>
     private void When(LinkedRaceChanged changed) => _races[changed.Race.RaceId] = JsonSerializer.Serialize(changed.Race);
     private void When(LinkedRaceRemoved removed) => _races.Remove(removed.RaceId);
     private void When(LinkedSessionSynced synced) => _lastSyncMarkerUtc = synced.SyncedUtc;
+    private void When(LinkedTrackDetailsChanged changed) => _tracks[changed.TrackId] = changed.Name;
+
+    private void When(LinkedSyncPositionChanged changed)
+    {
+        SyncEpoch = changed.Epoch;
+        NextSequence = changed.NextSequence;
+    }
 }

@@ -5,9 +5,13 @@ namespace NaeTime.Online.Web.Domain;
 public class ClubSession : AggregateRoot<Guid>
 {
     public Guid ClubId { get; private set; }
+    public string Name { get; private set; } = string.Empty;
     public bool IsCancelled { get; private set; }
     public Guid? LinkId { get; private set; }
     public Guid? ClientSessionId { get; private set; }
+    /// <summary>The device timing the session; null when none is, or for links made before devices were identified.</summary>
+    public Guid? DeviceId { get; private set; }
+    public string? DeviceName { get; private set; }
 
     public ClubSession()
     {
@@ -30,25 +34,36 @@ public class ClubSession : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Links a client session, returning the link to sync its timing to. Linking the session that's already linked keeps the link (so
-    /// the device can carry on syncing); linking another starts a new one.
+    /// Starts timing the session on a device, returning the link to sync its timing to. Only one device times a session: starting it
+    /// on another is refused until it's released. The device timing it starting it again with the same session keeps the link (so it
+    /// can carry on syncing); with another of its sessions it starts a new one.
     /// </summary>
-    public Guid Link(Guid clientSessionId, string clientSessionName, string? deviceName, string userId)
+    /// <exception cref="SessionTimedElsewhereException">Another device is timing it.</exception>
+    public Guid StartTiming(Guid clientSessionId, string clientSessionName, Guid deviceId, string? deviceName, Guid trackId, string? trackName, string userId)
     {
         if (IsCancelled)
         {
             throw new InvalidOperationException("The session was cancelled.");
         }
-        if (LinkId is Guid existing && ClientSessionId == clientSessionId)
+        if (LinkId is Guid existing)
         {
-            return existing;
+            // Links from before devices were identified can be taken over, as there's no telling which device made them.
+            if (DeviceId is Guid timedBy && timedBy != deviceId)
+            {
+                throw new SessionTimedElsewhereException($"{Name} is already being timed{(DeviceName != null ? $" on {DeviceName}" : " on another device")}. Release it on NaeTime Online to time it here.");
+            }
+            if (ClientSessionId == clientSessionId && DeviceId == deviceId)
+            {
+                return existing;
+            }
         }
         Guid linkId = Guid.NewGuid();
-        Raise(new ClubSessionLinked(Id, linkId, clientSessionId, clientSessionName, deviceName, userId, DateTime.UtcNow));
+        Raise(new ClubSessionLinked(Id, linkId, clientSessionId, clientSessionName, deviceName, userId, DateTime.UtcNow, deviceId, trackId, trackName));
         return linkId;
     }
 
-    public void Unlink()
+    /// <summary>Releases the session from the device timing it, so another can start it.</summary>
+    public void Release()
     {
         if (LinkId is Guid linkId)
         {
@@ -60,7 +75,10 @@ public class ClubSession : AggregateRoot<Guid>
     {
         Id = scheduled.SessionId;
         ClubId = scheduled.ClubId;
+        Name = scheduled.Name;
     }
+
+    private void When(ClubSessionDetailsChanged changed) => Name = changed.Name;
 
     private void When(ClubSessionCancelled _) => IsCancelled = true;
 
@@ -68,11 +86,18 @@ public class ClubSession : AggregateRoot<Guid>
     {
         LinkId = linked.LinkId;
         ClientSessionId = linked.ClientSessionId;
+        DeviceId = linked.DeviceId;
+        DeviceName = linked.DeviceName;
     }
 
     private void When(ClubSessionUnlinked _)
     {
         LinkId = null;
         ClientSessionId = null;
+        DeviceId = null;
+        DeviceName = null;
     }
 }
+
+/// <summary>Another device is timing the session, so this one can't publish to it.</summary>
+public class SessionTimedElsewhereException(string message) : InvalidOperationException(message);

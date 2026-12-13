@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using NaeTime.Online.Abstractions;
 using NaeTime.Online.Abstractions.Api;
 using NaeTime.Online.Client.Authentication;
 using System.IO.Compression;
@@ -23,20 +24,19 @@ public class OnlineApiClient
         _options = options.Value;
     }
 
-    public async Task<IReadOnlyList<OnlineLinkableSession>> GetLinkableSessions(CancellationToken cancellationToken = default)
-    {
-        using HttpResponseMessage response = await Send(HttpMethod.Get, OnlineApiRoutes.LinkableSessions, null, cancellationToken).ConfigureAwait(false);
-        await EnsureSuccess(response).ConfigureAwait(false);
-        return await response.Content.ReadFromJsonAsync<List<OnlineLinkableSession>>(cancellationToken).ConfigureAwait(false) ?? [];
-    }
+    public Task<List<OnlineClub>> GetClubs(CancellationToken cancellationToken = default)
+        => Get<List<OnlineClub>>(OnlineApiRoutes.Clubs, cancellationToken);
 
-    public async Task<LinkSessionResponse> LinkSession(Guid onlineSessionId, LinkSessionRequest request, CancellationToken cancellationToken = default)
-    {
-        using HttpResponseMessage response = await Send(HttpMethod.Post, OnlineApiRoutes.Link(onlineSessionId), request, cancellationToken).ConfigureAwait(false);
-        await EnsureSuccess(response).ConfigureAwait(false);
-        return await response.Content.ReadFromJsonAsync<LinkSessionResponse>(cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("NaeTime Online didn't return the link.");
-    }
+    public Task<List<OnlineScheduledSession>> GetSessions(CancellationToken cancellationToken = default)
+        => Get<List<OnlineScheduledSession>>(OnlineApiRoutes.Sessions, cancellationToken);
+
+    /// <summary>Creates a club session for a session on this device, timed by this device.</summary>
+    public Task<SessionTimingResponse> PublishSession(Guid clubId, PublishSessionRequest request, CancellationToken cancellationToken = default)
+        => PostForTiming(OnlineApiRoutes.PublishSession(clubId), request, cancellationToken);
+
+    /// <summary>Starts timing a club session on this device.</summary>
+    public Task<SessionTimingResponse> StartSession(Guid onlineSessionId, StartSessionRequest request, CancellationToken cancellationToken = default)
+        => PostForTiming(OnlineApiRoutes.StartSession(onlineSessionId), request, cancellationToken);
 
     /// <summary>The link's sync state; null when the link no longer exists online.</summary>
     public async Task<LinkSyncState?> GetSyncState(Guid linkId, CancellationToken cancellationToken = default)
@@ -50,10 +50,27 @@ public class OnlineApiClient
         return await response.Content.ReadFromJsonAsync<LinkSyncState>(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Uploads a batch of the link's integration events, which NaeTime Online applies in order.</summary>
-    /// <exception cref="OnlineSyncOutOfStepException">The events don't fit what NaeTime Online has, so the link needs starting again.</exception>
+    /// <summary>Uploads a batch of the link's integration events, which NaeTime Online applies once each, in order.</summary>
+    /// <exception cref="OnlineSyncOutOfStepException">
+    /// The events don't follow on from what NaeTime Online has, so the link needs starting again with a new snapshot.
+    /// </exception>
     public Task PostEvents(Guid linkId, SyncedEventBatch batch, CancellationToken cancellationToken = default)
         => Upload(HttpMethod.Post, OnlineApiRoutes.Events(linkId), batch, cancellationToken);
+
+    private async Task<T> Get<T>(string path, CancellationToken cancellationToken) where T : new()
+    {
+        using HttpResponseMessage response = await Send(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync<T>(cancellationToken).ConfigureAwait(false) ?? new T();
+    }
+
+    private async Task<SessionTimingResponse> PostForTiming(string path, object request, CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await Send(HttpMethod.Post, path, request, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync<SessionTimingResponse>(cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("NaeTime Online didn't say which session this device is timing.");
+    }
 
     /// <summary>Uploads to a link, compressed as a batch of events can be large when a link is started.</summary>
     private async Task Upload<T>(HttpMethod method, string path, T body, CancellationToken cancellationToken)
@@ -111,13 +128,16 @@ public class OnlineApiClient
         {
             return;
         }
-        string detail = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        string detail = (await response.Content.ReadAsStringAsync().ConfigureAwait(false)).Trim().Trim('"');
+        bool hasDetail = !string.IsNullOrWhiteSpace(detail) && detail.Length <= 300;
         string message = response.StatusCode switch
         {
             HttpStatusCode.Forbidden => "You're not an organiser of that club in NaeTime Online.",
-            HttpStatusCode.NotFound => "That session no longer exists in NaeTime Online.",
-            _ => $"NaeTime Online returned {(int)response.StatusCode} {response.ReasonPhrase}.",
+            HttpStatusCode.NotFound => "That club or session no longer exists in NaeTime Online.",
+            // NaeTime Online says why it refused, such as another device timing the session.
+            HttpStatusCode.Conflict or HttpStatusCode.BadRequest when hasDetail => detail,
+            _ => $"NaeTime Online returned {(int)response.StatusCode} {response.ReasonPhrase}.{(hasDetail ? $" {detail}" : null)}",
         };
-        throw new HttpRequestException(string.IsNullOrWhiteSpace(detail) || detail.Length > 300 ? message : $"{message} {detail}", null, response.StatusCode);
+        throw new HttpRequestException(message, null, response.StatusCode);
     }
 }

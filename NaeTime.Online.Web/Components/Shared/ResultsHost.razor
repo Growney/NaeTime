@@ -1,21 +1,22 @@
 @implements IDisposable
 @inject OnlineOpenPracticeResultsSource Source
 
-@* Shows the shared results page once the club session's device has synced it, and until then says why there's nothing to show. *@
+@* Shows the shared results page for a club session, or a club track's sessions put together, once there's timing to show, and until
+   then says why there's nothing to show. *@
 
-@if (_clubSession is not var (session, club))
+@if (_club == null)
 {
     <div class="nt-page">
-        <MudAlert Severity="Severity.Warning">That session doesn't exist.</MudAlert>
+        <MudAlert Severity="Severity.Warning">@(IsTrack ? "That track doesn't exist." : "That session doesn't exist.")</MudAlert>
     </div>
 }
 else
 {
-    <PageTitle>@Title · @session.Name · NaeTime Online</PageTitle>
+    <PageTitle>@Title · @_name · NaeTime Online</PageTitle>
     <div class="nt-results-crumb">
-        <MudLink Href="@($"/clubs/{club.Slug}")" Typo="Typo.body2" Color="Color.Secondary">@club.Name</MudLink>
+        <MudLink Href="@($"/clubs/{_club.Slug}")" Typo="Typo.body2" Color="Color.Secondary">@_club.Name</MudLink>
         <span class="mud-text-secondary">·</span>
-        <MudLink Href="@($"/sessions/{session.Id}")" Typo="Typo.body2" Color="Color.Secondary">@session.Name</MudLink>
+        <MudLink Href="@_href" Typo="Typo.body2" Color="Color.Secondary">@_name</MudLink>
     </div>
     @if (_hasResults)
     {
@@ -24,21 +25,22 @@ else
     else
     {
         <div class="nt-page">
-            <MudAlert Severity="Severity.Info">
-                @(session.Link == null
-                    ? "No NaeTime client is linked to this session yet."
-                    : "The linked NaeTime client hasn't synced the session yet. Results will show here as soon as it does.")
-            </MudAlert>
+            <MudAlert Severity="Severity.Info">@_noResults</MudAlert>
         </div>
     }
 }
 
 @code {
-    [Parameter, EditorRequired] public Guid SessionId { get; set; }
+    /// <summary>The club session's id, or the club track's when <see cref="IsTrack"/>.</summary>
+    [Parameter, EditorRequired] public Guid Id { get; set; }
+    [Parameter] public bool IsTrack { get; set; }
     [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
 
-    private (ClubSessionView Session, ClubView Club)? _clubSession;
+    private ClubView? _club;
+    private string? _name;
+    private string? _href;
+    private string? _noResults;
     private bool _hasResults;
 
     protected override void OnInitialized() => Source.Changed += OnChanged;
@@ -47,13 +49,29 @@ else
 
     private async Task Refresh()
     {
-        _clubSession = Source.GetClubSession(SessionId);
-        _hasResults = await Source.GetSession(SessionId) != null && Source.GetSessionTiming(SessionId) != null;
+        _club = null;
+        if (!IsTrack && Source.GetClubSession(Id) is var (session, sessionClub))
+        {
+            _club = sessionClub;
+            _name = session.Name;
+            _href = $"/sessions/{session.Id}";
+            _noResults = session.Link == null
+                ? "No NaeTime client is timing this session yet."
+                : "The NaeTime client timing this session hasn't synced it yet. Results will show here as soon as it does.";
+        }
+        else if (IsTrack && Source.GetClubTrack(Id) is var (track, trackClub))
+        {
+            _club = trackClub;
+            _name = track.Name;
+            _href = $"/tracks/{track.Id}";
+            _noResults = "None of the sessions on this track have synced any timing yet.";
+        }
+        _hasResults = _club != null && await Source.GetSession(Id) != null && Source.GetSessionTiming(Id) != null;
     }
 
     private void OnChanged(OpenPracticeResultsChange change)
     {
-        if (!_hasResults && change.SessionId == SessionId)
+        if (!_hasResults && change.SessionId == Id)
         {
             _ = InvokeAsync(async () =>
             {

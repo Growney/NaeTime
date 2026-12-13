@@ -1,9 +1,17 @@
 ﻿@page "/session/create"
+@using NaeTime.Online.Abstractions
 
 <MudGrid Justify=Justify.Center>
     <MudItem xs=3>
-        <MudIconButton Icon=@Icons.Material.Filled.ArrowLeft Href="/pilot/list"></MudIconButton>
+        <MudIconButton Icon=@Icons.Material.Filled.ArrowLeft Href="/session/list"></MudIconButton>
         <MudPaper Class="p-4">
+            @if (_publishError != null)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-2">
+                    @_publishError
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" Href="@_continueHref">Carry on</MudButton>
+                </MudAlert>
+            }
             <MudForm @bind-IsValid="_isValid">
                 <MudBlazor.MudTextField @bind-Value="_session.Name" Label="Name"></MudBlazor.MudTextField>
                 <MudBlazor.MudSelect T="Models.SessionType" @bind-Value="_session.SessionType" Label="Type">
@@ -21,8 +29,20 @@
 
                 <MudTextField @bind-Value="_minimumLapTime" Label="Minimum Lap Time (ms)"></MudTextField>
                 <MudTextField @bind-Value="_maximumLapTime" Label="Maximum Lap Time (ms)"></MudTextField>
-                <MudBlazor.MudButton Disabled=@(!_isValid) Variant="Variant.Filled" Color="Color.Primary" @onclick="Start">Start</MudBlazor.MudButton>
-                <MudBlazor.MudButton Disabled=@(!_isValid) Variant="Variant.Filled" Color="Color.Secondary" @onclick="Create">Create</MudBlazor.MudButton>
+
+                @if (_clubs.Count > 0)
+                {
+                    <MudBlazor.MudSelect T="Guid?" @bind-Value="_publishTo" Label="Publish to NaeTime Online" HelperText="The club's results show the session as it's flown">
+                        <MudBlazor.MudSelectItem T="Guid?" Value="null">Don't publish</MudBlazor.MudSelectItem>
+                        @foreach (OnlineClub club in _clubs)
+                        {
+                            <MudBlazor.MudSelectItem T="Guid?" Value="club.Id">@club.Name</MudBlazor.MudSelectItem>
+                        }
+                    </MudBlazor.MudSelect>
+                }
+
+                <MudBlazor.MudButton Disabled=@(!_isValid || _busy || _publishError != null) Variant="Variant.Filled" Color="Color.Primary" @onclick="Start">Start</MudBlazor.MudButton>
+                <MudBlazor.MudButton Disabled=@(!_isValid || _busy || _publishError != null) Variant="Variant.Filled" Color="Color.Secondary" @onclick="Create">Create</MudBlazor.MudButton>
             </MudForm>
         </MudPaper>
     </MudItem>
@@ -35,9 +55,14 @@
     [Inject]
     private ITrackQueryHandler TrackQueryHandler { get; set; } = null!;
     [Inject]
+    private IOnlineQueryHandler OnlineQueryHandler { get; set; } = null!;
+    [Inject]
+    private IOnlineCommandHandler OnlineCommandHandler { get; set; } = null!;
+    [Inject]
     private NavigationManager NavigationManager { get; set; } = null!;
 
     private bool _isValid;
+    private bool _busy;
     private long? _minimumLapTime;
     private long? _maximumLapTime;
     private NaeTime.Client.Models.Session _session = new()
@@ -48,15 +73,38 @@
         };
 
     private IEnumerable<NaeTime.Query.Abstractions.Models.Track> _tracks = Enumerable.Empty<NaeTime.Query.Abstractions.Models.Track>();
+    private IReadOnlyList<OnlineClub> _clubs = [];
+    // The club to publish the new session to; null to keep it on this device.
+    private Guid? _publishTo;
+    private string? _publishError;
+    private string? _continueHref;
 
     protected override async Task OnInitializedAsync()
     {
         _tracks = await TrackQueryHandler.GetAllTracks();
+        try
+        {
+            if ((await OnlineQueryHandler.GetAccountStatus()).State == OnlineConnectionState.Connected)
+            {
+                _clubs = await OnlineQueryHandler.GetClubs();
+                // Signed in to NaeTime Online, so a new session is published unless asked not to be.
+                _publishTo = _clubs.FirstOrDefault()?.Id;
+            }
+        }
+        catch
+        {
+            // NaeTime Online can't be reached, so the session stays on this device; it can be published from the session list later.
+            _clubs = [];
+        }
     }
 
-    private async Task Create()
+    private Task Create() => Schedule(activate: false, "/session/list");
+
+    private Task Start() => Schedule(activate: true, $"/open-practice/{_session.Id}/marshal");
+
+    private async Task Schedule(bool activate, string then)
     {
-        if (string.IsNullOrEmpty(_session.Name))
+        if (string.IsNullOrEmpty(_session.Name) || _busy)
         {
             return;
         }
@@ -64,32 +112,38 @@
         TimeSpan? minimumLapTime = _minimumLapTime.HasValue ? TimeSpan.FromMilliseconds(_minimumLapTime.Value) : null;
         TimeSpan? maximumLapTime = _maximumLapTime.HasValue ? TimeSpan.FromMilliseconds(_maximumLapTime.Value) : null;
 
-        switch (_session.SessionType)
+        _busy = true;
+        try
         {
-            case Models.SessionType.OpenPractice:
-                await OpenPracticeCommandHandler.ScheduleSession(_session.Id, _session.TrackId, _session.Name, minimumLapTime, maximumLapTime);
-                NavigationManager.NavigateTo("/session/list");
-                break;
+            switch (_session.SessionType)
+            {
+                case Models.SessionType.OpenPractice:
+                    await OpenPracticeCommandHandler.ScheduleSession(_session.Id, _session.TrackId, _session.Name, minimumLapTime, maximumLapTime);
+                    if (activate)
+                    {
+                        await SessionsCommandHandler.ActivateOpenPracticeSession(_session.Id);
+                    }
+                    if (_publishTo is Guid clubId)
+                    {
+                        try
+                        {
+                            await OnlineCommandHandler.PublishSession(_session.Id, clubId);
+                        }
+                        catch (Exception ex)
+                        {
+                            // The session's made; say why it isn't online rather than losing it in the navigation.
+                            _publishError = $"The session was created, but couldn't be published to NaeTime Online: {ex.Message} You can publish it from the session list.";
+                            _continueHref = then;
+                            return;
+                        }
+                    }
+                    NavigationManager.NavigateTo(then);
+                    break;
+            }
         }
-
-    }
-    private async Task Start()
-    {
-        if (string.IsNullOrEmpty(_session.Name))
+        finally
         {
-            return;
-        }
-
-        TimeSpan? minimumLapTime = _minimumLapTime.HasValue ? TimeSpan.FromMilliseconds(_minimumLapTime.Value) : null;
-        TimeSpan? maximumLapTime = _maximumLapTime.HasValue ? TimeSpan.FromMilliseconds(_maximumLapTime.Value) : null;
-
-        switch (_session.SessionType)
-        {
-            case Models.SessionType.OpenPractice:
-                await OpenPracticeCommandHandler.ScheduleSession(_session.Id, _session.TrackId, _session.Name, minimumLapTime, maximumLapTime);
-                await SessionsCommandHandler.ActivateOpenPracticeSession(_session.Id);
-                NavigationManager.NavigateTo($"/open-practice/{_session.Id}/marshal");
-                break;
+            _busy = false;
         }
     }
 }

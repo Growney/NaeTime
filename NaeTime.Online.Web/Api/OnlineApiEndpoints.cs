@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.Metadata;
 using NaeTime.Online.Abstractions;
 using NaeTime.Online.Abstractions.Api;
 using NaeTime.Online.Web.Domain;
@@ -29,21 +30,45 @@ public static class OnlineApiEndpoints
 
         api.MapGet(OnlineApiRoutes.Me, (ClaimsPrincipal user) => Results.Ok(new OnlineUser(user.GetUserId()!, user.GetUserName())));
 
+        api.MapGet(OnlineApiRoutes.Clubs, (ClaimsPrincipal user, ClubDirectoryProjection directory)
+            => Results.Ok(directory.GetClubsOrganisedBy(user.GetUserId()!).Select(x => new OnlineClub(x.Id, x.Name)).ToList()));
+
         // Sessions in clubs the user organises, from a couple of days ago on, soonest first.
-        api.MapGet(OnlineApiRoutes.LinkableSessions, (ClaimsPrincipal user, ClubDirectoryProjection directory) =>
+        api.MapGet(OnlineApiRoutes.Sessions, (ClaimsPrincipal user, ClubDirectoryProjection directory) =>
         {
             string userId = user.GetUserId()!;
             DateTime from = DateTime.UtcNow.AddDays(-2);
-            List<OnlineLinkableSession> sessions = directory.GetClubsOrganisedBy(userId)
+            List<OnlineScheduledSession> sessions = directory.GetClubsOrganisedBy(userId)
                 .SelectMany(club => directory.GetSessions(club.Id).Where(x => !x.IsCancelled && x.StartsUtc >= from).Select(session => (club, session)))
                 .OrderBy(x => x.session.StartsUtc)
-                .Select(x => new OnlineLinkableSession(x.session.Id, x.club.Id, x.club.Name, x.session.Name, x.session.StartsUtc, x.session.Location,
-                    x.session.Link?.ClientSessionId, x.session.Link?.ClientSessionName, x.session.Link?.DeviceName))
+                .Select(x => new OnlineScheduledSession(x.session.Id, x.club.Id, x.club.Name, x.session.Name, x.session.StartsUtc, x.session.Location,
+                    x.session.TrackId, directory.GetTrack(x.session)?.Name, x.session.Link?.DeviceId, x.session.Link?.DeviceName))
                 .ToList();
             return Results.Ok(sessions);
         });
 
-        api.MapPost("api/sessions/{sessionId:guid}/link", async (Guid sessionId, LinkSessionRequest request, ClaimsPrincipal user, HttpContext context,
+        // A session the device created, published to one of the user's clubs. The club session gets the client session's id.
+        api.MapPost("api/clubs/{clubId:guid}/sessions", async (Guid clubId, PublishSessionRequest request, ClaimsPrincipal user, HttpContext context,
+            ClubDirectoryProjection directory, ClubService clubs, IConfiguration configuration) =>
+        {
+            if (directory.GetClub(clubId) is not ClubView club)
+            {
+                return Results.NotFound();
+            }
+            if (!club.IsOrganiser(user.GetUserId()))
+            {
+                return Forbidden();
+            }
+            if (request.ClientSessionId == Guid.Empty || request.TrackId == Guid.Empty || request.DeviceId == Guid.Empty)
+            {
+                return Results.BadRequest("The session, its track and the device are needed.");
+            }
+            return await StartTiming(context, configuration, directory, request.ClientSessionId, () => clubs.PublishSession(clubId, request.ClientSessionId, request.Name,
+                request.TrackId, request.TrackName, request.DeviceId, request.DeviceName, user.GetUserId()!));
+        });
+
+        // A session scheduled here, started on the device. Refused while another device is timing it.
+        api.MapPost("api/sessions/{sessionId:guid}/start", async (Guid sessionId, StartSessionRequest request, ClaimsPrincipal user, HttpContext context,
             ClubDirectoryProjection directory, ClubService clubs, IConfiguration configuration) =>
         {
             if (directory.GetSession(sessionId) is not ClubSessionView session || directory.GetClub(session.ClubId) is not ClubView club)
@@ -54,22 +79,50 @@ public static class OnlineApiEndpoints
             {
                 return Forbidden();
             }
-            if (session.IsCancelled)
+            if (request.ClientSessionId == Guid.Empty || request.TrackId == Guid.Empty || request.DeviceId == Guid.Empty)
             {
-                return Results.BadRequest("The session was cancelled.");
+                return Results.BadRequest("The session, its track and the device are needed.");
             }
-
-            Guid linkId = await clubs.LinkSession(sessionId, request.ClientSessionId, request.ClientSessionName, request.DeviceName, user.GetUserId()!);
-            string resultsUrl = $"{PublicUrl(context, configuration)}/sessions/{sessionId}/results";
-            return Results.Ok(new LinkSessionResponse(sessionId, linkId, session.Name, club.Name, resultsUrl));
+            return await StartTiming(context, configuration, directory, sessionId, () => clubs.StartSession(sessionId, request.ClientSessionId,
+                request.TrackId, request.TrackName, request.DeviceId, request.DeviceName, user.GetUserId()!));
         });
 
         api.MapGet("api/links/{linkId:guid}/sync", (Guid linkId, ClaimsPrincipal user, ClubDirectoryProjection directory) =>
             Authorise(linkId, user, directory, out SessionLinkView? link) ?? Results.Ok(new LinkSyncState(linkId, link!.LastSyncUtc)));
 
-        // The link's integration events, in order. A 409 means they don't fit what's here, so the device starts the link again.
+        // The link's integration events, numbered in order. A 409 means they don't follow on from what's here, so the device sends a new
+        // snapshot. A snapshot is the whole session in one upload, so it's allowed more than the server's usual limit once decompressed.
         api.MapPost("api/links/{linkId:guid}/events", (Guid linkId, SyncedEventBatch batch, ClaimsPrincipal user, ClubDirectoryProjection directory, LinkedTimingSyncService sync)
-            => Apply(linkId, user, directory, link => sync.Apply(link, batch)));
+            => Apply(linkId, user, directory, link => sync.Apply(link, batch)))
+            .WithMetadata(new RequestSizeLimit(128L * 1024 * 1024));
+    }
+
+    private sealed class RequestSizeLimit(long maxRequestBodySize) : IRequestSizeLimitMetadata
+    {
+        public long? MaxRequestBodySize { get; } = maxRequestBodySize;
+    }
+
+    /// <summary>Starts the device timing a club session, answering with what it's now timing; a 409 when another device is timing it.</summary>
+    private static async Task<IResult> StartTiming(HttpContext context, IConfiguration configuration, ClubDirectoryProjection directory, Guid sessionId, Func<Task<Guid>> start)
+    {
+        Guid linkId;
+        try
+        {
+            linkId = await start();
+        }
+        catch (SessionTimedElsewhereException ex)
+        {
+            return Results.Conflict(ex.Message);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return Results.BadRequest(ex is ArgumentException { ParamName: string name } ? ex.Message.Replace($" (Parameter '{name}')", string.Empty) : ex.Message);
+        }
+
+        ClubSessionView session = directory.GetSession(sessionId) ?? throw new InvalidOperationException("The session wasn't saved.");
+        ClubView club = directory.GetClub(session.ClubId) ?? throw new InvalidOperationException("The session's club doesn't exist.");
+        string resultsUrl = $"{PublicUrl(context, configuration)}/sessions/{session.Id}/results";
+        return Results.Ok(new SessionTimingResponse(session.Id, linkId, session.Name, club.Id, club.Name, resultsUrl));
     }
 
     /// <summary>Applies an upload to the link, if the user may sync to it.</summary>

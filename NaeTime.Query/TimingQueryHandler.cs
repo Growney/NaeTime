@@ -6,18 +6,15 @@ using NaeTime.Query.Abstractions.Projections;
 namespace NaeTime.Query;
 public class TimingQueryHandler : ITimingQueryHandler
 {
-    private readonly IOpenPracticeProjection _openPracticeProjection;
-    private readonly ITimingProjection _openPracticeTimingProjection;
     private readonly IProjectionProvider _projectionProvider;
 
-    public TimingQueryHandler(IOpenPracticeProjection openPracticeProjection, ITimingProjection openPracticeTimingProjection, IProjectionProvider projectionProvider)
+    public TimingQueryHandler(IProjectionProvider projectionProvider)
     {
-        _openPracticeProjection = openPracticeProjection;
-        _openPracticeTimingProjection = openPracticeTimingProjection;
         _projectionProvider = projectionProvider;
     }
 
-    public Task<OpenPracticeSession?> GetByIdAsync(Guid id) => Task.FromResult(_openPracticeProjection.GetSession(id));
+    public Task<OpenPracticeSession?> GetByIdAsync(Guid id) =>
+        _projectionProvider.ClonePullReadPushAsync<OpenPracticeSession?, IOpenPracticeProjection>(x => x.GetSession(id));
 
     public Task<SessionTimingInformation> GetTimingInformation(Guid sessionId, Guid trackId) => 
         _projectionProvider.ClonePullReadPushAsync<SessionTimingInformation,ITimingProjection>(x => x.GetSessionTimingInfo(sessionId, trackId));

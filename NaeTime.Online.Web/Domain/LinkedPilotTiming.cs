@@ -123,7 +123,44 @@ public class LinkedPilotTiming : AggregateRoot<Guid>
         }
     }
 
-    /// <summary>Forgets the pilot's timing, as the device is about to send it again from what it has now.</summary>
+    /// <summary>
+    /// Makes the pilot's timing match the device's snapshot of it, recording only what's different. Laps go before the detections they
+    /// were between, and detections come before the laps between them.
+    /// </summary>
+    public void ReplaceWith(LinkedPilotTimingSnapshot snapshot)
+    {
+        foreach ((Guid start, Guid end) in _laps.Keys.Where(x => !snapshot.Laps.ContainsKey(x)).ToList())
+        {
+            RemoveLap(start, end);
+        }
+        foreach (Guid detectionId in _detections.Keys.Where(x => !snapshot.Detections.ContainsKey(x)).ToList())
+        {
+            RemoveDetection(detectionId);
+        }
+        foreach (Detection detection in snapshot.Detections.Values.OrderBy(x => x.UtcTime).ThenBy(x => x.Id))
+        {
+            RecordDetection(detection);
+        }
+        foreach (LinkedLap lap in snapshot.Laps.Values)
+        {
+            RecordLap(lap);
+        }
+
+        // Only from the first moment that's different, as usually it's just the end of the list.
+        int from = 0;
+        while (from < _moments.Count && from < snapshot.Moments.Count && _moments[from] == snapshot.Moments[from])
+        {
+            from++;
+        }
+        if (from < _moments.Count || from < snapshot.Moments.Count)
+        {
+            ChangeMoments(from, snapshot.Moments.Skip(from).ToList());
+        }
+
+        ChangeLastLapGateDetection(snapshot.LastLapGateDetectionId);
+    }
+
+    /// <summary>Forgets the pilot's timing, as the device's snapshot of the session has none for them.</summary>
     public void Clear()
     {
         if (_detections.Count > 0 || _laps.Count > 0 || _moments.Count > 0 || _lastLapGateDetectionId != null)

@@ -5,7 +5,7 @@
 <div class="online-page">
     <MudText Typo="Typo.h5">NaeTime Online</MudText>
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Publish this device's open practice results to a club session in NaeTime Online. Linked sessions sync as laps are flown.
+        Connect this device to your NaeTime Online account to publish its open practice sessions to your clubs and start the sessions they schedule. Published sessions sync as laps are flown.
     </MudText>
 
     @if (_error != null)
@@ -55,52 +55,40 @@
     </MudPaper>
 
     <MudPaper Class="pa-4" Outlined="true">
-        <MudText Typo="Typo.h6">Sessions</MudText>
-        <MudSimpleTable Dense="true" Hover="true">
-            <thead>
-                <tr>
-                    <th>Session</th>
-                    <th>Online session</th>
-                    <th>Sync</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (Query.Abstractions.Models.Session session in _sessions)
-                {
-                    OnlineSessionLinkDetails? link = _links.FirstOrDefault(x => x.Link.SessionId == session.Id);
-                    <tr class="@(session.Id == Session ? "is-selected" : null)">
-                        <td>
-                            @session.Name
-                            @if (session.IsActive)
-                            {
-                                <MudChip T="string" Size="Size.Small" Color="Color.Success">Active</MudChip>
-                            }
-                        </td>
-                        <td>
-                            @if (link != null)
-                            {
-                                <span>@link.Link.ClubName · @link.Link.OnlineSessionName</span>
-                            }
-                            else if (_account?.State == OnlineConnectionState.Connected)
-                            {
-                                <MudSelect T="Guid?" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Placeholder="Choose a club session"
-                                           Value="Selected(session.Id)" ValueChanged="x => _selected[session.Id] = x" Disabled="_onlineSessions.Count == 0">
-                                    @foreach (OnlineClubSession online in _onlineSessions)
-                                    {
-                                        <MudSelectItem T="Guid?" Value="online.Id">@online.ClubName · @online.Name · @online.StartsUtc.ToLocalTime().ToString("d MMM HH:mm")@(online.LinkedClientSessionId is Guid linked && linked != session.Id ? $" (linked to {online.LinkedClientSessionName})" : null)</MudSelectItem>
-                                    }
-                                </MudSelect>
-                            }
-                            else
-                            {
-                                <span class="mud-text-secondary">Not linked</span>
-                            }
-                        </td>
-                        <td>
-                            @if (link != null)
-                            {
-                                OnlineSyncStatus sync = link.Sync;
+        <MudText Typo="Typo.h6">Published sessions</MudText>
+        @if (_links.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                No sessions on this device are published yet. Publish one when you create it, or from the <MudLink Href="/session/list">session list</MudLink>,
+                where your clubs' sessions in NaeTime Online can also be started.
+            </MudText>
+        }
+        else
+        {
+            <MudSimpleTable Dense="true" Hover="true">
+                <thead>
+                    <tr>
+                        <th>Session</th>
+                        <th>Online session</th>
+                        <th>Sync</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (OnlineSessionLinkDetails link in _links)
+                    {
+                        Query.Abstractions.Models.Session? session = _sessions.FirstOrDefault(x => x.Id == link.Link.SessionId);
+                        <tr class="@(link.Link.SessionId == Session ? "is-selected" : null)">
+                            <td>
+                                @(session?.Name ?? link.Link.OnlineSessionName)
+                                @if (session?.IsActive == true)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Success">Active</MudChip>
+                                }
+                            </td>
+                            <td>@link.Link.ClubName · @link.Link.OnlineSessionName</td>
+                            <td>
+                                @{ OnlineSyncStatus sync = link.Sync; }
                                 @if (sync.Error != null)
                                 {
                                     <MudTooltip Text="@sync.Error"><MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.CloudOff">Not syncing</MudChip></MudTooltip>
@@ -117,31 +105,18 @@
                                 {
                                     <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.CloudQueue">Waiting</MudChip>
                                 }
-                            }
-                        </td>
-                        <td>
-                            @if (link != null)
-                            {
+                            </td>
+                            <td>
                                 <MudButtonGroup Variant="Variant.Outlined" Size="Size.Small">
                                     <MudButton Href="@link.Link.ResultsUrl" Target="_blank" StartIcon="@Icons.Material.Filled.OpenInNew">Results</MudButton>
-                                    <MudButton OnClick="() => Sync(session.Id)" Disabled="_busy">Sync now</MudButton>
-                                    <MudButton OnClick="() => Unlink(session.Id)" Color="Color.Error" Disabled="_busy">Unlink</MudButton>
+                                    <MudButton OnClick="() => Sync(link.Link.SessionId)" Disabled="_busy">Sync now</MudButton>
+                                    <MudButton OnClick="() => StopSyncing(link.Link.SessionId)" Color="Color.Error" Disabled="_busy">Stop syncing</MudButton>
                                 </MudButtonGroup>
-                            }
-                            else if (_account?.State == OnlineConnectionState.Connected)
-                            {
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@(_busy || Selected(session.Id) == null)" OnClick="() => Link(session.Id)">Link</MudButton>
-                            }
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </MudSimpleTable>
-        @if (_account?.State == OnlineConnectionState.Connected && _onlineSessions.Count == 0)
-        {
-            <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                You don't organise any upcoming club sessions. Schedule one in NaeTime Online to link a session to it.
-            </MudText>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
         }
     </MudPaper>
 </div>
@@ -155,7 +130,7 @@
 </style>
 
 @code {
-    /// <summary>A session to highlight, when opened from the session list.</summary>
+    /// <summary>A session to highlight.</summary>
     [SupplyParameterFromQuery] public Guid? Session { get; set; }
 
     [Inject] private IOnlineQueryHandler OnlineQueryHandler { get; set; } = null!;
@@ -163,23 +138,15 @@
     [Inject] private ISessionQueryHandler SessionQueryHandler { get; set; } = null!;
 
     private OnlineAccountStatus? _account;
-    private IReadOnlyList<OnlineClubSession> _onlineSessions = [];
     private IReadOnlyList<OnlineSessionLinkDetails> _links = [];
     private List<Query.Abstractions.Models.Session> _sessions = [];
-    private readonly Dictionary<Guid, Guid?> _selected = [];
-    private OnlineConnectionState? _loadedOnlineSessionsFor;
     private string? _error;
     private bool _busy;
     private System.Threading.Timer? _timer;
 
-    private Guid? Selected(Guid sessionId) => _selected.TryGetValue(sessionId, out Guid? selected) ? selected : null;
-
     protected override async Task OnInitializedAsync()
     {
-        _sessions = (await SessionQueryHandler.GetAllSessions())
-            .Where(x => x.Type == Query.Abstractions.Models.SessionType.OpenPractice)
-            .OrderByDescending(x => x.IsActive).ThenBy(x => x.Name)
-            .ToList();
+        _sessions = (await SessionQueryHandler.GetAllSessions()).ToList();
         await Refresh();
         // Keeps the approval and sync status up to date.
         _timer = new System.Threading.Timer(_ => InvokeAsync(async () =>
@@ -195,11 +162,6 @@
         {
             _account = await OnlineQueryHandler.GetAccountStatus();
             _links = await OnlineQueryHandler.GetSessionLinks();
-            if (_account.State != _loadedOnlineSessionsFor)
-            {
-                _loadedOnlineSessionsFor = _account.State;
-                await LoadOnlineSessions();
-            }
         }
         catch (Exception ex)
         {
@@ -207,29 +169,9 @@
         }
     }
 
-    private async Task LoadOnlineSessions()
-    {
-        _onlineSessions = _account?.State == OnlineConnectionState.Connected ? await OnlineQueryHandler.GetOnlineSessions() : [];
-    }
-
     private Task Connect() => Run(async () => _account = await OnlineCommandHandler.Connect());
     private Task Disconnect() => Run(() => OnlineCommandHandler.Disconnect());
-
-    private Task Link(Guid sessionId) => Run(async () =>
-    {
-        if (Selected(sessionId) is Guid onlineSessionId)
-        {
-            await OnlineCommandHandler.LinkSession(sessionId, onlineSessionId);
-            await LoadOnlineSessions();
-        }
-    });
-
-    private Task Unlink(Guid sessionId) => Run(async () =>
-    {
-        await OnlineCommandHandler.UnlinkSession(sessionId);
-        await LoadOnlineSessions();
-    });
-
+    private Task StopSyncing(Guid sessionId) => Run(() => OnlineCommandHandler.StopSyncing(sessionId));
     private Task Sync(Guid sessionId) => Run(() => OnlineCommandHandler.SyncSession(sessionId));
 
     private async Task Run(Func<Task> action)

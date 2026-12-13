@@ -1,0 +1,10 @@
+@page "/tracks/{Id:guid}/pilot/{PilotId:guid}"
+
+<ResultsHost Id="Id" IsTrack="true" Title="Pilot track results">
+    <OpenPracticePilotResultsView Id="Id" PilotId="PilotId" />
+</ResultsHost>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid PilotId { get; set; }
+}
