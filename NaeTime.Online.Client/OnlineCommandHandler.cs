@@ -4,7 +4,9 @@ using NaeTime.Command.Abstractions;
 using NaeTime.Online.Abstractions;
 using NaeTime.Online.Abstractions.Api;
 using NaeTime.Online.Client.Authentication;
+using Microsoft.Extensions.Logging;
 using NaeTime.Online.Client.Links;
+using NaeTime.Online.Client.Pilots;
 using NaeTime.Online.Client.Sync;
 using NaeTime.Query.Abstractions;
 using NaeTime.Query.Abstractions.Models;
@@ -13,7 +15,7 @@ namespace NaeTime.Online.Client;
 
 public class OnlineCommandHandler(OnlineAuthenticationService authentication, OnlineApiClient api, OnlineDeviceIdentity device, IAggregateRepository repository,
     OnlineSessionLinkProjection links, OnlineSyncService sync, ITimingQueryHandler timing, ITrackQueryHandler tracks, IOpenPracticeCommandHandler openPractice,
-    ISessionsCommandHandler sessions) : IOnlineCommandHandler
+    ISessionsCommandHandler sessions, OnlinePilotImporter importer, ILogger<OnlineCommandHandler> logger) : IOnlineCommandHandler
 {
     public Task<OnlineAccountStatus> Connect() => authentication.StartDeviceAuthorization();
 
@@ -61,7 +63,19 @@ public class OnlineCommandHandler(OnlineAuthenticationService authentication, On
         }
         await RecordLink(sessionId, timed).ConfigureAwait(false);
         await sessions.ActivateOpenPracticeSession(sessionId).ConfigureAwait(false);
+
+        try
+        {
+            await importer.Import(sessionId).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or ArgumentException)
+        {
+            // The session is started either way; the sign ups come in with the next import.
+            logger.LogWarning(ex, "Couldn't bring the pilots who signed up in NaeTime Online into session {SessionId}", sessionId);
+        }
     }
+
+    public Task<OnlinePilotImport> ImportSignedUpPilots(Guid sessionId) => importer.Import(sessionId);
 
     private async Task RecordLink(Guid sessionId, SessionTimingResponse timed)
     {

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
 using NaeTime.Online.Abstractions;
 using NaeTime.Online.Web.Data;
@@ -23,13 +24,36 @@ public static class OnlineIdentitySetup
             options.UseOpenIddict();
         });
 
+        IConfigurationSection emailSection = configuration.GetSection(OnlineEmailOptions.SectionName);
+        OnlineEmailOptions email = emailSection.Get<OnlineEmailOptions>() ?? new OnlineEmailOptions();
+        services.Configure<OnlineEmailOptions>(emailSection);
+
         services.AddDefaultIdentity<IdentityUser>(options =>
             {
-                // No email sender is set up yet, so accounts can be used straight away.
-                options.SignIn.RequireConfirmedAccount = false;
+                // Email addresses match users to their pilots on NaeTime clients, so they're confirmed before an account can be used.
+                options.SignIn.RequireConfirmedAccount = email.RequireConfirmation;
+                options.SignIn.RequireConfirmedEmail = email.RequireConfirmation;
                 options.User.RequireUniqueEmail = true;
             })
             .AddEntityFrameworkStores<OnlineIdentityDbContext>();
+
+        // Registered after the default UI's own sender, which does nothing, so this one is used.
+        if (email.HasSmtp)
+        {
+            if (string.IsNullOrWhiteSpace(email.From))
+            {
+                throw new InvalidOperationException("Set Email:From to the address NaeTime Online's emails are sent from.");
+            }
+            services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        }
+        else if (environment.IsDevelopment())
+        {
+            services.AddSingleton<IEmailSender, LoggingEmailSender>();
+        }
+        else if (email.RequireConfirmation)
+        {
+            throw new InvalidOperationException("Set Email:SmtpHost (and Email:From) so NaeTime Online can send the emails that confirm addresses, or set Email:RequireConfirmation to false.");
+        }
 
         services.AddOpenIddict()
             .AddCore(options => options.UseEntityFrameworkCore().UseDbContext<OnlineIdentityDbContext>())

@@ -8,6 +8,19 @@ namespace NaeTime.Online.Client.Links;
 public class OnlineSessionLinkProjection
 {
     private readonly ConcurrentDictionary<Guid, OnlineSessionLink> _links = new();
+    // (session, online pilot) for each signed up pilot brought into a session here.
+    private readonly ConcurrentDictionary<(Guid SessionId, Guid OnlinePilotId), bool> _importedPilots = new();
+
+    /// <summary>The pilot who signed up online has already been brought into the session here.</summary>
+    public bool HasImported(Guid sessionId, Guid onlinePilotId) => _importedPilots.ContainsKey((sessionId, onlinePilotId));
+
+    private void When(OnlineSessionPilotsImported imported)
+    {
+        foreach (Guid pilotId in imported.OnlinePilotIds)
+        {
+            _importedPilots[(imported.SessionId, pilotId)] = true;
+        }
+    }
 
     /// <summary>Raised when a session is linked or unlinked.</summary>
     public event Action<Guid>? Changed;

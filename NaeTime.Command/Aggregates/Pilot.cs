@@ -15,9 +15,40 @@ public class Pilot : AggregateRoot<Guid>
         Raise(new PilotRegistered(id));
     }
 
+    private string? _email;
+    private Guid? _onlinePilotId;
+
     private void When(PilotRegistered registered)
     {
         Id = registered.PilotId;
+    }
+
+    private void When(PilotEmailChanged changed) => _email = changed.Email;
+    private void When(PilotOnlinePilotChanged changed) => _onlinePilotId = changed.OnlinePilotId;
+
+    /// <summary>
+    /// Changes the email address the pilot is matched to their NaeTime Online pilot by; null or blank removes it. The pilot they were
+    /// matched to by the old address no longer holds, so the match is dropped until they're matched again.
+    /// </summary>
+    /// <exception cref="ArgumentException">It isn't an email address.</exception>
+    public void ChangeEmail(string? email)
+    {
+        string? normalised = Query.Abstractions.Models.PilotEmail.Normalise(email);
+        if (normalised == _email)
+        {
+            return;
+        }
+        Raise(new PilotEmailChanged(Id, normalised));
+        LinkOnlinePilot(null);
+    }
+
+    /// <summary>Records the NaeTime Online pilot this pilot was matched to, whose id is synced in place of their email; null drops the match.</summary>
+    public void LinkOnlinePilot(Guid? onlinePilotId)
+    {
+        if (onlinePilotId != _onlinePilotId)
+        {
+            Raise(new PilotOnlinePilotChanged(Id, onlinePilotId));
+        }
     }
 
     public void ChangeCallsign(string? callsign)

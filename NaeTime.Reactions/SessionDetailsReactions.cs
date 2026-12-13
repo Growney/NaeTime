@@ -38,6 +38,9 @@ internal class SessionDetailsReactions
     private Task When(OpenPracticeSessionLanePilotReset reset) => PublishLanes(reset.SessionId, reset.Lane);
     private Task When(OpenPracticeSessionLanePilotSwapped swapped) => PublishLanes(swapped.SessionId, swapped.Lane, swapped.SwappedWithLane);
 
+    private Task When(OpenPracticeSessionPilotAdded added) => _eventChannel.PublishAsync(new SessionPilotAttended(added.SessionId, SessionType.OpenPractice, added.PilotId)).AsTask();
+    private Task When(OpenPracticeSessionPilotRemoved removed) => _eventChannel.PublishAsync(new SessionPilotLeft(removed.SessionId, SessionType.OpenPractice, removed.PilotId)).AsTask();
+
     private async Task PublishDetails(Guid sessionId)
     {
         if (await _timingQueryHandler.GetByIdAsync(sessionId).ConfigureAwait(false) is OpenPracticeSession session)

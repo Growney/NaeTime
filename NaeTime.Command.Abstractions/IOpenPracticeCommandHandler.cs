@@ -14,6 +14,10 @@ public interface IOpenPracticeCommandHandler
     /// Swaps the pilots in <paramref name="fromLane"/> and <paramref name="toLane"/>. If <paramref name="toLane"/> is empty the pilot is moved across.
     /// </summary>
     public Task SwapLanePilot(Guid sessionId, byte fromLane, byte toLane);
+    /// <summary>Adds a pilot to the session without putting them on a lane, so they're attending it. Nothing changes if they already are.</summary>
+    public Task AddPilot(Guid sessionId, Guid pilotId);
+    /// <summary>Takes a pilot out of the session. Refused while they're on a lane, or once they have timing in it.</summary>
+    public Task RemovePilot(Guid sessionId, Guid pilotId);
 
    
     public Task SetMinimumLapTime(Guid sessionId, TimeSpan minimumLapTime);

@@ -4,6 +4,7 @@ using NaeTime.Online.Abstractions.Api;
 using NaeTime.Online.Web.Domain;
 using NaeTime.Online.Web.Identity;
 using NaeTime.Online.Web.Services;
+using NaeTime.Query.Abstractions.Models;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
 using System.Security.Claims;
@@ -42,9 +43,52 @@ public static class OnlineApiEndpoints
                 .SelectMany(club => directory.GetSessions(club.Id).Where(x => !x.IsCancelled && x.StartsUtc >= from).Select(session => (club, session)))
                 .OrderBy(x => x.session.StartsUtc)
                 .Select(x => new OnlineScheduledSession(x.session.Id, x.club.Id, x.club.Name, x.session.Name, x.session.StartsUtc, x.session.Location,
-                    x.session.TrackId, directory.GetTrack(x.session)?.Name, x.session.Link?.DeviceId, x.session.Link?.DeviceName))
+                    x.session.TrackId, directory.GetTrack(x.session)?.Name, x.session.Link?.DeviceId, x.session.Link?.DeviceName, x.session.SignedUpPilots.Count))
                 .ToList();
             return Results.Ok(sessions);
+        });
+
+        // The pilots signed up for a session, for the device timing it to match to its own pilots by email (it syncs their ids). Only the
+        // club's organisers get them, and only pilots whose addresses are verified, as only those can be matched.
+        api.MapGet("api/sessions/{sessionId:guid}/pilots", async (Guid sessionId, ClaimsPrincipal user, ClubDirectoryProjection directory, PilotDirectoryProjection pilots,
+            PilotService pilotService) =>
+        {
+            if (directory.GetSession(sessionId) is not ClubSessionView session || directory.GetClub(session.ClubId) is not ClubView club)
+            {
+                return Results.NotFound();
+            }
+            if (!club.IsOrganiser(user.GetUserId()))
+            {
+                return Forbidden();
+            }
+            List<OnlineSessionPilot> signedUp = [];
+            foreach (PilotView pilot in session.SignedUpPilots.Select(pilots.GetPilot).OfType<PilotView>().Where(x => x.IsComplete))
+            {
+                if (await pilotService.IsEmailVerified(pilot))
+                {
+                    signedUp.Add(new OnlineSessionPilot(pilot.Id, pilot.Email, pilot.Firstname, pilot.Lastname, pilot.Callsign!, pilot.Colour));
+                }
+            }
+            return Results.Ok(signedUp);
+        });
+
+        // Which pilots have the email addresses a device's pilots have, so it can sync their ids rather than their addresses. Only
+        // verified addresses match. The addresses asked about aren't kept.
+        api.MapPost(OnlineApiRoutes.ResolvePilots, async (ResolvePilotsRequest request, PilotDirectoryProjection pilots, PilotService pilotService) =>
+        {
+            if (request.Emails == null || request.Emails.Count > ResolvePilotsRequest.MaxEmails)
+            {
+                return Results.BadRequest($"Ask about 1 to {ResolvePilotsRequest.MaxEmails} email addresses at a time.");
+            }
+            List<OnlinePilotMatch> matches = [];
+            foreach (string email in request.Emails.Select(PilotEmail.TryNormalise).OfType<string>().Distinct())
+            {
+                if (pilots.GetPilotByEmail(email) is PilotView pilot && await pilotService.IsEmailVerified(pilot))
+                {
+                    matches.Add(new OnlinePilotMatch(email, pilot.Id));
+                }
+            }
+            return Results.Ok(matches);
         });
 
         // A session the device created, published to one of the user's clubs. The club session gets the client session's id.

@@ -13,3 +13,10 @@ public record OnlineSessionLinked(Guid SessionId, Guid OnlineSessionId, Guid Lin
 /// A session on this device stopped syncing to NaeTime Online. What was already synced stays online.
 /// </summary>
 public record OnlineSessionUnlinked(Guid SessionId);
+
+/// <summary>
+/// Pilots who signed up for the online session were brought into the session on this device: matched to a pilot here by email, or
+/// created. Each is only brought in once, so a pilot the marshal takes out of the session stays out.
+/// </summary>
+/// <param name="OnlinePilotIds">The pilots, by their id in NaeTime Online.</param>
+public record OnlineSessionPilotsImported(Guid SessionId, IReadOnlyList<Guid> OnlinePilotIds);

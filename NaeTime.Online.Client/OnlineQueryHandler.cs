@@ -28,7 +28,7 @@ public class OnlineQueryHandler(OnlineAuthenticationService authentication, Onli
             string? timedElsewhereBy = localSessionId == null && x.TimedByDeviceId is Guid timedBy && timedBy != deviceId
                 ? x.TimedByDeviceName ?? "another device"
                 : null;
-            return new OnlineClubSession(x.Id, x.ClubId, x.ClubName, x.Name, x.StartsUtc, x.Location, x.TrackName, localSessionId, timedElsewhereBy);
+            return new OnlineClubSession(x.Id, x.ClubId, x.ClubName, x.Name, x.StartsUtc, x.Location, x.TrackName, localSessionId, timedElsewhereBy, x.SignedUpCount);
         }).ToList();
     }
 

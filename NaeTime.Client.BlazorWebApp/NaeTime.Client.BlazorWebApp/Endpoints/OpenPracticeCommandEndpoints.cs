@@ -70,6 +70,12 @@ public static class OpenPracticeCommandEndpoints
             return Results.NoContent();
         });
 
+        app.MapPost("/api/openpractice/add-pilot", (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid pilotId)
+            => PilotCommandEndpoints.Run(() => handler.AddPilot(sessionId, pilotId)));
+
+        app.MapPost("/api/openpractice/remove-pilot", (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] Guid pilotId)
+            => PilotCommandEndpoints.Run(() => handler.RemovePilot(sessionId, pilotId)));
+
         app.MapPost("/api/openpractice/set-minimum-lap-time", async (IOpenPracticeCommandHandler handler, [FromQuery] Guid sessionId, [FromQuery] double minimumLapTimeInMs) =>
         {
             await handler.SetMinimumLapTime(sessionId, TimeSpan.FromMilliseconds(minimumLapTimeInMs)).ConfigureAwait(false);

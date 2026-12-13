@@ -38,6 +38,18 @@ public class OnlineApiClient
     public Task<SessionTimingResponse> StartSession(Guid onlineSessionId, StartSessionRequest request, CancellationToken cancellationToken = default)
         => PostForTiming(OnlineApiRoutes.StartSession(onlineSessionId), request, cancellationToken);
 
+    /// <summary>The pilots signed up for a session in one of the user's clubs.</summary>
+    public Task<List<OnlineSessionPilot>> GetSessionPilots(Guid onlineSessionId, CancellationToken cancellationToken = default)
+        => Get<List<OnlineSessionPilot>>(OnlineApiRoutes.SessionPilots(onlineSessionId), cancellationToken);
+
+    /// <summary>The NaeTime Online pilots with any of the (normalised) email addresses.</summary>
+    public async Task<List<OnlinePilotMatch>> ResolvePilots(IReadOnlyList<string> emails, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await Send(HttpMethod.Post, OnlineApiRoutes.ResolvePilots, new ResolvePilotsRequest(emails), cancellationToken).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync<List<OnlinePilotMatch>>(cancellationToken).ConfigureAwait(false) ?? [];
+    }
+
     /// <summary>The link's sync state; null when the link no longer exists online.</summary>
     public async Task<LinkSyncState?> GetSyncState(Guid linkId, CancellationToken cancellationToken = default)
     {

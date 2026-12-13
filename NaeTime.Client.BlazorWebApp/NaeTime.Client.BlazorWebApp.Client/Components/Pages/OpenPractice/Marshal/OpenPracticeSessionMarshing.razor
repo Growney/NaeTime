@@ -43,6 +43,8 @@
                                 </MudTooltip>
                             </ActivatorContent>
                             <ChildContent>
+                                <MudMenuItem Icon="@Icons.Material.Filled.PersonAdd" OnClick="() => _showPilots = true">Add or remove pilots…</MudMenuItem>
+                                <MudDivider />
                                 @if (attendingCount == 0)
                                 {
                                     <MudMenuItem Disabled="true">No pilots in this session yet</MudMenuItem>
@@ -121,6 +123,10 @@
             </MudPaper>
         </div>
         <div class="open-practice-race">
+            @if (_showPilots)
+            {
+                <NaeTime.Client.BlazorWebApp.Client.Components.OpenPractice.Marshal.OpenPracticeSessionPilots Session="_session" Pilots="_pilots" OnChanged="OnSessionPilotsChanged" OnClosed="() => _showPilots = false" />
+            }
             @if (_session.IsActive && _showRaceSetup && !_isRaceInProgress)
             {
                 @* Keyed so switching between a new race and a rematch (or between rematches) starts the setup afresh. *@
@@ -203,6 +209,15 @@
 
     // The race being rematched while the race setup is open; null for a new race.
     private NaeTime.Query.Abstractions.Models.OpenPracticeRace? _rematchRace;
+
+    private bool _showPilots;
+
+    /// <summary>Pilots were added to or taken out of the session, maybe new ones, so both are read again once the server has them.</summary>
+    private async Task OnSessionPilotsChanged()
+    {
+        _pilots = await PilotQueryHandler.GetAllPilots();
+        await ReloadLanes();
+    }
 
     private void ToggleRaceSetup()
     {
@@ -519,6 +534,11 @@
                 x => x.SessionId == Id, _cancellationTokenSource.Token);
             // Lanes are added when a timer on the track reports more of them, and disabled when it reports fewer
             _ = EventChannel.On<NaeTime.Events.Integration.SessionLaneChanged>(async _ => await InvokeAsync(ReloadLanes),
+                x => x.SessionId == Id, _cancellationTokenSource.Token);
+            // Pilots are added to the session by other marshals, or as they sign up in NaeTime Online, maybe as pilots new to this device.
+            _ = EventChannel.On<NaeTime.Events.Integration.SessionPilotAttended>(async x => await InvokeAsync(() => _pilots.Any(p => p.Id == x.PilotId) ? ReloadLanes() : OnSessionPilotsChanged()),
+                x => x.SessionId == Id, _cancellationTokenSource.Token);
+            _ = EventChannel.On<NaeTime.Events.Integration.SessionPilotLeft>(async _ => await InvokeAsync(ReloadLanes),
                 x => x.SessionId == Id, _cancellationTokenSource.Token);
         }
         _minimumLapTimeMs = _session?.MinimumLapTime.HasValue == true ? (long?)_session.MinimumLapTime.Value.TotalMilliseconds : null;

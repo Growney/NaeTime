@@ -48,5 +48,8 @@ public static class OnlineEndpoints
             => Run(() => handler.PublishSession(sessionId, request.ClubId)));
         app.MapDelete("/api/online/links/{sessionId:guid}", (Guid sessionId, IOnlineCommandHandler handler) => Run(() => handler.StopSyncing(sessionId)));
         app.MapPost("/api/online/links/{sessionId:guid}/sync", (Guid sessionId, IOnlineCommandHandler handler) => Run(() => handler.SyncSession(sessionId)));
+        // Brings the pilots who signed up for the session online into it here.
+        app.MapPost("/api/online/links/{sessionId:guid}/pilots", (Guid sessionId, IOnlineCommandHandler handler)
+            => Run(async () => Results.Ok(await handler.ImportSignedUpPilots(sessionId).ConfigureAwait(false))));
     }
 }

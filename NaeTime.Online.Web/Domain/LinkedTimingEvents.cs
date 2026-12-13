@@ -6,7 +6,11 @@ namespace NaeTime.Online.Web.Domain;
 // the session; these are what NaeTime Online recorded from them, raised only when something actually changed.
 
 /// <summary>A pilot's details as shown with results.</summary>
-public record LinkedPilot(Guid Id, string? Firstname, string? Lastname, string? Callsign, string? Colour);
+/// <param name="OnlinePilotId">
+/// The NaeTime Online pilot the device matched them to (by email address, on the device), which makes these their results; null for
+/// pilots it hasn't matched.
+/// </param>
+public record LinkedPilot(Guid Id, string? Firstname, string? Lastname, string? Callsign, string? Colour, Guid? OnlinePilotId = null);
 
 public record LinkedLane(byte Lane, Guid? PilotId, bool IsEnabled, byte? BandId, int FrequencyInMHz);
 

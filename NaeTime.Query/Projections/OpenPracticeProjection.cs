@@ -141,6 +141,20 @@ public class OpenPracticeProjection : IOpenPracticeProjection
             lane.PilotId = lanePilotSet.PilotId;
         }
     }
+    private void When(OpenPracticeSessionPilotAdded added)
+    {
+        if (_sessions.TryGetValue(added.SessionId, out var session))
+        {
+            session.AttendingPilots.TryAdd(added.PilotId, true);
+        }
+    }
+    private void When(OpenPracticeSessionPilotRemoved removed)
+    {
+        if (_sessions.TryGetValue(removed.SessionId, out var session))
+        {
+            session.AttendingPilots.TryRemove(removed.PilotId, out _);
+        }
+    }
     private void When(OpenPracticeSessionLanePilotReset lanePilotReset)
     {
         if (_sessions.TryGetValue(lanePilotReset.SessionId, out var session))

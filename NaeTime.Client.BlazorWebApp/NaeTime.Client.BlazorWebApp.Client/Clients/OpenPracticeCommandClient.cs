@@ -86,6 +86,21 @@ public class OpenPracticeCommandClient : IOpenPracticeCommandHandler
         return PostNoContentAsync(url);
     }
 
+    public Task AddPilot(Guid sessionId, Guid pilotId) => PostOrThrowReasonAsync($"/api/openpractice/add-pilot?sessionId={sessionId}&pilotId={pilotId}");
+
+    public Task RemovePilot(Guid sessionId, Guid pilotId) => PostOrThrowReasonAsync($"/api/openpractice/remove-pilot?sessionId={sessionId}&pilotId={pilotId}");
+
+    /// <exception cref="InvalidOperationException">The server refused it; the message says why.</exception>
+    private async Task PostOrThrowReasonAsync(string url)
+    {
+        using HttpResponseMessage res = await _http.PostAsync(url, null).ConfigureAwait(false);
+        if (!res.IsSuccessStatusCode)
+        {
+            string reason = (await res.Content.ReadAsStringAsync().ConfigureAwait(false)).Trim().Trim('"');
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(reason) ? $"The server refused it ({(int)res.StatusCode})" : reason);
+        }
+    }
+
     public Task MarkEndOfPilotPack(Guid sessionId, Guid pilotId, Guid packEndId, DateTime utcTime)
     {
         var url = $"/api/openpractice/mark-end-of-pilot-pack?sessionId={sessionId}&pilotId={pilotId}&packEndId={packEndId}&utcTime={Uri.EscapeDataString(utcTime.ToUniversalTime().ToString("o"))}";

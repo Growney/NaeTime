@@ -4,6 +4,10 @@ namespace NaeTime.Online.Web.Domain;
 
 public class ClubSession : AggregateRoot<Guid>
 {
+    public const int MaxSignUps = 500;
+
+    private readonly HashSet<Guid> _signedUp = [];
+
     public Guid ClubId { get; private set; }
     public string Name { get; private set; } = string.Empty;
     public bool IsCancelled { get; private set; }
@@ -62,6 +66,31 @@ public class ClubSession : AggregateRoot<Guid>
         return linkId;
     }
 
+    /// <summary>Signs a pilot up to fly the session. Signing up again changes nothing.</summary>
+    public void SignUp(Guid pilotId)
+    {
+        if (IsCancelled)
+        {
+            throw new InvalidOperationException("The session was cancelled.");
+        }
+        if (_signedUp.Count >= MaxSignUps)
+        {
+            throw new InvalidOperationException($"A session can have at most {MaxSignUps} pilots signed up.");
+        }
+        if (!_signedUp.Contains(pilotId))
+        {
+            Raise(new ClubSessionPilotSignedUp(Id, pilotId, DateTime.UtcNow));
+        }
+    }
+
+    public void Withdraw(Guid pilotId)
+    {
+        if (_signedUp.Contains(pilotId))
+        {
+            Raise(new ClubSessionPilotWithdrew(Id, pilotId));
+        }
+    }
+
     /// <summary>Releases the session from the device timing it, so another can start it.</summary>
     public void Release()
     {
@@ -81,6 +110,10 @@ public class ClubSession : AggregateRoot<Guid>
     private void When(ClubSessionDetailsChanged changed) => Name = changed.Name;
 
     private void When(ClubSessionCancelled _) => IsCancelled = true;
+
+    private void When(ClubSessionPilotSignedUp signedUp) => _signedUp.Add(signedUp.PilotId);
+
+    private void When(ClubSessionPilotWithdrew withdrew) => _signedUp.Remove(withdrew.PilotId);
 
     private void When(ClubSessionLinked linked)
     {

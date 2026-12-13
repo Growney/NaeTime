@@ -34,6 +34,12 @@ public record SessionDetailsChanged(Guid SessionId, SessionType SessionType, str
 public record SessionLaneChanged(Guid SessionId, SessionType SessionType, byte Lane, Guid? PilotId, bool IsEnabled, byte? BandId, int FrequencyInMHz);
 
 /// <summary>
-/// Raised when a pilot is put on one of a session's lanes, so they're attending the session. Raised each time, even if they already were.
+/// Raised when a pilot is put on one of a session's lanes or added to it, so they're attending the session. Raised each time, even if
+/// they already were.
 /// </summary>
 public record SessionPilotAttended(Guid SessionId, SessionType SessionType, Guid PilotId);
+
+/// <summary>
+/// Raised when a pilot added to a session is taken out of it, so they're no longer attending it.
+/// </summary>
+public record SessionPilotLeft(Guid SessionId, SessionType SessionType, Guid PilotId);

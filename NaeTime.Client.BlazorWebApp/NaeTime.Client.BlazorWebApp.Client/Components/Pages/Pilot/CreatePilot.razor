@@ -10,11 +10,16 @@
                     <MudTextField @bind-Value="_pilot.Firstname" Label="Firstname" Required="true"></MudTextField>
                     <MudTextField @bind-Value="_pilot.Lastname" Label="Lastname" Required="true"></MudTextField>
                     <MudTextField @bind-Value="_pilot.Callsign" Label="Callsign" Required="true"></MudTextField>
+                    <MudTextField @bind-Value="_pilot.Email" Label="Email" InputType="InputType.Email" HelperText="Matches the pilot to their NaeTime Online account. It stays on this device."></MudTextField>
                     <MudTextField @bind-Value="_pilot.BindingPhrase" Label="Binding Phrase"></MudTextField>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <div style="@GetColourDotStyle(_pilot.Colour)"></div>
                         <MudColorPicker Label="Colour" Value="_colour" ValueChanged="ColourChanged" ShowAlpha="false" DragEffect="false" Placeholder="No colour"></MudColorPicker>
                     </MudStack>
+                    @if (_error != null)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">@_error</MudAlert>
+                    }
                     <MudButton Disabled=@(!_isValid) Variant="Variant.Filled" Color="Color.Primary" OnClick="Create">Create</MudButton>
                     <MudButton Disabled=@(!_isValid) Variant="Variant.Filled" Color="Color.Secondary" OnClick="CreateAndContinue">Create &amp; Continue</MudButton>
                 </MudForm>
@@ -56,24 +61,44 @@
         }
     }
 
-    private async Task Create()
+    private string? _error;
+
+    /// <summary>Creates the pilot, showing why it was refused (such as another pilot having the email address).</summary>
+    private async Task<bool> TryCreate()
     {
         if (_pilot == null)
         {
+            return false;
+        }
+        _error = null;
+        try
+        {
+            await PilotCommandHandler.CreatePilot(_pilot.Id, _pilot.Firstname, _pilot.Lastname, _pilot.Callsign, _pilot.BindingPhrase, _pilot.Colour, _pilot.Email);
+            return true;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+            return false;
+        }
+    }
+
+    private async Task Create()
+    {
+        if (_pilot == null || !await TryCreate())
+        {
             return;
         }
-        await PilotCommandHandler.CreatePilot(_pilot.Id, _pilot.Firstname, _pilot.Lastname, _pilot.Callsign, string.Empty, _pilot.Colour);
 
         NavigationManager.NavigateTo($"/pilot/{_pilot.Id}");
     }
 
     private async Task CreateAndContinue()
     {
-        if (_pilot == null)
+        if (_pilot == null || !await TryCreate())
         {
             return;
         }
-        await PilotCommandHandler.CreatePilot(_pilot.Id, _pilot.Firstname, _pilot.Lastname, _pilot.Callsign, string.Empty, _pilot.Colour);
 
         _pilot = new NaeTime.Client.Models.Pilot()
         {

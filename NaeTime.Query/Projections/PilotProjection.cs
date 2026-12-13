@@ -14,6 +14,8 @@ public class PilotProjection : IPilotProjection
         public string? Callsign { get; set; }
         public bool HasBindingPhrase { get; set; }
         public string? Colour { get; set; }
+        public string? Email { get; set; }
+        public Guid? OnlinePilotId { get; set; }
     }
 
     private class ProjectionSnapshot
@@ -48,6 +50,18 @@ public class PilotProjection : IPilotProjection
             _pilots[e.PilotId] = pilot with { Colour = e.Colour };
     }
 
+    private void When(PilotEmailChanged e)
+    {
+        if (_pilots.TryGetValue(e.PilotId, out var pilot))
+            _pilots[e.PilotId] = pilot with { Email = e.Email };
+    }
+
+    private void When(PilotOnlinePilotChanged e)
+    {
+        if (_pilots.TryGetValue(e.PilotId, out var pilot))
+            _pilots[e.PilotId] = pilot with { OnlinePilotId = e.OnlinePilotId };
+    }
+
     private void When(PilotBindingPhraseChanged e)
     {
         if (_pilots.TryGetValue(e.PilotId, out var pilot))
@@ -77,10 +91,12 @@ public class PilotProjection : IPilotProjection
             Callsign = pilot.Callsign,
             HasBindingPhrase = pilot.HasBindingPhrase,
             Colour = pilot.Colour,
+            Email = pilot.Email,
+            OnlinePilotId = pilot.OnlinePilotId,
         };
 
     private static Pilot FromSnapshot(PilotSnapshot snapshot) =>
-        new(snapshot.PilotId, snapshot.Firstname, snapshot.Lastname, snapshot.Callsign, snapshot.HasBindingPhrase, snapshot.Colour);
+        new(snapshot.PilotId, snapshot.Firstname, snapshot.Lastname, snapshot.Callsign, snapshot.HasBindingPhrase, snapshot.Colour, snapshot.Email, snapshot.OnlinePilotId);
 
     private ProjectionSnapshot Snapshot()
     {

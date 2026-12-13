@@ -3,6 +3,9 @@
 @inject ClubDirectoryProjection Directory
 @inject ClubService Clubs
 @inject IDialogService Dialogs
+@inject PilotService Pilots
+@inject PilotDirectoryProjection PilotDirectory
+@inject NavigationManager Navigation
 
 <PageTitle>@(_session?.Name ?? "Session") · NaeTime Online</PageTitle>
 
@@ -71,6 +74,56 @@
             }
         </MudPaper>
 
+        <MudPaper Outlined="true" Class="pa-4">
+            <div class="d-flex align-center justify-space-between flex-wrap gap-3 mb-2">
+                <div>
+                    <MudText Typo="Typo.h6">Pilots</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        @(_signedUp.Count == 0 ? "Nobody has signed up yet." : _signedUp.Count == 1 ? "1 pilot signed up." : $"{_signedUp.Count} pilots signed up.")
+                    </MudText>
+                </div>
+                @if (!_session.IsCancelled)
+                {
+                    @if (!IsSignedIn)
+                    {
+                        <MudButton Href="@($"Identity/Account/Login?returnUrl={Uri.EscapeDataString($"/sessions/{Id}")}")" Variant="Variant.Outlined" Color="Color.Primary" data-enhance-nav="false">Sign in to sign up</MudButton>
+                    }
+                    else if (_session.IsSignedUp(_myPilot?.Id))
+                    {
+                        <div class="d-flex align-center gap-2">
+                            <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.Check">You're signed up</MudChip>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="Withdraw">Withdraw</MudButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.HowToReg" OnClick="SignUp">Sign up</MudButton>
+                    }
+                }
+            </div>
+            @if (_signedUp.Count > 0)
+            {
+                <div class="d-flex flex-wrap gap-1">
+                    @foreach (PilotView pilot in _signedUp)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" title="@(organiser ? pilot.FullName : null)">
+                            @if (pilot.Colour != null)
+                            {
+                                <span style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background-color:@pilot.Colour"></span>
+                            }
+                            @pilot.DisplayName
+                        </MudChip>
+                    }
+                </div>
+            }
+            @if (organiser && link != null)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                    The device timing this session adds pilots as they sign up, matching them to its pilots by email address.
+                </MudText>
+            }
+        </MudPaper>
+
         @if (organiser)
         {
             <MudPaper Outlined="true" Class="pa-4">
@@ -112,6 +165,8 @@
     private ClubSessionView? _session;
     private ClubView? _club;
     private ClubTrackView? _track;
+    private PilotView? _myPilot;
+    private List<PilotView> _signedUp = [];
 
     protected override void OnParametersSet() => Load();
 
@@ -120,6 +175,30 @@
         _session = Directory.GetSession(Id);
         _club = _session != null ? Directory.GetClub(_session.ClubId) : null;
         _track = _session != null ? Directory.GetTrack(_session) : null;
+        _myPilot = PilotDirectory.GetPilotForUser(UserId);
+        _signedUp = _session?.SignedUpPilots.Select(PilotDirectory.GetPilot).OfType<PilotView>().ToList() ?? [];
+    }
+
+    private async Task SignUp()
+    {
+        if (_myPilot is not { IsComplete: true })
+        {
+            // Back here once they've said what they fly as.
+            Navigation.NavigateTo($"/pilot?returnUrl={Uri.EscapeDataString($"/sessions/{Id}")}");
+            return;
+        }
+        if (await TryRun(() => Pilots.SignUp(Id, UserId!)))
+        {
+            Load();
+        }
+    }
+
+    private async Task Withdraw()
+    {
+        if (await TryRun(() => Pilots.Withdraw(Id, UserId!)))
+        {
+            Load();
+        }
     }
 
     private async Task Release()

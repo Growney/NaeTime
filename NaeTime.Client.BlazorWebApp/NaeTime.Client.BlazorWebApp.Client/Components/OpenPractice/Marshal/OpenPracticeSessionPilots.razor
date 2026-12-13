@@ -1,0 +1,191 @@
+@using NaeTime.Online.Abstractions
+@using QueryPilot = NaeTime.Query.Abstractions.Models.Pilot
+
+@* The pilots in a session: add ones who've turned up (existing or new), take out ones who haven't flown, and bring in online sign ups. *@
+<MudPaper Class="pa-3 session-pilots">
+    <div class="d-flex align-center gap-2 mb-2">
+        <MudIcon Icon="@Icons.Material.Filled.People" Size="Size.Small" />
+        <MudText Typo="Typo.subtitle1">Pilots in this session</MudText>
+        <MudSpacer />
+        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="OnClosed" title="Close" />
+    </div>
+
+    @if (_error != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2" ShowCloseIcon="true" CloseIconClicked="() => _error = null">@_error</MudAlert>
+    }
+    @if (_message != null)
+    {
+        <MudAlert Severity="Severity.Success" Dense="true" Class="mb-2" ShowCloseIcon="true" CloseIconClicked="() => _message = null">@_message</MudAlert>
+    }
+
+    @if (_link != null)
+    {
+        <div class="d-flex align-center gap-2 mb-3">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                Pilots who sign up for @_link.Link.OnlineSessionName in NaeTime Online are added here: when it's started, every couple of minutes while it's active, and when asked.
+            </MudText>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.CloudDownload" Disabled="_busy" OnClick="ImportSignUps">Get sign ups</MudButton>
+        </div>
+    }
+
+    <div class="d-flex flex-wrap gap-4">
+        <div class="session-pilots-column">
+            <MudText Typo="Typo.subtitle2" Class="mb-1">Add a pilot</MudText>
+            <div class="d-flex align-end gap-2">
+                <MudAutocomplete T="QueryPilot" @bind-Value="_existing" SearchFunc="SearchPilots" ToStringFunc="@(x => x == null ? null : Describe(x))"
+                                 Label="Find a pilot" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" ResetValueOnEmptyText="true" Clearable="true" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@(_busy || _existing == null)" OnClick="AddExisting">Add</MudButton>
+            </div>
+
+            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">Or a new pilot</MudText>
+            <MudForm @ref="_form" @bind-IsValid="_isNewValid">
+                <div class="d-flex flex-wrap gap-2">
+                    <MudTextField @bind-Value="_callsign" Label="Callsign" Required="true" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                    <MudTextField @bind-Value="_firstname" Label="First name" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                    <MudTextField @bind-Value="_lastname" Label="Last name" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                    <MudTextField @bind-Value="_email" Label="Email" InputType="InputType.Email" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                  HelperText="Matches them to their NaeTime Online account" />
+                </div>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Class="mt-2" Disabled="@(_busy || !_isNewValid)" OnClick="CreateAndAdd">Create and add</MudButton>
+            </MudForm>
+        </div>
+
+        <div class="session-pilots-column">
+            <MudText Typo="Typo.subtitle2" Class="mb-1">In the session (@Session.AttendingPilots.Count())</MudText>
+            @if (!Session.AttendingPilots.Any())
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">No pilots yet.</MudText>
+            }
+            <MudList T="Guid" Dense="true">
+                @foreach (Guid pilotId in Session.AttendingPilots.OrderBy(x => Name(x)))
+                {
+                    Guid id = pilotId;
+                    QueryPilot? pilot = Pilots.FirstOrDefault(x => x.Id == id);
+                    <MudListItem T="Guid">
+                        <div class="d-flex align-center gap-2">
+                            <span>@Name(id)</span>
+                            @if (pilot?.Email != null)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@pilot.Email</MudText>
+                            }
+                            <MudSpacer />
+                            <MudIconButton Icon="@Icons.Material.Filled.PersonRemove" Size="Size.Small" Disabled="_busy" title="Take out of the session" OnClick="() => Remove(id)" />
+                        </div>
+                    </MudListItem>
+                }
+            </MudList>
+        </div>
+    </div>
+</MudPaper>
+
+<style>
+    .session-pilots .session-pilots-column { flex: 1 1 320px; min-width: 280px; }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public Models.OpenPracticeSession Session { get; set; } = null!;
+    [Parameter, EditorRequired] public IEnumerable<QueryPilot> Pilots { get; set; } = [];
+    /// <summary>The session's pilots, or pilots, changed.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    [Inject] private IOpenPracticeCommandHandler OpenPracticeCommandHandler { get; set; } = null!;
+    [Inject] private IPilotCommandHandler PilotCommandHandler { get; set; } = null!;
+    [Inject] private IOnlineQueryHandler OnlineQueryHandler { get; set; } = null!;
+    [Inject] private IOnlineCommandHandler OnlineCommandHandler { get; set; } = null!;
+
+    private OnlineSessionLinkDetails? _link;
+    private QueryPilot? _existing;
+    private MudForm? _form;
+    private bool _isNewValid;
+    private string? _callsign;
+    private string? _firstname;
+    private string? _lastname;
+    private string? _email;
+    private bool _busy;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _link = await OnlineQueryHandler.GetSessionLink(Session.Id);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            // Without the link the sign ups can't be got, but pilots can still be added.
+            _link = null;
+        }
+    }
+
+    private string Name(Guid pilotId) => Pilots.FirstOrDefault(x => x.Id == pilotId) is QueryPilot pilot ? Describe(pilot) : "[Unknown Pilot]";
+
+    private static string Describe(QueryPilot pilot)
+    {
+        string? fullName = string.Join(' ', new[] { pilot.Firstname, pilot.Lastname }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        return pilot.Callsign is string callsign && !string.IsNullOrWhiteSpace(callsign)
+            ? string.IsNullOrWhiteSpace(fullName) ? callsign : $"{callsign} ({fullName})"
+            : string.IsNullOrWhiteSpace(fullName) ? "[No Name]" : fullName;
+    }
+
+    private Task<IEnumerable<QueryPilot>> SearchPilots(string? text, CancellationToken _)
+    {
+        IEnumerable<QueryPilot> candidates = Pilots.Where(x => !Session.AttendingPilots.Contains(x.Id));
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            candidates = candidates.Where(x => Describe(x).Contains(text, StringComparison.OrdinalIgnoreCase)
+                || (x.Email?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+        return Task.FromResult<IEnumerable<QueryPilot>>(candidates.OrderBy(Describe).ToList());
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        _busy = true;
+        _error = null;
+        _message = null;
+        try
+        {
+            await action();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task AddExisting() => Run(async () =>
+    {
+        if (_existing is QueryPilot pilot)
+        {
+            await OpenPracticeCommandHandler.AddPilot(Session.Id, pilot.Id);
+            _existing = null;
+        }
+    });
+
+    private Task CreateAndAdd() => Run(async () =>
+    {
+        Guid pilotId = Guid.NewGuid();
+        await PilotCommandHandler.CreatePilot(pilotId, _firstname, _lastname, _callsign, null, null, _email);
+        await OpenPracticeCommandHandler.AddPilot(Session.Id, pilotId);
+        _callsign = _firstname = _lastname = _email = null;
+        _form?.ResetValidation();
+    });
+
+    private Task Remove(Guid pilotId) => Run(() => OpenPracticeCommandHandler.RemovePilot(Session.Id, pilotId));
+
+    private Task ImportSignUps() => Run(async () =>
+    {
+        OnlinePilotImport import = await OnlineCommandHandler.ImportSignedUpPilots(Session.Id);
+        _message = import.SignedUp == 0
+            ? "Nobody has signed up online yet."
+            : $"{import.SignedUp} signed up online: {import.Added} added to the session{(import.Created > 0 ? $", {import.Created} of them new to this device" : null)}.";
+    });
+}

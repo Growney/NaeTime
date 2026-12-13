@@ -7,8 +7,8 @@ using NaeTime.Query.Abstractions.Models;
 namespace NaeTime.Reactions;
 
 /// <summary>
-/// Publishes a pilot's details as an integration event whenever they change, read from the pilot as they are after the change.
-/// Binding phrase changes aren't published: the phrase never leaves the device.
+/// Publishes a pilot's details (with the NaeTime Online pilot they're matched to) as an integration event whenever they change, read
+/// from the pilot as they are after the change. Email and binding phrase changes aren't published: they never leave the device.
 /// </summary>
 internal class PilotDetailsReactions
 {
@@ -25,12 +25,13 @@ internal class PilotDetailsReactions
     private Task When(PilotRenamed renamed) => Publish(renamed.PilotId);
     private Task When(PilotCallsignAssigned assigned) => Publish(assigned.PilotId);
     private Task When(PilotColourChanged changed) => Publish(changed.PilotId);
+    private Task When(PilotOnlinePilotChanged changed) => Publish(changed.PilotId);
 
     private async Task Publish(Guid pilotId)
     {
         if (await _pilotQueryHandler.GetPilotById(pilotId).ConfigureAwait(false) is Pilot pilot)
         {
-            await _eventChannel.PublishAsync(new PilotDetailsChanged(pilot.Id, pilot.Firstname, pilot.Lastname, pilot.Callsign, pilot.Colour)).ConfigureAwait(false);
+            await _eventChannel.PublishAsync(new PilotDetailsChanged(pilot.Id, pilot.Firstname, pilot.Lastname, pilot.Callsign, pilot.Colour, pilot.OnlinePilotId)).ConfigureAwait(false);
         }
     }
 }

@@ -1,0 +1,222 @@
+@page "/pilot"
+@attribute [Authorize]
+@inherits OnlinePage
+@inject PilotService Pilots
+@inject ClubDirectoryProjection Directory
+@inject LinkedTimingProjection Timing
+@inject NavigationManager Navigation
+
+<PageTitle>My pilot · NaeTime Online</PageTitle>
+
+<div class="nt-page" style="max-width:760px">
+    <MudText Typo="Typo.h4" HtmlTag="h1">My pilot</MudText>
+
+    @if (_loaded)
+    {
+        <MudPaper Outlined="true" Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-1">@(_pilot == null ? "Set up your pilot" : "Details")</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                @if (_pilot == null)
+                {
+                    @("Say what you fly as to sign up for sessions. ")
+                }
+                NaeTime clients match their pilots to you by your account's email address, @(_pilot?.Email ?? _accountEmail), so the organisers of
+                sessions you sign up for can see it. Once a client has matched a pilot to you it only syncs your pilot's id, and the results it
+                times for that pilot are yours, wherever they were flown.
+            </MudText>
+            @if (_needsConfirmation)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-3">
+                    Confirm your email address so NaeTime clients can match you and you can sign up for sessions.
+                    <MudLink Href="Identity/Account/Manage/Email" data-enhance-nav="false">Send the confirmation email</MudLink>
+                </MudAlert>
+            }
+            <MudForm @ref="_form">
+                <MudStack Spacing="3">
+                    @if (Error != null)
+                    {
+                        <MudAlert Severity="Severity.Error">@Error</MudAlert>
+                    }
+                    @if (_saved)
+                    {
+                        <MudAlert Severity="Severity.Success" ShowCloseIcon="true" CloseIconClicked="() => _saved = false">Saved.</MudAlert>
+                    }
+                    <MudTextField @bind-Value="_callsign" Label="Callsign" Required="true" RequiredError="A callsign is needed." MaxLength="60" Variant="Variant.Outlined" />
+                    <div class="d-flex gap-3 flex-wrap">
+                        <MudTextField @bind-Value="_firstname" Label="First name" MaxLength="60" Variant="Variant.Outlined" Style="flex:1 1 200px" />
+                        <MudTextField @bind-Value="_lastname" Label="Last name" MaxLength="60" Variant="Variant.Outlined" Style="flex:1 1 200px" />
+                    </div>
+                    <div class="d-flex align-center gap-2">
+                        <MudColorPicker Label="Colour" @bind-Value="_colour" ShowAlpha="false" DragEffect="false" Placeholder="No colour" Variant="Variant.Outlined" />
+                        @if (_colour != null)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Clear" Size="Size.Small" OnClick="() => _colour = null" title="Clear colour" />
+                        }
+                    </div>
+                    <div class="d-flex gap-2">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="_saving">@(_pilot == null ? "Create pilot" : "Save")</MudButton>
+                        @if (ReturnUrl != null)
+                        {
+                            <MudButton Href="@ReturnUrl" Variant="Variant.Outlined">Back</MudButton>
+                        }
+                    </div>
+                </MudStack>
+            </MudForm>
+        </MudPaper>
+
+        @if (_pilot != null)
+        {
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">Signed up for</MudText>
+                @if (_signedUp.Count == 0)
+                {
+                    <MudText Class="mud-text-secondary">No upcoming sessions. Sign up for one on its page.</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                        <tbody>
+                            @foreach ((ClubSessionView session, ClubView club) in _signedUp)
+                            {
+                                <tr>
+                                    <td>
+                                        <MudLink Href="@($"/sessions/{session.Id}")">@session.Name</MudLink>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@club.Name@(session.Location != null ? $" · {session.Location}" : null)</MudText>
+                                    </td>
+                                    <td class="text-right">
+                                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@ClubTime.ToClubTime(session.StartsUtc, club.TimeZoneId).ToString("ddd d MMM HH:mm")</MudText>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudText Typo="Typo.h6" Class="mb-2">My results</MudText>
+                @if (_results.Count == 0)
+                {
+                    <MudText Class="mud-text-secondary">
+                        None yet. Results show here once a NaeTime client times you in a session it publishes, with your email address on your pilot there
+                        or after you've signed up for the session.
+                    </MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                        <tbody>
+                            @foreach ((ClubSessionView session, ClubView club, Guid clientPilotId) in _results)
+                            {
+                                <tr>
+                                    <td>
+                                        <MudLink Href="@($"/sessions/{session.Id}/pilot/{clientPilotId}")">@session.Name</MudLink>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@club.Name</MudText>
+                                    </td>
+                                    <td class="text-right">
+                                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@ClubTime.ToClubTime(session.StartsUtc, club.TimeZoneId).ToString("ddd d MMM yyyy")</MudText>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+        }
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private bool _loaded;
+    private bool _needsConfirmation;
+    private PilotView? _pilot;
+    private string? _accountEmail;
+    private MudForm? _form;
+    private string? _callsign;
+    private string? _firstname;
+    private string? _lastname;
+    private MudBlazor.Utilities.MudColor? _colour;
+    private bool _saving;
+    private bool _saved;
+    private List<(ClubSessionView Session, ClubView Club)> _signedUp = [];
+    private List<(ClubSessionView Session, ClubView Club, Guid ClientPilotId)> _results = [];
+
+    protected override async Task OnPageInitializedAsync()
+    {
+        // Only local paths, so the link can't take anyone off the site.
+        if (ReturnUrl is not null && (!ReturnUrl.StartsWith('/') || ReturnUrl.StartsWith("//") || ReturnUrl.StartsWith("/\\")))
+        {
+            ReturnUrl = null;
+        }
+        await TryRun(async () =>
+        {
+            _accountEmail = User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value ?? User.GetUserName();
+            _pilot = await Pilots.GetPilot(UserId!);
+            _needsConfirmation = await Pilots.NeedsEmailConfirmation(UserId!);
+        });
+        if (_pilot != null)
+        {
+            _callsign = _pilot.Callsign;
+            _firstname = _pilot.Firstname;
+            _lastname = _pilot.Lastname;
+            _colour = _pilot.Colour != null ? new MudBlazor.Utilities.MudColor(_pilot.Colour) : null;
+        }
+        Load();
+        _loaded = true;
+    }
+
+    private void Load()
+    {
+        if (_pilot == null)
+        {
+            return;
+        }
+        DateTime from = DateTime.UtcNow.AddDays(-1);
+        _signedUp = Directory.GetSessionsSignedUpFor(_pilot.Id)
+            .Where(x => !x.IsCancelled && x.StartsUtc >= from)
+            .Select(x => (Session: x, Club: Directory.GetClub(x.ClubId)))
+            .Where(x => x.Club != null)
+            .Select(x => (x.Session, x.Club!))
+            .ToList();
+        // Only each session's current timing: a session started again on a device has new results.
+        _results = Timing.FindPilotsMatchedTo(_pilot.Id)
+            .Select(x => (Session: Directory.GetSessionByLink(x.LinkId), x.PilotId))
+            .Where(x => x.Session != null && !x.Session.IsCancelled)
+            .Select(x => (Session: x.Session!, Club: Directory.GetClub(x.Session!.ClubId), x.PilotId))
+            .Where(x => x.Club != null)
+            .OrderByDescending(x => x.Session.StartsUtc)
+            .Select(x => (x.Session, x.Club!, x.PilotId))
+            .ToList();
+    }
+
+    private async Task Save()
+    {
+        _saved = false;
+        await _form!.Validate();
+        if (!_form.IsValid)
+        {
+            return;
+        }
+        _saving = true;
+        try
+        {
+            string? colour = _colour?.ToString(MudBlazor.Utilities.MudColorOutputFormats.Hex);
+            if (await TryRun(async () => _pilot = await Pilots.SaveProfile(UserId!, _firstname, _lastname, _callsign, colour)))
+            {
+                Load();
+                if (ReturnUrl != null)
+                {
+                    Navigation.NavigateTo(ReturnUrl);
+                    return;
+                }
+                _saved = true;
+            }
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

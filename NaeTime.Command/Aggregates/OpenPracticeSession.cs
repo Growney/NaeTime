@@ -31,6 +31,12 @@ public class OpenPracticeSession : AggregateRoot<Guid>
         Raise(new OpenPracticeSessionRenamed(Id, name));
     }
 
+    /// <summary>Adds a pilot to the session without putting them on a lane.</summary>
+    public void AddPilot(Guid pilotId) => Raise(new OpenPracticeSessionPilotAdded(Id, pilotId));
+
+    /// <summary>Takes a pilot out of the session. Whether they can be (they're not on a lane and have no timing) is checked first.</summary>
+    public void RemovePilot(Guid pilotId) => Raise(new OpenPracticeSessionPilotRemoved(Id, pilotId));
+
     private void When(OpenPracticeSessionScheduled scheduledEvent)
     {
         Id = scheduledEvent.SessionId;

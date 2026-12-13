@@ -19,3 +19,7 @@ The repo contains many old and experimental projects. Unless the user says other
 - `NaeTime.Online.Web/` A public facing site that results and sessions are synced with.
 - Nae time client is intended to run the race on locally in the field. It syncs to NaeTime online which is a event scheduling and results viewing platform.
 - The sync should be kept up to date when making changes.
+
+The idea is that both applications will provide functionality without the others. Online should provide event scheduling and sign up, as well as club management. 
+
+The client provides timing and marshalling on the ground at the event.

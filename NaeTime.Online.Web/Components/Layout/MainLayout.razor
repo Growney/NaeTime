@@ -14,6 +14,7 @@
         <AuthorizeView>
             <Authorized>
                 <MudButton Href="/clubs/create" Variant="Variant.Text" Color="Color.Inherit" StartIcon="@Icons.Material.Filled.Add">Create a club</MudButton>
+                <MudButton Href="/pilot" Variant="Variant.Text" Color="Color.Inherit" StartIcon="@Icons.Material.Filled.Person">My pilot</MudButton>
                 <MudButton Href="Identity/Account/Manage" Variant="Variant.Text" Color="Color.Inherit" data-enhance-nav="false">@context.User.Identity?.Name</MudButton>
                 <form method="post" action="Identity/Account/Logout?returnUrl=%2F" data-enhance="false">
                     <AntiforgeryToken />

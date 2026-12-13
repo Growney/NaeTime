@@ -26,6 +26,20 @@ public class SessionOnlineLink : AggregateRoot<Guid>
         }
     }
 
+    /// <summary>Records that signed up pilots were brought into the session, so they aren't again.</summary>
+    public void RecordPilotsImported(IEnumerable<Guid> onlinePilotIds)
+    {
+        List<Guid> imported = onlinePilotIds.Where(x => !_importedPilots.Contains(x)).Distinct().ToList();
+        if (imported.Count > 0)
+        {
+            Raise(new OnlineSessionPilotsImported(Id, imported));
+        }
+    }
+
+    private readonly HashSet<Guid> _importedPilots = [];
+
+    private void When(OnlineSessionPilotsImported imported) => _importedPilots.UnionWith(imported.OnlinePilotIds);
+
     private void When(OnlineSessionLinked linked)
     {
         Id = linked.SessionId;

@@ -7,6 +7,7 @@ using NaeTime.Online.Abstractions;
 using NaeTime.Online.Abstractions.Api;
 using NaeTime.Online.Client.Authentication;
 using NaeTime.Online.Client.Links;
+using NaeTime.Online.Client.Pilots;
 using NaeTime.Query.Abstractions;
 using NaeTime.Query.Abstractions.Models;
 using System.Collections.Concurrent;
@@ -68,6 +69,7 @@ public sealed class OnlineSyncService : BackgroundService
     private readonly OnlineAuthenticationService _authentication;
     private readonly IEventChannel _eventChannel;
     private readonly ILogger<OnlineSyncService> _logger;
+    private readonly OnlinePilotLinker _pilotLinker;
     private readonly string _legacyOutboxDirectory;
 
     // By client session id.
@@ -75,8 +77,9 @@ public sealed class OnlineSyncService : BackgroundService
     private readonly SemaphoreSlim _wake = new(0);
 
     public OnlineSyncService(IServiceScopeFactory scopeFactory, OnlineSessionLinkProjection links, OnlineApiClient api, OnlineAuthenticationService authentication,
-        IEventChannel eventChannel, IHostEnvironment environment, ILogger<OnlineSyncService> logger)
+        IEventChannel eventChannel, IHostEnvironment environment, ILogger<OnlineSyncService> logger, OnlinePilotLinker pilotLinker)
     {
+        _pilotLinker = pilotLinker;
         _scopeFactory = scopeFactory;
         _links = links;
         _api = api;
@@ -474,12 +477,14 @@ public sealed class OnlineSyncService : BackgroundService
 
     private async Task<IReadOnlyList<PilotDetailsChanged>> GetPilotDetails(IReadOnlyCollection<Guid> pilotIds)
     {
+        // Matched to their NaeTime Online pilots first, by email, so their ids go with them (matching later syncs them again).
+        await _pilotLinker.Link(pilotIds).ConfigureAwait(false);
         using IServiceScope scope = _scopeFactory.CreateScope();
         IPilotQueryHandler pilots = scope.ServiceProvider.GetRequiredService<IPilotQueryHandler>();
         return (await pilots.GetAllPilots().ConfigureAwait(false))
             .Where(x => pilotIds.Contains(x.Id))
-            // What's shown of the pilot; never their binding phrase.
-            .Select(x => new PilotDetailsChanged(x.Id, x.Firstname, x.Lastname, x.Callsign, x.Colour))
+            // What's shown of the pilot, and the NaeTime Online pilot they're matched to; never their email or binding phrase.
+            .Select(x => new PilotDetailsChanged(x.Id, x.Firstname, x.Lastname, x.Callsign, x.Colour, x.OnlinePilotId))
             .ToList();
     }
 }

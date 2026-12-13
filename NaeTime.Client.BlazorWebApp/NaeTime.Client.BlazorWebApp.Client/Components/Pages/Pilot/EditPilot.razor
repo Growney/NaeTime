@@ -10,6 +10,9 @@
                     <MudTextField T=string Value="_pilot.Firstname" ValueChanged="FirstnameChanged" Label="Firstname" Required="true"></MudTextField>
                     <MudTextField T=string Value="_pilot.Lastname" ValueChanged="LastnameChanged" Label="Lastname" Required="true"></MudTextField>
                     <MudTextField T=string Value=_pilot.Callsign ValueChanged="CallsignChanged" Label="Callsign" Required="true"></MudTextField>
+                    <MudTextField T=string Value=_pilot.Email ValueChanged="EmailChanged" Label="Email" InputType="InputType.Email"
+                                  HelperText="Matches the pilot to their NaeTime Online account. It stays on this device."
+                                  Error="@(_emailError != null)" ErrorText="@_emailError"></MudTextField>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <div style="@GetColourDotStyle(_pilot.Colour)"></div>
                         <MudColorPicker Label="Colour" Value="_colour" ValueChanged="ColourChanged" ShowAlpha="false" DragEffect="false" Placeholder="No colour"></MudColorPicker>
@@ -101,6 +104,26 @@
         }
         await PilotCommandHandler.RenamePilot(_pilot.Id, _pilot.Firstname, name);
         _pilot.Lastname = name;
+    }
+
+    private string? _emailError;
+
+    private async Task EmailChanged(string? email)
+    {
+        if (_pilot == null)
+        {
+            return;
+        }
+        _emailError = null;
+        try
+        {
+            await PilotCommandHandler.ChangePilotEmail(_pilot.Id, email);
+            _pilot.Email = NaeTime.Query.Abstractions.Models.PilotEmail.TryNormalise(email);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _emailError = ex.Message;
+        }
     }
 
     private async Task CallsignChanged(string? callsign)

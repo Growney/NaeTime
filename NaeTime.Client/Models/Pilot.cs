@@ -8,4 +8,5 @@ public class Pilot
     public bool HasBindingPhrase { get; set; }
     public string? BindingPhrase { get; set; }
     public string? Colour { get; set; }
+    public string? Email { get; set; }
 }

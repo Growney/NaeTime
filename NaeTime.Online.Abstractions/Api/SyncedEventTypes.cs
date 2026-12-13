@@ -15,6 +15,7 @@ public static class SyncedEventTypes
         typeof(SessionDeactivated),
         typeof(SessionLaneChanged),
         typeof(SessionPilotAttended),
+        typeof(SessionPilotLeft),
         typeof(PilotDetailsChanged),
         typeof(PilotDetectionRecorded),
         typeof(PilotDetectionChanged),

@@ -13,3 +13,11 @@ public record OpenPracticeSessionMaximumLapTimeSet(Guid SessionId, TimeSpan Maxi
 
 public record OpenPracticeSessionCloned(Guid SessionId, Guid NewSessionId, string Name, Guid? TrackOverride);
 public record OpenPracticeSessionCloneCreated(Guid SessionId, Guid NewSessionId, string Name);
+
+/// <summary>
+/// A pilot was added to the session without being put on a lane: by the marshal, or because they signed up for it in NaeTime Online.
+/// They're attending it, as a pilot put on a lane is.
+/// </summary>
+public record OpenPracticeSessionPilotAdded(Guid SessionId, Guid PilotId);
+/// <summary>A pilot was taken out of the session. Only pilots who aren't on a lane and have no timing in it can be.</summary>
+public record OpenPracticeSessionPilotRemoved(Guid SessionId, Guid PilotId);

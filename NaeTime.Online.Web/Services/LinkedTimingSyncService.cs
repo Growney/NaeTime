@@ -12,8 +12,14 @@ namespace NaeTime.Online.Web.Services;
 /// <see cref="SyncedEventBatch"/>): each is handed to the link's aggregates, which record what actually changed as NaeTime Online's own
 /// events. A snapshot is applied by making the aggregates match it.
 /// </summary>
-public class LinkedTimingSyncService(IAggregateRepository repository, LinkedTimingProjection timing)
+public class LinkedTimingSyncService(IAggregateRepository repository, LinkedTimingProjection timing, PilotDirectoryProjection pilots)
 {
+    /// <summary>A pilot matched to an online pilot that doesn't exist here is taken as not matched, rather than the batch refused.</summary>
+    private object DropUnknownOnlinePilot(object @event)
+        => @event is PilotDetailsChanged { OnlinePilotId: Guid onlinePilotId } details && pilots.GetPilot(onlinePilotId) == null
+            ? details with { OnlinePilotId = null }
+            : @event;
+
     // One batch at a time per link, so the device's batches are applied in the order it sent them. Links share a fixed set of locks
     // rather than one each, which would never be let go of.
     private readonly SemaphoreSlim[] _locks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
@@ -37,7 +43,7 @@ public class LinkedTimingSyncService(IAggregateRepository repository, LinkedTimi
         }
 
         // Read and checked first, so a batch with one bad event changes nothing.
-        List<object> events = batch.Events.Select(Read).ToList();
+        List<object> events = batch.Events.Select(Read).Select(DropUnknownOnlinePilot).ToList();
         foreach (object @event in events)
         {
             if (GetSessionId(@event) is Guid sessionId && sessionId != link.ClientSessionId)
@@ -81,6 +87,7 @@ public class LinkedTimingSyncService(IAggregateRepository repository, LinkedTimi
         SessionDeactivated x => x.SessionId,
         SessionLaneChanged x => x.SessionId,
         SessionPilotAttended x => x.SessionId,
+        SessionPilotLeft x => x.SessionId,
         RaceChanged x => x.SessionId,
         PilotDetectionRecorded x => x.SessionId,
         PilotDetectionChanged x => x.SessionId,
@@ -201,8 +208,11 @@ public class LinkedTimingSyncService(IAggregateRepository repository, LinkedTimi
             case SessionPilotAttended x:
                 session.PilotAttended(x.PilotId);
                 break;
+            case SessionPilotLeft x:
+                session.PilotLeft(x.PilotId);
+                break;
             case PilotDetailsChanged x:
-                session.ChangePilotDetails(new LinkedPilot(x.PilotId, x.Firstname, x.Lastname, x.Callsign, x.Colour));
+                session.ChangePilotDetails(LinkedSessionSnapshot.LinkedPilotFrom(x));
                 break;
             case RaceChanged x:
                 session.ChangeRace(x.Race);

@@ -18,7 +18,18 @@ public class PilotCommandClient : IPilotCommandHandler
         res.EnsureSuccessStatusCode();
     }
 
-    public Task CreatePilot(Guid id, string? firstName, string? lastName, string? callSign, string? bindingPhrase, string? colour = null)
+    /// <exception cref="InvalidOperationException">The server refused it; the message says why.</exception>
+    private async Task PostOrThrowReasonAsync(string url)
+    {
+        using HttpResponseMessage res = await _http.PostAsync(url, null).ConfigureAwait(false);
+        if (!res.IsSuccessStatusCode)
+        {
+            string reason = (await res.Content.ReadAsStringAsync().ConfigureAwait(false)).Trim().Trim('"');
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(reason) ? $"The server refused it ({(int)res.StatusCode})" : reason);
+        }
+    }
+
+    public Task CreatePilot(Guid id, string? firstName, string? lastName, string? callSign, string? bindingPhrase, string? colour = null, string? email = null)
     {
         var sb = new System.Text.StringBuilder();
         sb.Append($"/api/pilot/create?id={id}");
@@ -27,7 +38,18 @@ public class PilotCommandClient : IPilotCommandHandler
         if (!string.IsNullOrEmpty(callSign)) sb.Append($"&callSign={Uri.EscapeDataString(callSign)}");
         if (!string.IsNullOrEmpty(bindingPhrase)) sb.Append($"&bindingPhrase={Uri.EscapeDataString(bindingPhrase)}");
         if (!string.IsNullOrEmpty(colour)) sb.Append($"&colour={Uri.EscapeDataString(colour)}");
-        return PostNoContentAsync(sb.ToString());
+        if (!string.IsNullOrWhiteSpace(email)) sb.Append($"&email={Uri.EscapeDataString(email)}");
+        return PostOrThrowReasonAsync(sb.ToString());
+    }
+
+    public Task LinkOnlinePilot(Guid id, Guid? onlinePilotId)
+        => PostOrThrowReasonAsync($"/api/pilot/link-online?id={id}{(onlinePilotId is Guid online ? $"&onlinePilotId={online}" : null)}");
+
+    public Task ChangePilotEmail(Guid id, string? email)
+    {
+        var url = $"/api/pilot/change-email?id={id}";
+        if (!string.IsNullOrWhiteSpace(email)) url += $"&email={Uri.EscapeDataString(email)}";
+        return PostOrThrowReasonAsync(url);
     }
 
     public Task RenamePilot(Guid id, string? firstName, string? lastName)

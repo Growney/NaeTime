@@ -23,3 +23,18 @@ public record ClubSessionLinked(Guid SessionId, Guid LinkId, Guid ClientSessionI
     Guid? DeviceId = null, Guid? TrackId = null, string? TrackName = null);
 /// <summary>The session was released from the device timing it, so another can start it. Its results go with the link.</summary>
 public record ClubSessionUnlinked(Guid SessionId, Guid LinkId);
+
+/// <summary>A pilot signed up to fly the session. The device timing it adds them to its session.</summary>
+public record ClubSessionPilotSignedUp(Guid SessionId, Guid PilotId, DateTime SignedUpUtc);
+/// <summary>A pilot who'd signed up for the session won't be flying it after all.</summary>
+public record ClubSessionPilotWithdrew(Guid SessionId, Guid PilotId);
+
+/// <summary>
+/// A user set up their pilot, so they can sign up for sessions. Their account's email address identifies them as a pilot everywhere,
+/// including to NaeTime clients, which match it to their own pilots.
+/// </summary>
+public record PilotProfileCreated(Guid PilotId, string UserId, string Email, DateTime CreatedUtc);
+/// <summary>What's shown of the pilot, and what NaeTime clients use for a pilot they don't have yet.</summary>
+public record PilotProfileDetailsChanged(Guid PilotId, string? Firstname, string? Lastname, string Callsign, string? Colour);
+/// <summary>The email address on the pilot's account changed, so the pilot is identified by the new one.</summary>
+public record PilotProfileEmailChanged(Guid PilotId, string Email);

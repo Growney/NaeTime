@@ -112,6 +112,7 @@
                         <th>Session</th>
                         <th>Club</th>
                         <th>When</th>
+                        <th>Signed up</th>
                         <th>Track</th>
                         <th></th>
                     </tr>
@@ -129,6 +130,7 @@
                             </td>
                             <td>@online.ClubName</td>
                             <td>@online.StartsUtc.ToLocalTime().ToString("ddd d MMM HH:mm")</td>
+                            <td>@(online.SignedUpCount == 1 ? "1 pilot" : $"{online.SignedUpCount} pilots")</td>
                             @if (online.TimedElsewhereBy != null)
                             {
                                 <td colspan="2">
@@ -156,7 +158,7 @@
                 </tbody>
             </MudSimpleTable>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                Starting a session creates it here on the track you pick, makes it the active session and publishes its results to the club as it's flown.
+                Starting a session creates it here on the track you pick, makes it the active session, adds the pilots who signed up (matching them to pilots here by email) and publishes its results to the club as it's flown.
             </MudText>
         }
     </MudPaper>

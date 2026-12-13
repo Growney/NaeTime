@@ -81,6 +81,17 @@ public class LinkedTimingProjection
         }
     }
 
+    /// <summary>The links with a pilot matched to the online pilot, and who that pilot is in each, for the online pilot's own results.</summary>
+    public IReadOnlyList<(Guid LinkId, Guid PilotId)> FindPilotsMatchedTo(Guid onlinePilotId)
+    {
+        lock (_lock)
+        {
+            return _links
+                .SelectMany(link => link.Value.Pilots.Values.Where(x => x.OnlinePilotId == onlinePilotId).Select(x => (link.Key, x.Id)))
+                .ToList();
+        }
+    }
+
     /// <summary>The pilots the link has timing for.</summary>
     public IReadOnlyList<Guid> GetTimedPilots(Guid linkId)
     {

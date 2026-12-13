@@ -191,6 +191,45 @@ public class OpenPracticeCommandHandler : IOpenPracticeCommandHandler
         await _repository.Save<OpenPracticeSession, Guid>(session).ConfigureAwait(false);
     });
 
+    public async Task AddPilot(Guid sessionId, Guid pilotId)
+    {
+        Query.Abstractions.Models.OpenPracticeSession current = await _timingQueryHandler.GetByIdAsync(sessionId).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));
+        if (current.AttendingPilots.Contains(pilotId))
+        {
+            return;
+        }
+        await ConcurrencyException.Retry(async () =>
+        {
+            OpenPracticeSession session = await _repository.Get<OpenPracticeSession, Guid>(sessionId).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));
+            session.AddPilot(pilotId);
+            await _repository.Save<OpenPracticeSession, Guid>(session).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    }
+
+    public async Task RemovePilot(Guid sessionId, Guid pilotId)
+    {
+        Query.Abstractions.Models.OpenPracticeSession current = await _timingQueryHandler.GetByIdAsync(sessionId).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));
+        if (!current.AttendingPilots.Contains(pilotId))
+        {
+            return;
+        }
+        if (current.Lanes.Any(x => x.PilotId == pilotId))
+        {
+            throw new InvalidOperationException("Take the pilot off their lane before taking them out of the session.");
+        }
+        Query.Abstractions.Models.SessionTimingInformation timing = await _timingQueryHandler.GetTimingInformation(sessionId, current.TrackId).ConfigureAwait(false);
+        if (timing.PilotDetections.ContainsKey(pilotId))
+        {
+            throw new InvalidOperationException("The pilot has timing in this session, so they can't be taken out of it.");
+        }
+        await ConcurrencyException.Retry(async () =>
+        {
+            OpenPracticeSession session = await _repository.Get<OpenPracticeSession, Guid>(sessionId).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));
+            session.RemovePilot(pilotId);
+            await _repository.Save<OpenPracticeSession, Guid>(session).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    }
+
     public Task ResetLanePilot(Guid sessionId, byte lane) => ConcurrencyException.Retry(async () =>
     {
         OpenPracticeSessionLane? session = await _repository.Get<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(new OpenPracticeSessionLane.LaneKey(sessionId, lane)).ConfigureAwait(false) ?? throw new ArgumentException($"Session with ID {sessionId} does not exist.", nameof(sessionId));

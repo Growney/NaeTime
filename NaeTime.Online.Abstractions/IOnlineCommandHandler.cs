@@ -20,4 +20,9 @@ public interface IOnlineCommandHandler
     Task StopSyncing(Guid sessionId);
     /// <summary>Syncs the session's timing now rather than waiting for the next change.</summary>
     Task SyncSession(Guid sessionId);
+    /// <summary>
+    /// Brings the pilots who've signed up for the session in NaeTime Online into it here: each is matched to a pilot here by email
+    /// address, or created, and added to the session. Pilots already brought in aren't again. Starting an online session does this too.
+    /// </summary>
+    Task<OnlinePilotImport> ImportSignedUpPilots(Guid sessionId);
 }

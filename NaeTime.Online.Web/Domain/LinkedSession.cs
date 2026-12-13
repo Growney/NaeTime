@@ -91,6 +91,14 @@ public class LinkedSession : AggregateRoot<Guid>
         }
     }
 
+    public void PilotLeft(Guid pilotId)
+    {
+        if (_attendingPilots.Contains(pilotId))
+        {
+            Raise(new LinkedSessionPilotLeft(Id, pilotId));
+        }
+    }
+
     public void ChangePilotDetails(LinkedPilot pilot)
     {
         if (_pilots.TryGetValue(pilot.Id, out LinkedPilot? current))

@@ -74,8 +74,11 @@ public sealed class LinkedSessionSnapshot
                     AttendingPilots.Add(x.PilotId);
                 }
                 break;
+            case SessionPilotLeft x:
+                AttendingPilots.Remove(x.PilotId);
+                break;
             case PilotDetailsChanged x:
-                Pilots[x.PilotId] = new LinkedPilot(x.PilotId, x.Firstname, x.Lastname, x.Callsign, x.Colour);
+                Pilots[x.PilotId] = LinkedPilotFrom(x);
                 break;
             case RaceChanged x:
                 Races[x.Race.RaceId] = x.Race;
@@ -120,6 +123,8 @@ public sealed class LinkedSessionSnapshot
     }
 
     public static LinkedLap ToLap(TimedLap lap) => new(lap.StartDetectionId, lap.EndDetectionId, lap.Duration, lap.Splits);
+
+    public static LinkedPilot LinkedPilotFrom(PilotDetailsChanged x) => new(x.PilotId, x.Firstname, x.Lastname, x.Callsign, x.Colour, x.OnlinePilotId);
 }
 
 /// <summary>A pilot's timing in a <see cref="LinkedSessionSnapshot"/>.</summary>

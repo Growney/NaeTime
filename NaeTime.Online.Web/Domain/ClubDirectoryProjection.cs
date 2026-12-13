@@ -18,7 +18,12 @@ public record SessionLinkView(Guid LinkId, Guid ClientSessionId, string ClientSe
 }
 
 /// <param name="TrackId">The NaeTime client track the session is flown on, once a device has started it.</param>
-public record ClubSessionView(Guid Id, Guid ClubId, string Name, DateTime StartsUtc, string? Location, string? Description, bool IsCancelled, SessionLinkView? Link, Guid? TrackId);
+/// <param name="SignedUpPilots">The pilots signed up to fly it, in the order they signed up.</param>
+public record ClubSessionView(Guid Id, Guid ClubId, string Name, DateTime StartsUtc, string? Location, string? Description, bool IsCancelled, SessionLinkView? Link, Guid? TrackId,
+    IReadOnlyList<Guid> SignedUpPilots)
+{
+    public bool IsSignedUp(Guid? pilotId) => pilotId is Guid id && SignedUpPilots.Contains(id);
+}
 
 /// <summary>
 /// A track a club's sessions are flown on: one of a NaeTime client's tracks, named as the client names it. Its results span every
@@ -112,7 +117,19 @@ public class ClubDirectoryProjection
         });
 
     private void When(ClubSessionScheduled scheduled)
-        => _sessions[scheduled.SessionId] = new ClubSessionView(scheduled.SessionId, scheduled.ClubId, scheduled.Name, scheduled.StartsUtc, scheduled.Location, scheduled.Description, false, null, null);
+        => _sessions[scheduled.SessionId] = new ClubSessionView(scheduled.SessionId, scheduled.ClubId, scheduled.Name, scheduled.StartsUtc, scheduled.Location, scheduled.Description, false, null, null, []);
+
+    private void When(ClubSessionPilotSignedUp signedUp)
+        => Update(_sessions, signedUp.SessionId, session => session.SignedUpPilots.Contains(signedUp.PilotId)
+            ? session
+            : session with { SignedUpPilots = [.. session.SignedUpPilots, signedUp.PilotId] });
+
+    private void When(ClubSessionPilotWithdrew withdrew)
+        => Update(_sessions, withdrew.SessionId, session => session with { SignedUpPilots = session.SignedUpPilots.Where(x => x != withdrew.PilotId).ToList() });
+
+    /// <summary>The sessions the pilot is signed up for, soonest first.</summary>
+    public IReadOnlyList<ClubSessionView> GetSessionsSignedUpFor(Guid pilotId)
+        => _sessions.Values.Where(x => x.SignedUpPilots.Contains(pilotId)).OrderBy(x => x.StartsUtc).ToList();
 
     private void When(ClubSessionDetailsChanged changed)
         => Update(_sessions, changed.SessionId, session => session with { Name = changed.Name, StartsUtc = changed.StartsUtc, Location = changed.Location, Description = changed.Description });

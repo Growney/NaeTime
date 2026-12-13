@@ -8,8 +8,31 @@ public record OnlineUser(string Id, string UserName);
 /// <summary>A club session in a club the signed in user organises, that a NaeTime client can start and time.</summary>
 /// <param name="TimedByDeviceId">The device timing it, once one has started it. Only that device can publish to it.</param>
 /// <param name="TimedByDeviceName">How the device timing it is named, if it gave a name.</param>
+/// <param name="SignedUpCount">How many pilots have signed up to fly it.</param>
 public record OnlineScheduledSession(Guid Id, Guid ClubId, string ClubName, string Name, DateTime StartsUtc, string? Location, Guid? TrackId, string? TrackName,
-    Guid? TimedByDeviceId, string? TimedByDeviceName);
+    Guid? TimedByDeviceId, string? TimedByDeviceName, int SignedUpCount = 0);
+
+/// <summary>
+/// A pilot signed up for a club session, for the device timing it to add to its session. The device matches them to its own pilots by
+/// <paramref name="PilotId"/>, or else by email address, and creates a pilot with these details for one it doesn't have. From then on
+/// only the id is synced.
+/// </summary>
+/// <param name="PilotId">The pilot in NaeTime Online.</param>
+/// <param name="Email">The pilot's verified email address, normalised (trimmed, lower case), only for matching.</param>
+public record OnlineSessionPilot(Guid PilotId, string Email, string? Firstname, string? Lastname, string Callsign, string? Colour);
+
+/// <summary>
+/// Asks which NaeTime Online pilots have these (normalised) email addresses, so the device can match its pilots to them and sync their
+/// ids instead. NaeTime Online doesn't keep the addresses it's asked about.
+/// </summary>
+public record ResolvePilotsRequest(IReadOnlyList<string> Emails)
+{
+    /// <summary>The most addresses in one request.</summary>
+    public const int MaxEmails = 200;
+}
+
+/// <summary>A NaeTime Online pilot with a verified email address the device asked about.</summary>
+public record OnlinePilotMatch(string Email, Guid PilotId);
 
 /// <summary>
 /// Publishes a session created on a NaeTime client to one of the user's clubs: NaeTime Online creates a club session for it, with the
@@ -72,6 +95,10 @@ public static class OnlineApiRoutes
     public const string Sessions = "api/sessions";
     public static string PublishSession(Guid clubId) => $"api/clubs/{clubId}/sessions";
     public static string StartSession(Guid onlineSessionId) => $"api/sessions/{onlineSessionId}/start";
+    /// <summary>The pilots signed up for a session in a club the user organises.</summary>
+    public static string SessionPilots(Guid onlineSessionId) => $"api/sessions/{onlineSessionId}/pilots";
+    /// <summary>Matches email addresses to pilots, so devices sync pilot ids rather than emails.</summary>
+    public const string ResolvePilots = "api/pilots/resolve";
     public static string SyncState(Guid linkId) => $"api/links/{linkId}/sync";
     public static string Events(Guid linkId) => $"api/links/{linkId}/events";
 }

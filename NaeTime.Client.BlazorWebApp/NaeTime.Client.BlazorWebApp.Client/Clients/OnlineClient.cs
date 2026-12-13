@@ -77,4 +77,11 @@ public class OnlineClient : IOnlineQueryHandler, IOnlineCommandHandler
     }
 
     public Task SyncSession(Guid sessionId) => PostAsync($"/api/online/links/{sessionId}/sync");
+
+    public async Task<OnlinePilotImport> ImportSignedUpPilots(Guid sessionId)
+    {
+        using HttpResponseMessage response = await _http.PostAsync($"/api/online/links/{sessionId}/pilots", null).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<OnlinePilotImport>().ConfigureAwait(false))!;
+    }
 }
