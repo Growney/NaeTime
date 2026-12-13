@@ -1,0 +1,102 @@
+@page "/connect/verify"
+@attribute [Authorize]
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore
+@using Microsoft.AspNetCore.Authentication
+@using OpenIddict.Abstractions
+@using OpenIddict.Server.AspNetCore
+@using static OpenIddict.Abstractions.OpenIddictConstants
+@inject IOpenIddictApplicationManager Applications
+
+@* The end-user verification page of the device flow: the organiser signs in and enters the code the NaeTime client shows, then approves
+   it. Rendered statically, as it reads the request OpenIddict has checked; the decision is posted to VerificationEndpoint. *@
+
+<PageTitle>Connect a NaeTime client · NaeTime Online</PageTitle>
+
+<div class="nt-page" style="max-width:560px">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Connect a NaeTime client</MudText>
+
+    @if (Approved)
+    {
+        <MudAlert Severity="Severity.Success">
+            <strong>The device is connected.</strong> Go back to NaeTime: it'll show it's signed in as @HttpContext.User.Identity?.Name in a few seconds.
+            You can close this page.
+        </MudAlert>
+    }
+    else if (Denied)
+    {
+        <MudAlert Severity="Severity.Info">The device wasn't connected.</MudAlert>
+    }
+    else if (_applicationName != null)
+    {
+        <MudPaper Outlined="true" Class="pa-4">
+            <form method="post" action="@VerificationEndpoint.DecisionPath" data-enhance="false">
+                <AntiforgeryToken />
+                <input type="hidden" name="user_code" value="@_userCode" />
+                <MudStack Spacing="3">
+                    <MudText>
+                        <strong>@_applicationName</strong> wants to sync timing as <strong>@HttpContext.User.Identity?.Name</strong>. It'll be able to see the
+                        sessions of clubs you organise, link to them and publish their results. Only approve it if the code on the device is
+                    </MudText>
+                    <div class="nt-user-code">@_userCode</div>
+                    <div class="d-flex gap-2">
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" name="decision" value="approve">Connect</MudButton>
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" name="decision" value="deny">Don't connect</MudButton>
+                    </div>
+                </MudStack>
+            </form>
+        </MudPaper>
+    }
+    else
+    {
+        <MudPaper Outlined="true" Class="pa-4">
+            <form method="get" action="/connect/verify" data-enhance="false">
+                <MudStack Spacing="3">
+                    @if (_error != null)
+                    {
+                        <MudAlert Severity="Severity.Error">@_error</MudAlert>
+                    }
+                    <label for="user_code"><MudText>Enter the code shown on the NaeTime client</MudText></label>
+                    <input id="user_code" name="user_code" class="nt-code-input nt-user-code" autocomplete="off" autofocus required />
+                    <div>
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary">Continue</MudButton>
+                    </div>
+                </MudStack>
+            </form>
+        </MudPaper>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+
+    // Where OpenIddict sends the browser once the code has been approved or refused.
+    [SupplyParameterFromQuery(Name = "approved")] private bool Approved { get; set; }
+    [SupplyParameterFromQuery(Name = "denied")] private bool Denied { get; set; }
+
+    private string? _applicationName;
+    private string? _userCode;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Approved || Denied)
+        {
+            return;
+        }
+
+        OpenIddictRequest? request = HttpContext.GetOpenIddictServerRequest();
+        // OpenIddict has already looked the code up; a principal with a client means it's a valid code.
+        AuthenticateResult result = await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        if (result is { Succeeded: true } && result.Principal.GetClaim(Claims.ClientId) is string clientId)
+        {
+            object? application = await Applications.FindByClientIdAsync(clientId);
+            _applicationName = application != null ? await Applications.GetLocalizedDisplayNameAsync(application) : clientId;
+            _userCode = request?.UserCode;
+        }
+        else if (!string.IsNullOrEmpty(request?.UserCode))
+        {
+            _error = "That code isn't valid or has expired. Check it, or get a new one from the NaeTime client.";
+        }
+    }
+}

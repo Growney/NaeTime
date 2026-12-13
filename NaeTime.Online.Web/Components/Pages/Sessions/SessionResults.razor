@@ -1,0 +1,9 @@
+@page "/sessions/{Id:guid}/results"
+
+<ResultsHost SessionId="Id" Title="Results">
+    <OpenPracticeSessionResultsView Id="Id" />
+</ResultsHost>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+}

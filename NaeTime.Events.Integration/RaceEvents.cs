@@ -1,4 +1,6 @@
 using NaeTime.Events.Integration.Models;
+using NaeTime.Query.Abstractions.Models;
+using SessionType = NaeTime.Events.Integration.Models.SessionType;
 
 namespace NaeTime.Events.Integration;
 
@@ -84,3 +86,9 @@ public record RaceFinished(Guid SessionId, SessionType SessionType, Guid RaceId,
 /// The race was abandoned without a result.
 /// </summary>
 public record RaceCancelled(Guid SessionId, SessionType SessionType, Guid RaceId);
+
+/// <summary>
+/// A race was set up, or its progress or result changed: its countdown started, a pilot's passes changed, or it finished or was cancelled.
+/// Carries the race as it is now.
+/// </summary>
+public record RaceChanged(Guid SessionId, SessionType SessionType, OpenPracticeRace Race);

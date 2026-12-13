@@ -656,117 +656,8 @@ public class TimingProjection : ITimingProjection
                     break;
             }
         }
-        return GetConsecutiveLapGroups(laps);
+        return LapTimingCalculations.GetConsecutiveLapGroups(laps);
     }
-    private static IEnumerable<IEnumerable<OpenPracticeLap>> GetConsecutiveLapGroups(IEnumerable<OpenPracticeLap> laps)
-    {
-        List<OpenPracticeLap> orderedLaps = laps.OrderBy(l => l.StartDetection.UtcTime).ToList();
-
-        List<List<OpenPracticeLap>> lapGroups = new();
-
-        List<OpenPracticeLap> currentGroup = new();
-
-        for (int i = 0; i < orderedLaps.Count; i++)
-        {
-            // Always add the first lap to start a new group
-            if (i == 0)
-            {
-                currentGroup.Add(orderedLaps[i]);
-                continue;
-            }
-
-            OpenPracticeLap previousLap = orderedLaps[i - 1];
-            OpenPracticeLap currentLap = orderedLaps[i];
-
-            if (previousLap.EndDetection.Id != currentLap.StartDetection.Id)
-            {
-                // Not consecutive, start a new group
-                lapGroups.Add(currentGroup);
-                currentGroup = new List<OpenPracticeLap> { currentLap };
-            }
-            else
-            {
-                // Consecutive, add to the current group
-                currentGroup.Add(currentLap);
-            }
-        }
-
-        if (currentGroup.Any())
-        {
-            lapGroups.Add(currentGroup);
-        }
-
-        return lapGroups;
-    }
-    private static Dictionary<uint, OpenPracticeLapRecord> GetGroupRecords(Guid sessionId, Guid trackId, Guid pilotId, List<OpenPracticeLap> lapGroup)
-    {
-        Dictionary<uint, OpenPracticeLapRecord> records = new();
-        for (uint groupSize = 1; groupSize <= lapGroup.Count; groupSize++)
-        {
-            TimeSpan? bestDuration = null;
-            List<OpenPracticeLap> bestLaps = new();
-
-            // Slide a window of size groupSize over the validLaps
-            for (int start = 0; start <= lapGroup.Count - groupSize; start++)
-            {
-                IEnumerable<OpenPracticeLap> group = lapGroup.Skip(start).Take((int)groupSize);
-                TimeSpan totalDuration = group.Aggregate(TimeSpan.Zero, (sum, lap) => sum + lap.Duration);
-
-                if (bestDuration == null || totalDuration < bestDuration)
-                {
-                    bestDuration = totalDuration;
-                    bestLaps.Clear();
-                    bestLaps.AddRange(group);
-                }
-            }
-
-            if (bestDuration != null)
-            {
-                records[groupSize] = new OpenPracticeLapRecord(sessionId, trackId, pilotId, groupSize, bestLaps, bestDuration.Value);
-            }
-        }
-
-        return records;
-    }
-    private static Dictionary<uint, OpenPracticeLapRecord> GetPilotRecords(Guid sessionId, Guid trackId, Guid pilotId, IEnumerable<IEnumerable<OpenPracticeLap>> lapGroups)
-    {
-        Dictionary<uint, OpenPracticeLapRecord> pilotRecords = new();
-        foreach (List<OpenPracticeLap> lapGroup in lapGroups)
-        {
-            Dictionary<uint, OpenPracticeLapRecord> groupRecords = GetGroupRecords(sessionId, trackId, pilotId, lapGroup);
-            foreach (var record in groupRecords)
-            {
-                if (!pilotRecords.ContainsKey(record.Key) || record.Value.Record < pilotRecords[record.Key].Record)
-                {
-                    pilotRecords[record.Key] = record.Value;
-                }
-            }
-        }
-        return pilotRecords;
-    }
-    private static Dictionary<uint, IEnumerable<OpenPracticeLapRecord>> GetSessionRecords(Dictionary<Guid, IDictionary<uint, OpenPracticeLapRecord>> pilotRecords)
-    {
-        Dictionary<uint, List<OpenPracticeLapRecord>> sessionRecords = new();
-        foreach (var pilotEntry in pilotRecords)
-        {
-            foreach (var recordEntry in pilotEntry.Value)
-            {
-                uint lapCount = recordEntry.Key;
-                OpenPracticeLapRecord record = recordEntry.Value;
-                if (!sessionRecords.ContainsKey(lapCount))
-                {
-                    sessionRecords[lapCount] = new List<OpenPracticeLapRecord>();
-                }
-                sessionRecords[lapCount].Add(record);
-            }
-        }
-        foreach (var lapCount in sessionRecords.Keys.ToList())
-        {
-            sessionRecords[lapCount].Sort((x, y) => x.Record.CompareTo(y.Record));
-        }
-        return sessionRecords.ToDictionary(kvp => kvp.Key, kvp => (IEnumerable<OpenPracticeLapRecord>)kvp.Value);
-    }
-
     public SessionTimingInformation GetSessionTimingInfo(Guid sessionId, Guid trackId)
     {
         Dictionary<Guid, Dictionary<Guid, Detection>> trackPilotsDetections = GetSessionDetections(sessionId, trackId);
@@ -791,10 +682,10 @@ public class TimingProjection : ITimingProjection
             allMoments[pilotId] = pilotMoments;
             IEnumerable<IEnumerable<OpenPracticeLap>> pilotLapGroups = GetPilotSessionLapGroups(sessionId, trackId, pilotId, pilotDetections, pilotMoments);
             pilotLaps[pilotId] = pilotLapGroups;
-            allRecords[pilotId] = GetPilotRecords(sessionId, trackId, pilotId, pilotLapGroups);
+            allRecords[pilotId] = LapTimingCalculations.GetPilotRecords(sessionId, trackId, pilotId, pilotLapGroups);
         }
 
-        Dictionary<uint, IEnumerable<OpenPracticeLapRecord>> sessionRecords = GetSessionRecords(allRecords);
+        Dictionary<uint, IEnumerable<OpenPracticeLapRecord>> sessionRecords = LapTimingCalculations.GetSessionRecords(allRecords);
 
         return new SessionTimingInformation(allMoments, allDetections, pilotLaps, allRecords, sessionRecords, lastLapGateDetections);
     }
@@ -805,7 +696,7 @@ public class TimingProjection : ITimingProjection
         IEnumerable<TimingMoment> moments = GetTimingMoments(sessionId, trackId, pilotId, detections);
         IDictionary<Guid, Detection> pilotDetections = detections.ToDictionary(x => x.Id);
         IEnumerable<IEnumerable<OpenPracticeLap>> pilotLaps = GetPilotSessionLapGroups(sessionId, trackId, pilotId, pilotDetections, moments);
-        IDictionary<uint, OpenPracticeLapRecord> pilotRecords = GetPilotRecords(sessionId, trackId, pilotId, pilotLaps);
+        IDictionary<uint, OpenPracticeLapRecord> pilotRecords = LapTimingCalculations.GetPilotRecords(sessionId, trackId, pilotId, pilotLaps);
 
         return new SessionPilotTimingInfo(moments, pilotDetections, pilotLaps, pilotRecords, GetLastLapGateDetection(detections)?.Id);
     }

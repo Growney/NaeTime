@@ -1,0 +1,15 @@
+@page "/Error"
+@using System.Diagnostics
+
+<PageTitle>Error · NaeTime Online</PageTitle>
+
+<div class="nt-page">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Something went wrong</MudText>
+    <MudText Class="mud-text-secondary">The request couldn't be completed.@(RequestId != null ? $" Request {RequestId}." : null)</MudText>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    private string? RequestId => Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

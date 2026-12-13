@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -17,6 +17,7 @@
     <ProjectReference Include="..\..\NaeTime.Hardware.Node.Esp32\NaeTime.Hardware.Node.Esp32.csproj" />
     <ProjectReference Include="..\..\NaeTime.Hardware\NaeTime.Hardware.csproj" />
     <ProjectReference Include="..\..\NaeTime.Events.Integration.Channel\NaeTime.Events.Integration.Channel.csproj" />
+    <ProjectReference Include="..\..\NaeTime.Online.Client\NaeTime.Online.Client.csproj" />
     <ProjectReference Include="..\..\NaeTime.Query\NaeTime.Query.csproj" />
     <ProjectReference Include="..\..\NaeTime.Reactions\NaeTime.Reactions.csproj" />
     <ProjectReference Include="..\NaeTime.Client.BlazorWebApp.Client\NaeTime.Client.BlazorWebApp.Client.csproj" />

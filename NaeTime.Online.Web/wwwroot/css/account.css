@@ -1,0 +1,46 @@
+/* The account pages, in the colours of the Blazor app's MudBlazor dark theme. */
+:root {
+    --bs-body-bg: #32333d;
+    --bs-body-color: rgba(255, 255, 255, 0.70);
+    --bs-border-color: rgba(255, 255, 255, 0.12);
+    --bs-link-color-rgb: 154, 145, 240;
+    --bs-link-hover-color-rgb: 186, 180, 247;
+}
+
+html, body {
+    font-family: Roboto, 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    background: #32333d;
+    min-height: 100vh;
+}
+
+.nt-appbar {
+    background: #27272f;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.nt-brand-online {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #776be7;
+    vertical-align: middle;
+}
+
+.nt-account {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 24px 16px;
+}
+
+.form-control, .form-select {
+    background-color: #27272f;
+    color: rgba(255, 255, 255, 0.70);
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
+.btn-primary {
+    --bs-btn-bg: #776be7;
+    --bs-btn-border-color: #776be7;
+    --bs-btn-hover-bg: #6457d6;
+    --bs-btn-hover-border-color: #6457d6;
+    --bs-btn-active-bg: #5649c9;
+}

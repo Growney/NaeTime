@@ -1,0 +1,45 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Navigation
+
+<MudThemeProvider IsDarkMode="true" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1" Dense="true">
+        <a href="/" class="nt-brand"><img src="Logo.png" alt="NaeTime" height="28" /><span class="nt-brand-online">Online</span></a>
+        <MudButton Href="/" Variant="Variant.Text" Color="Color.Inherit" Class="ml-4">Clubs</MudButton>
+        <MudSpacer />
+        <AuthorizeView>
+            <Authorized>
+                <MudButton Href="/clubs/create" Variant="Variant.Text" Color="Color.Inherit" StartIcon="@Icons.Material.Filled.Add">Create a club</MudButton>
+                <MudButton Href="Identity/Account/Manage" Variant="Variant.Text" Color="Color.Inherit" data-enhance-nav="false">@context.User.Identity?.Name</MudButton>
+                <form method="post" action="Identity/Account/Logout?returnUrl=%2F" data-enhance="false">
+                    <AntiforgeryToken />
+                    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Text" Color="Color.Inherit">Sign out</MudButton>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <MudButton Href="@($"Identity/Account/Register?returnUrl={ReturnUrl}")" Variant="Variant.Text" Color="Color.Inherit" data-enhance-nav="false">Register</MudButton>
+                <MudButton Href="@($"Identity/Account/Login?returnUrl={ReturnUrl}")" Variant="Variant.Text" Color="Color.Inherit" data-enhance-nav="false">Sign in</MudButton>
+            </NotAuthorized>
+        </AuthorizeView>
+    </MudAppBar>
+    <MudMainContent>
+        <div class="nt-content">
+            @Body
+        </div>
+        <footer class="nt-footer">Results timed with NaeTime in the field and synced here as they're flown.</footer>
+    </MudMainContent>
+</MudLayout>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private string ReturnUrl => Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri));
+}

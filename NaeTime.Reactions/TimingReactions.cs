@@ -1,4 +1,6 @@
-﻿using EventDbLite.Abstractions;
+using EventDbLite.Abstractions;
+using EventDbLite.Reactions.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using NaeTime.Command.Aggregates;
 using NaeTime.Events.Domain;
 using NaeTime.Events.Integration;
@@ -6,6 +8,7 @@ using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Query.Abstractions;
 using NaeTime.Query.Abstractions.Models;
 using NaeTime.Query.Abstractions.Projections;
+using System.Text.Json;
 
 namespace NaeTime.Reactions;
 
@@ -19,11 +22,94 @@ public class TimingReactions
     private PulledAllStreamProjection<ISessionProjection>? _sessionProjection;
     private PulledAllStreamProjection<ITimingProjection>? _timingProjection;
 
-    public TimingReactions(IProjectionProvider projectionProvider, IEventChannel eventChannel, IPilotProjection pilotProjection)
+    private readonly IServiceProvider _serviceProvider;
+
+    // What's been published of each pilot's timing in a session, and of each race, so only what changed is published next time.
+    private readonly Dictionary<(Guid SessionId, Guid PilotId), SessionPilotTimingInfo> _publishedTiming = new();
+    private readonly Dictionary<Guid, string> _publishedRaces = new();
+    // The timing as it was when this reaction last handled an event before starting, so what's published after a restart carries on
+    // from what was published before it.
+    private ITimingProjection? _publishedBaseline;
+    private bool _publishedBaselineLoaded;
+
+    public TimingReactions(IProjectionProvider projectionProvider, IEventChannel eventChannel, IPilotProjection pilotProjection, IServiceProvider serviceProvider)
     {
         _projectionProvider = projectionProvider;
         _eventChannel = eventChannel;
         _pilotProjection = pilotProjection;
+        _serviceProvider = serviceProvider;
+    }
+
+    /// <summary>
+    /// Publishes what changed in the pilot's timing since it was last published (the detections, laps and moments, see
+    /// <see cref="PilotTimingChanges"/>), then <see cref="PilotsTimingChanged"/>, then any of the session's races that changed with it.
+    /// The timing projection must already be pulled.
+    /// </summary>
+    private async Task PublishPilotTimingChanged(Guid sessionId, NaeTime.Events.Integration.Models.SessionType sessionType, Guid trackId, Guid pilotId)
+    {
+        ITimingProjection timing = _timingProjection!.Object;
+        SessionPilotTimingInfo current = Freeze(timing.GetSessionPilotTimingInfo(sessionId, trackId, pilotId));
+        SessionPilotTimingInfo? published = _publishedTiming.TryGetValue((sessionId, pilotId), out SessionPilotTimingInfo? known)
+            ? known
+            : (await GetPublishedBaseline())?.GetSessionPilotTimingInfo(sessionId, trackId, pilotId);
+
+        foreach (object change in PilotTimingChanges.Between(sessionId, sessionType, trackId, pilotId, published, current))
+        {
+            await _eventChannel.PublishAsync(change.GetType(), change);
+        }
+        _publishedTiming[(sessionId, pilotId)] = current;
+
+        await _eventChannel.PublishAsync(new PilotsTimingChanged(sessionId, sessionType, trackId, pilotId));
+        await PublishRaceChanges(sessionId, sessionType);
+    }
+
+    /// <summary>A copy of the timing that doesn't change as the projection it came from is pulled on, so it can be kept.</summary>
+    private static SessionPilotTimingInfo Freeze(SessionPilotTimingInfo timing) => new(
+        timing.Moments.ToList(),
+        new Dictionary<Guid, Query.Abstractions.Models.Detection>(timing.IndexedDetections),
+        timing.LapGroups.Select(x => (IEnumerable<OpenPracticeLap>)x.ToList()).ToList(),
+        new Dictionary<uint, OpenPracticeLapRecord>(timing.LapRecords),
+        timing.LastLapGateDetectionId);
+
+    /// <summary>Publishes <see cref="RaceChanged"/> for each of the session's races that's changed since it was last published.</summary>
+    private async Task PublishRaceChanges(Guid sessionId, NaeTime.Events.Integration.Models.SessionType sessionType)
+    {
+        foreach (OpenPracticeRace race in _timingProjection!.Object.GetSessionRaces(sessionId))
+        {
+            string current = JsonSerializer.Serialize(race);
+            string? published = _publishedRaces.TryGetValue(race.RaceId, out string? known)
+                ? known
+                : (await GetPublishedBaseline())?.GetRace(race.RaceId) is OpenPracticeRace baseline ? JsonSerializer.Serialize(baseline) : null;
+            if (current == published)
+            {
+                continue;
+            }
+            _publishedRaces[race.RaceId] = current;
+            await _eventChannel.PublishAsync(new RaceChanged(sessionId, sessionType, race));
+        }
+    }
+
+    /// <summary>
+    /// The timing as it was at the last event this reaction handled before it started: what had been published by then. Null when it
+    /// hasn't handled any, so everything is new.
+    /// </summary>
+    private async Task<ITimingProjection?> GetPublishedBaseline()
+    {
+        if (_publishedBaselineLoaded)
+        {
+            return _publishedBaseline;
+        }
+        _publishedBaselineLoaded = true;
+
+        using IServiceScope scope = _serviceProvider.CreateScope();
+        IConstantReactionPositionStorage? positions = scope.ServiceProvider.GetKeyedService<IConstantReactionPositionStorage>("default");
+        Position? handled = positions != null ? await positions.GetPositionAsync(nameof(TimingReactions)) : null;
+        if (handled is Position position && position != Position.Start)
+        {
+            AllStreamProjection<ITimingProjection> projection = await _projectionProvider.CloneAsync<ITimingProjection>(position);
+            _publishedBaseline = (await _projectionProvider.PullAsync(projection)).Object;
+        }
+        return _publishedBaseline;
     }
 
     /// <summary>
@@ -73,7 +159,7 @@ public class TimingReactions
         {
             await PublishLapProgress(_timingProjection.Object, sessionId, eventSessionType, trackId, detectionId, lanePilot.Value);
         }
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(sessionId, eventSessionType, trackId, lanePilot.Value));
+        await PublishPilotTimingChanged(sessionId, eventSessionType, trackId, lanePilot.Value);
 
         var lastDetection = _timingProjection.Object.GetLastPilotDetection(sessionId, trackId, lanePilot.Value);
 
@@ -131,7 +217,7 @@ public class TimingReactions
                 }
             }
 
-            await _eventChannel.PublishAsync(new PilotsTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, previousPilotId.Value));
+            await PublishPilotTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, previousPilotId.Value);
         }
 
         var newPilotLastDetection = _timingProjection.Object.GetLastPilotDetection(currentContext.Value.sessionId, currentContext.Value.trackId, newPilotId.Value);
@@ -140,7 +226,7 @@ public class TimingReactions
             await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, detection.Id, newPilotId.Value, currentDetection.UtcTime));
         }
 
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, newPilotId.Value));
+        await PublishPilotTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, newPilotId.Value);
     }
 
     private async Task When(DetectionSessionOverridden detection)
@@ -192,7 +278,7 @@ public class TimingReactions
                 }
             }
 
-            await _eventChannel.PublishAsync(new PilotsTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, pilotId));
+            await PublishPilotTimingChanged(previousContext.Value.sessionId, previousSessionType, previousContext.Value.trackId, pilotId);
         }
 
         var newSessionLastDetection = _timingProjection.Object.GetLastPilotDetection(currentContext.Value.sessionId, currentContext.Value.trackId, pilotId);
@@ -201,7 +287,7 @@ public class TimingReactions
             await _eventChannel.PublishAsync(new PilotsMostRecentDetectionChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, detection.Id, pilotId, currentDetection.UtcTime));
         }
 
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, pilotId));
+        await PublishPilotTimingChanged(currentContext.Value.sessionId, currentSessionType, currentContext.Value.trackId, pilotId);
     }
 
     private async Task When(DetectionStatusSet detection)
@@ -230,7 +316,7 @@ public class TimingReactions
 
         var sessionType = GetEventSessionType(context.Value.sessionType);
         await PublishRaceDetectionValidityChanged(_timingProjection.Object, previousRace, context.Value.sessionId, sessionType, detection.Id, currentDetection.PilotId.Value, currentDetection.IsValid);
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value));
+        await PublishPilotTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value);
     }
 
     private async Task When(DetectionMoved detection)
@@ -278,7 +364,7 @@ public class TimingReactions
             }
         }
 
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value));
+        await PublishPilotTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, currentDetection.PilotId.Value);
     }
 
     /// <summary>
@@ -450,7 +536,7 @@ public class TimingReactions
         var sessionType = GetEventSessionType(context.Value.sessionType);
         foreach (Guid pilotId in _timingProjection.Object.GetSessionPilots(context.Value.sessionId, context.Value.trackId))
         {
-            await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, pilotId));
+            await PublishPilotTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, pilotId);
         }
     }
 
@@ -462,8 +548,49 @@ public class TimingReactions
             return;
         }
 
+        _timingProjection = await PullTimingProjection();
+
         var sessionType = GetEventSessionType(context.Value.sessionType);
-        await _eventChannel.PublishAsync(new PilotsTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, pilotId));
+        await PublishPilotTimingChanged(context.Value.sessionId, sessionType, context.Value.trackId, pilotId);
+    }
+
+    // On a new track the session's timing is worked out from the detections on it, so every pilot's timing changes.
+    private async Task When(OpenPracticeSessionTrackChanged changed)
+    {
+        var context = await ResolveSessionAndTrack(changed.SessionId, changed.NewTrackId);
+        if (!context.HasValue)
+        {
+            return;
+        }
+
+        _timingProjection = await PullTimingProjection();
+
+        var sessionType = GetEventSessionType(context.Value.sessionType);
+        IEnumerable<Guid> pilots = _timingProjection.Object.GetSessionPilots(changed.SessionId, changed.NewTrackId)
+            .Concat(_publishedTiming.Keys.Where(x => x.SessionId == changed.SessionId).Select(x => x.PilotId))
+            .Distinct()
+            .ToList();
+        foreach (Guid pilotId in pilots)
+        {
+            await PublishPilotTimingChanged(changed.SessionId, sessionType, changed.NewTrackId, pilotId);
+        }
+    }
+
+    private Task When(OpenPracticeRaceConfigured configured) => PublishRaceChanged(configured.SessionId);
+    private Task When(OpenPracticeRaceCountdownStarted started) => PublishRaceChanged(started.SessionId);
+    private Task When(OpenPracticeRaceFinished finished) => PublishRaceChanged(finished.SessionId);
+    private Task When(OpenPracticeRaceCancelled cancelled) => PublishRaceChanged(cancelled.SessionId);
+
+    private async Task PublishRaceChanged(Guid sessionId)
+    {
+        var context = await ResolveSessionAndTrack(sessionId, null);
+        if (!context.HasValue)
+        {
+            return;
+        }
+
+        _timingProjection = await PullTimingProjection();
+        await PublishRaceChanges(sessionId, GetEventSessionType(context.Value.sessionType));
     }
 
     private async Task<(Guid sessionId, Query.Abstractions.Models.SessionType sessionType, Guid trackId)?> ResolveSessionAndTrack(Guid? sessionId, Guid? trackId)

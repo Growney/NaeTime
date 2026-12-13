@@ -1,0 +1,65 @@
+@* The fields for scheduling or editing a session. Times are in the club's time zone. *@
+
+<MudForm @ref="_form" Model="Model">
+    <MudStack Spacing="3">
+        @if (Error != null)
+        {
+            <MudAlert Severity="Severity.Error">@Error</MudAlert>
+        }
+        <MudTextField @bind-Value="Model.Name" Label="Name" Required="true" RequiredError="A name is needed." MaxLength="120" Variant="Variant.Outlined"
+                      Placeholder="e.g. Sunday open practice" />
+        <div class="d-flex gap-3">
+            <MudDatePicker @bind-Date="Model.Date" Label="Date" Required="true" RequiredError="Pick the day." Variant="Variant.Outlined" DateFormat="ddd d MMM yyyy" />
+            <MudTimePicker @bind-Time="Model.Time" Label="Starts" Required="true" RequiredError="Pick the start time." Variant="Variant.Outlined"
+                           HelperText="@($"In the club's time zone ({TimeZoneId})")" />
+        </div>
+        <MudTextField @bind-Value="Model.Location" Label="Location" MaxLength="120" Variant="Variant.Outlined" />
+        <MudTextField @bind-Value="Model.Description" Label="Description" Lines="3" Variant="Variant.Outlined" />
+        <div class="d-flex gap-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Submit" Disabled="_submitting">@SubmitText</MudButton>
+            <MudButton Href="@CancelHref" Variant="Variant.Outlined">Cancel</MudButton>
+        </div>
+    </MudStack>
+</MudForm>
+
+@code {
+    public class SessionFormModel
+    {
+        public string Name { get; set; } = string.Empty;
+        public DateTime? Date { get; set; }
+        public TimeSpan? Time { get; set; }
+        public string? Location { get; set; }
+        public string? Description { get; set; }
+
+        /// <summary>When the session starts, in the club's time zone.</summary>
+        public DateTime Starts => Date!.Value.Date + Time!.Value;
+    }
+
+    [Parameter, EditorRequired] public SessionFormModel Model { get; set; } = null!;
+    [Parameter, EditorRequired] public string TimeZoneId { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string CancelHref { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public EventCallback OnSubmit { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    private MudForm? _form;
+    private bool _submitting;
+
+    private async Task Submit()
+    {
+        await _form!.Validate();
+        if (!_form.IsValid)
+        {
+            return;
+        }
+        _submitting = true;
+        try
+        {
+            await OnSubmit.InvokeAsync();
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}

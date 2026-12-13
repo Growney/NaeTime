@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using NaeTime.Client.BlazorWebApp.Client.ActiveSession;
 using NaeTime.Client.BlazorWebApp.Client.Clients;
 using NaeTime.Query.Abstractions;
@@ -31,6 +31,11 @@ public static class IServiceCollectionExtensions
         services.AddScoped<IDetectionCommandHandler, DetectionCommandClient>();
         services.AddScoped<IRssiCommandHandler, RssiCommandClient>();
         services.AddScoped<ITuningCommandHandler, TuningCommandClient>();
+
+        // NaeTime Online
+        services.AddScoped<OnlineClient>();
+        services.AddScoped<NaeTime.Online.Abstractions.IOnlineQueryHandler>(x => x.GetRequiredService<OnlineClient>());
+        services.AddScoped<NaeTime.Online.Abstractions.IOnlineCommandHandler>(x => x.GetRequiredService<OnlineClient>());
 
         // Hardware
         services.AddScoped<NaeTime.Hardware.Abstractions.INaeTimeNodeProbe, NaeTimeNodeProbeClient>();

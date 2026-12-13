@@ -54,6 +54,8 @@ builder.Services.AddTransient<IClockSyncQueryHandler, ClockSyncQueryHandler>();
 
 builder.Services.AddAnnouncer<ServerSpeech, ServerTonePlayer>();
 builder.Services.AddHostedService<IntegrationEventDistributionService>();
+// Signs the device in to NaeTime Online and syncs the timing of linked sessions there.
+builder.Services.AddNaeTimeOnlineClient(builder.Configuration);
 
 builder.Services.AddRazorComponents()
     .AddInteractiveWebAssemblyComponents();

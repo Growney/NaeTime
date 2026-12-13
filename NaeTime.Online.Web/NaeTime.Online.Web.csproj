@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>naetime-online-web</UserSecretsId>
+  </PropertyGroup>
+
+  <!--
+    NaeTime Online: the public site where organisers create clubs, schedule sessions and publish the results that NaeTime clients
+    sync from the field. Razor Pages, ASP.NET Core Identity accounts, OpenIddict for signing NaeTime clients in, and EventDbLite
+    (as the client uses) for the clubs, sessions and synced timing.
+  -->
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.UI" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageReference Include="MudBlazor" Version="8.15.0" />
+    <PackageReference Include="OpenIddict.AspNetCore" Version="7.5.0" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EventDbLite\EventDb.Sqlite\EventDb.Sqlite.csproj" />
+    <ProjectReference Include="..\EventDbLite\EventDbLite\EventDbLite.csproj" />
+    <ProjectReference Include="..\NaeTime.Online.Abstractions\NaeTime.Online.Abstractions.csproj" />
+    <ProjectReference Include="..\NaeTime.Statistics\NaeTime.Statistics.csproj" />
+  </ItemGroup>
+
+</Project>

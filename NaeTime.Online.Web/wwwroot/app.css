@@ -1,0 +1,95 @@
+html, body {
+    font-family: Roboto, 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+.nt-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.nt-brand-online {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--mud-palette-primary);
+}
+
+.nt-content {
+    min-height: calc(100vh - 48px - 56px);
+}
+
+/* Pages other than the results, which lay themselves out. */
+.nt-page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.nt-footer {
+    padding: 16px;
+    font-size: var(--nt-text-xs);
+    color: var(--mud-palette-text-secondary);
+    text-align: center;
+}
+
+.nt-user-code {
+    font-family: monospace;
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+}
+
+h1:focus {
+    outline: none;
+}
+
+#blazor-error-ui {
+    background: lightyellow;
+    color: #000;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+    #blazor-error-ui .dismiss {
+        cursor: pointer;
+        position: absolute;
+        right: 0.75rem;
+        top: 0.5rem;
+    }
+
+.nt-results-crumb {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 12px 16px 0 16px;
+}
+
+.nt-steps {
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+    .nt-steps li {
+        margin-bottom: 4px;
+    }
+
+.nt-code-input {
+    width: 100%;
+    padding: 8px 12px;
+    font-size: 1.5rem;
+    color: var(--mud-palette-text-primary);
+    background: var(--mud-palette-background-gray);
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 4px;
+}

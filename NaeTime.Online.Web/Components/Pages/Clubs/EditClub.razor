@@ -1,0 +1,53 @@
+@page "/clubs/{Slug}/edit"
+@attribute [Authorize]
+@inherits OnlinePage
+@inject ClubDirectoryProjection Directory
+@inject ClubService Clubs
+@inject NavigationManager Navigation
+
+<PageTitle>Edit club · NaeTime Online</PageTitle>
+
+<div class="nt-page" style="max-width:640px">
+    @if (_club == null)
+    {
+        <MudAlert Severity="Severity.Warning">That club doesn't exist.</MudAlert>
+    }
+    else if (!IsOrganiser(_club))
+    {
+        <MudAlert Severity="Severity.Warning">Only the club's organisers can edit it.</MudAlert>
+    }
+    else
+    {
+        <MudText Typo="Typo.h5" HtmlTag="h1">Edit @_club.Name</MudText>
+        <MudPaper Outlined="true" Class="pa-4">
+            <ClubForm Model="_model" SubmitText="Save" OnSubmit="Save" Error="@Error" CancelHref="@($"/clubs/{Slug}")" />
+        </MudPaper>
+    }
+</div>
+
+@code {
+    [Parameter] public string Slug { get; set; } = string.Empty;
+
+    private ClubView? _club;
+    private readonly ClubForm.ClubFormModel _model = new();
+
+    protected override Task OnPageInitializedAsync()
+    {
+        _club = Directory.GetClubBySlug(Slug);
+        if (_club != null)
+        {
+            _model.Name = _club.Name;
+            _model.Description = _club.Description;
+            _model.TimeZoneId = _club.TimeZoneId;
+        }
+        return Task.CompletedTask;
+    }
+
+    private async Task Save()
+    {
+        if (await TryRun(() => Clubs.ChangeClubDetails(_club!.Id, _model.Name, _model.Description, _model.TimeZoneId ?? ClubTime.DefaultTimeZone)))
+        {
+            Navigation.NavigateTo($"/clubs/{Slug}");
+        }
+    }
+}

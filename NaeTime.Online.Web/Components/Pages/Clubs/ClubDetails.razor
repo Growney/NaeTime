@@ -1,0 +1,164 @@
+@page "/clubs/{Slug}"
+@inherits OnlinePage
+@inject ClubDirectoryProjection Directory
+@inject ClubService Clubs
+@inject UserManager<IdentityUser> Users
+@inject IDialogService Dialogs
+
+<PageTitle>@(_club?.Name ?? "Club") · NaeTime Online</PageTitle>
+
+<div class="nt-page">
+    @if (_club == null)
+    {
+        <MudAlert Severity="Severity.Warning">That club doesn't exist.</MudAlert>
+    }
+    else
+    {
+        bool organiser = IsOrganiser(_club);
+        DateTime now = DateTime.UtcNow;
+
+        <div class="d-flex align-start justify-space-between flex-wrap gap-3">
+            <div>
+                <MudText Typo="Typo.h4" HtmlTag="h1">@_club.Name</MudText>
+                @if (_club.Description != null)
+                {
+                    <MudText Class="mud-text-secondary" Style="white-space:pre-line">@_club.Description</MudText>
+                }
+            </div>
+            @if (organiser)
+            {
+                <div class="d-flex gap-2">
+                    <MudButton Href="@($"/clubs/{Slug}/sessions/create")" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.EventAvailable">Schedule a session</MudButton>
+                    <MudButton Href="@($"/clubs/{Slug}/edit")" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Edit">Edit club</MudButton>
+                </div>
+            }
+        </div>
+
+        @if (Error != null)
+        {
+            <MudAlert Severity="Severity.Error">@Error</MudAlert>
+        }
+
+        <MudPaper Outlined="true" Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Sessions</MudText>
+            @if (_sessions.Count == 0)
+            {
+                <MudText Class="mud-text-secondary">No sessions scheduled yet.</MudText>
+            }
+            else
+            {
+                <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                    <thead>
+                        <tr>
+                            <th>Session</th>
+                            <th>When</th>
+                            <th>Results</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (ClubSessionView session in _sessions)
+                        {
+                            <tr>
+                                <td>
+                                    <MudLink Href="@($"/sessions/{session.Id}")">@session.Name</MudLink>
+                                    @if (session.IsCancelled)
+                                    {
+                                        <MudChip T="string" Size="Size.Small">Cancelled</MudChip>
+                                    }
+                                    @if (session.Location != null)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@session.Location</MudText>
+                                    }
+                                </td>
+                                <td>@ClubTime.ToClubTime(session.StartsUtc, _club.TimeZoneId).ToString("ddd d MMM yyyy HH:mm")</td>
+                                <td>
+                                    @if (session.Link?.IsLive(now) == true)
+                                    {
+                                        <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.FiberManualRecord" Href="@($"/sessions/{session.Id}/results")">Live</MudChip>
+                                    }
+                                    else if (session.Link?.LastSyncUtc != null)
+                                    {
+                                        <MudLink Href="@($"/sessions/{session.Id}/results")">Results</MudLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="mud-text-secondary">–</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        </MudPaper>
+
+        <MudPaper Outlined="true" Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Organisers</MudText>
+            <MudStack Spacing="1" Class="mb-3">
+                @foreach (KeyValuePair<string, string> person in _club.Organisers.OrderBy(x => x.Value))
+                {
+                    <div class="d-flex align-center gap-2">
+                        <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" />
+                        <MudText>@person.Value</MudText>
+                        @if (organiser && _club.Organisers.Count > 1)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Error" title="@($"Remove {person.Value}")"
+                                           OnClick="() => RemoveOrganiser(person.Key, person.Value)" />
+                        }
+                    </div>
+                }
+            </MudStack>
+            @if (organiser)
+            {
+                <div class="d-flex align-center gap-2" style="max-width:520px">
+                    <MudTextField @bind-Value="_newOrganiserEmail" Label="Their account's email" InputType="InputType.Email" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudButton Variant="Variant.Outlined" OnClick="AddOrganiser" Disabled="string.IsNullOrWhiteSpace(_newOrganiserEmail)">Add organiser</MudButton>
+                </div>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Organisers can schedule sessions and link a NaeTime client to them. They need an account first.</MudText>
+            }
+        </MudPaper>
+    }
+</div>
+
+@code {
+    [Parameter] public string Slug { get; set; } = string.Empty;
+
+    private ClubView? _club;
+    private IReadOnlyList<ClubSessionView> _sessions = [];
+    private string? _newOrganiserEmail;
+
+    protected override void OnParametersSet() => Load();
+
+    private void Load()
+    {
+        _club = Directory.GetClubBySlug(Slug);
+        _sessions = _club != null ? Directory.GetSessions(_club.Id) : [];
+    }
+
+    private async Task AddOrganiser()
+    {
+        IdentityUser? user = await Users.FindByEmailAsync(_newOrganiserEmail!.Trim());
+        if (user == null)
+        {
+            Error = "There's no account with that email. Ask them to register first.";
+            return;
+        }
+        if (await TryRun(() => Clubs.AddOrganiser(_club!.Id, user.Id, user.UserName ?? _newOrganiserEmail)))
+        {
+            _newOrganiserEmail = null;
+            Load();
+        }
+    }
+
+    private async Task RemoveOrganiser(string userId, string name)
+    {
+        if (await Dialogs.ShowMessageBox("Remove organiser", $"Remove {name} as an organiser of {_club!.Name}?", yesText: "Remove", cancelText: "Cancel") != true)
+        {
+            return;
+        }
+        if (await TryRun(() => Clubs.RemoveOrganiser(_club.Id, userId)))
+        {
+            Load();
+        }
+    }
+}

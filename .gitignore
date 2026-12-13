@@ -345,3 +345,7 @@ NaeTime/Server/appsettings.Developer.json
 *.db-shm
 *.db-wal
 *.db
+
+# NaeTime Online: the device's encrypted sign in, and the events waiting to sync
+naetime-online.dat
+naetime-online-sync/

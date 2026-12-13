@@ -1,4 +1,4 @@
-﻿
+
 using NaeTime.Client.BlazorWebApp.Endpoints;
 
 namespace Microsoft.AspNetCore.Builder;
@@ -24,6 +24,7 @@ public static class Endpoints
         application.MapClockSyncEndpoints();
         application.MapTuningCommandHandlerEndpoints();
         application.MapTuningQueryHandlerEndpoints();
+        application.MapOnlineEndpoints();
 
         return application;
     }

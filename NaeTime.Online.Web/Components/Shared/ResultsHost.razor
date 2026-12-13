@@ -1,0 +1,67 @@
+@implements IDisposable
+@inject OnlineOpenPracticeResultsSource Source
+
+@* Shows the shared results page once the club session's device has synced it, and until then says why there's nothing to show. *@
+
+@if (_clubSession is not var (session, club))
+{
+    <div class="nt-page">
+        <MudAlert Severity="Severity.Warning">That session doesn't exist.</MudAlert>
+    </div>
+}
+else
+{
+    <PageTitle>@Title · @session.Name · NaeTime Online</PageTitle>
+    <div class="nt-results-crumb">
+        <MudLink Href="@($"/clubs/{club.Slug}")" Typo="Typo.body2" Color="Color.Secondary">@club.Name</MudLink>
+        <span class="mud-text-secondary">·</span>
+        <MudLink Href="@($"/sessions/{session.Id}")" Typo="Typo.body2" Color="Color.Secondary">@session.Name</MudLink>
+    </div>
+    @if (_hasResults)
+    {
+        @ChildContent
+    }
+    else
+    {
+        <div class="nt-page">
+            <MudAlert Severity="Severity.Info">
+                @(session.Link == null
+                    ? "No NaeTime client is linked to this session yet."
+                    : "The linked NaeTime client hasn't synced the session yet. Results will show here as soon as it does.")
+            </MudAlert>
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid SessionId { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+
+    private (ClubSessionView Session, ClubView Club)? _clubSession;
+    private bool _hasResults;
+
+    protected override void OnInitialized() => Source.Changed += OnChanged;
+
+    protected override async Task OnParametersSetAsync() => await Refresh();
+
+    private async Task Refresh()
+    {
+        _clubSession = Source.GetClubSession(SessionId);
+        _hasResults = await Source.GetSession(SessionId) != null && Source.GetSessionTiming(SessionId) != null;
+    }
+
+    private void OnChanged(OpenPracticeResultsChange change)
+    {
+        if (!_hasResults && change.SessionId == SessionId)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await Refresh();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose() => Source.Changed -= OnChanged;
+}

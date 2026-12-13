@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- Shared by the NaeTime client (device and browser) and NaeTime Online: the API contract between them and the events that are synced. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\NaeTime.Events.Integration\NaeTime.Events.Integration.csproj" />
+  </ItemGroup>
+
+</Project>

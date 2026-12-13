@@ -1,0 +1,27 @@
+@page "/clubs/create"
+@attribute [Authorize]
+@inherits OnlinePage
+@inject ClubService Clubs
+@inject NavigationManager Navigation
+
+<PageTitle>Create a club · NaeTime Online</PageTitle>
+
+<div class="nt-page" style="max-width:640px">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Create a club</MudText>
+    <MudPaper Outlined="true" Class="pa-4">
+        <ClubForm Model="_model" SubmitText="Create club" OnSubmit="Create" Error="@Error" CancelHref="/" />
+    </MudPaper>
+</div>
+
+@code {
+    private readonly ClubForm.ClubFormModel _model = new();
+
+    private async Task Create()
+    {
+        ClubView? club = null;
+        if (await TryRun(async () => club = await Clubs.CreateClub(_model.Name, _model.Description, _model.TimeZoneId ?? ClubTime.DefaultTimeZone, UserId!, User.GetUserName())))
+        {
+            Navigation.NavigateTo($"/clubs/{club!.Slug}");
+        }
+    }
+}

@@ -1,0 +1,64 @@
+@* The fields for creating or editing a club. *@
+
+<MudForm @ref="_form" Model="Model">
+    <MudStack Spacing="3">
+        @if (Error != null)
+        {
+            <MudAlert Severity="Severity.Error">@Error</MudAlert>
+        }
+        <MudTextField @bind-Value="Model.Name" Label="Name" Required="true" RequiredError="A name is needed." MaxLength="120" Variant="Variant.Outlined" />
+        <MudTextField @bind-Value="Model.Description" Label="Description" Lines="3" Variant="Variant.Outlined" />
+        <MudAutocomplete T="string" @bind-Value="Model.TimeZoneId" Label="Time zone" SearchFunc="SearchTimeZones" ToStringFunc="TimeZoneName"
+                         Strict="true" MaxItems="50" Variant="Variant.Outlined" Required="true" RequiredError="Pick the club's time zone."
+                         HelperText="Session times and results are shown in the club's time zone." />
+        <div class="d-flex gap-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Submit" Disabled="_submitting">@SubmitText</MudButton>
+            @if (CancelHref != null)
+            {
+                <MudButton Href="@CancelHref" Variant="Variant.Outlined">Cancel</MudButton>
+            }
+        </div>
+    </MudStack>
+</MudForm>
+
+@code {
+    public class ClubFormModel
+    {
+        public string Name { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string? TimeZoneId { get; set; } = ClubTime.DefaultTimeZone;
+    }
+
+    [Parameter, EditorRequired] public ClubFormModel Model { get; set; } = null!;
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public EventCallback OnSubmit { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? CancelHref { get; set; }
+
+    private static readonly IReadOnlyList<(string Id, string Name)> TimeZones = ClubTime.GetTimeZones();
+    private MudForm? _form;
+    private bool _submitting;
+
+    private Task<IEnumerable<string>> SearchTimeZones(string? search, CancellationToken cancellationToken)
+        => Task.FromResult(TimeZones.Where(x => string.IsNullOrWhiteSpace(search) || x.Name.Contains(search, StringComparison.OrdinalIgnoreCase)).Select(x => x.Id));
+
+    private static string TimeZoneName(string? id) => id == null ? string.Empty : TimeZones.FirstOrDefault(x => x.Id == id).Name ?? id;
+
+    private async Task Submit()
+    {
+        await _form!.Validate();
+        if (!_form.IsValid)
+        {
+            return;
+        }
+        _submitting = true;
+        try
+        {
+            await OnSubmit.InvokeAsync();
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}

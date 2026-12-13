@@ -1,4 +1,4 @@
-﻿using NaeTime.Reactions;
+using NaeTime.Reactions;
 
 namespace Microsoft.Extensions.DependencyInjection;
 public static class IServiceCollectionExtensions
@@ -16,6 +16,8 @@ public static class IServiceCollectionExtensions
         services.AddConstantReactionClass<TimingReactions>();
         services.AddConstantReactionClass<TimerStatusReactions>();
         services.AddConstantReactionClass<SessionLaneReactions>();
+        services.AddConstantReactionClass<SessionDetailsReactions>();
+        services.AddConstantReactionClass<PilotDetailsReactions>();
         services.AddConstantReactionClass<ActiveSessionReactions>();
         services.AddConstantReactionClass<TrackReactions>();
         // Singletons so the projections they keep are pulled on from where they got to, rather than rebuilt from the start for every event

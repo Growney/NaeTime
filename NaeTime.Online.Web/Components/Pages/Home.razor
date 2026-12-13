@@ -1,0 +1,93 @@
+@page "/"
+@inherits OnlinePage
+@inject ClubDirectoryProjection Directory
+
+<PageTitle>NaeTime Online</PageTitle>
+
+<div class="nt-page">
+    <div>
+        <MudText Typo="Typo.h4" HtmlTag="h1">NaeTime Online</MudText>
+        <MudText Typo="Typo.body1" Class="mud-text-secondary">Drone racing clubs, their sessions and the results timed at them with NaeTime.</MudText>
+    </div>
+
+    @if (_sessions.Count > 0)
+    {
+        <MudPaper Outlined="true" Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-2">Sessions</MudText>
+            <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                <tbody>
+                    @foreach ((ClubSessionView session, ClubView club) in _sessions)
+                    {
+                        <tr>
+                            <td>
+                                <MudLink Href="@($"/sessions/{session.Id}")">@session.Name</MudLink>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@club.Name@(session.Location != null ? $" · {session.Location}" : null)</MudText>
+                            </td>
+                            <td class="text-right">
+                                @if (session.Link?.IsLive(_now) == true)
+                                {
+                                    <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.FiberManualRecord" Href="@($"/sessions/{session.Id}/results")">Live results</MudChip>
+                                }
+                                else
+                                {
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@ClubTime.ToClubTime(session.StartsUtc, club.TimeZoneId).ToString("ddd d MMM HH:mm")</MudText>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    }
+
+    <MudPaper Outlined="true" Class="pa-4">
+        <div class="d-flex align-center justify-space-between mb-2">
+            <MudText Typo="Typo.h6">Clubs</MudText>
+            <MudButton Href="/clubs/create" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add">Create a club</MudButton>
+        </div>
+        @if (_clubs.Count == 0)
+        {
+            <MudText Class="mud-text-secondary">No clubs yet. Create one to start publishing your results.</MudText>
+        }
+        else
+        {
+            <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                <tbody>
+                    @foreach (ClubView club in _clubs)
+                    {
+                        <tr>
+                            <td>
+                                <MudLink Href="@($"/clubs/{club.Slug}")" Typo="Typo.subtitle1">@club.Name</MudLink>
+                                @if (club.Description != null)
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@club.Description</MudText>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </MudPaper>
+</div>
+
+@code {
+    private IReadOnlyList<ClubView> _clubs = [];
+    private List<(ClubSessionView Session, ClubView Club)> _sessions = [];
+    private DateTime _now;
+
+    protected override void OnParametersSet()
+    {
+        _now = DateTime.UtcNow;
+        _clubs = Directory.GetClubs();
+        List<(ClubSessionView Session, ClubView Club)> sessions = Directory.GetSessions()
+            .Where(x => !x.IsCancelled)
+            .Select(x => (Session: x, Club: Directory.GetClub(x.ClubId)!))
+            .Where(x => x.Club != null)
+            .ToList();
+        // Sessions being flown now, then the next ten.
+        _sessions = sessions.Where(x => x.Session.Link?.IsLive(_now) == true)
+            .Concat(sessions.Where(x => x.Session.Link?.IsLive(_now) != true && x.Session.StartsUtc >= _now.AddHours(-12)).OrderBy(x => x.Session.StartsUtc).Take(10))
+            .ToList();
+    }
+}

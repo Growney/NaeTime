@@ -1,4 +1,4 @@
-﻿@page "/session/list"
+@page "/session/list"
 <MudButton Href="/session/create" Variant=Variant.Filled StartIcon=@Icons.Material.Filled.Add></MudButton>
 <MudSimpleTable>
     <thead>
@@ -34,6 +34,7 @@
                             <MudButton OnClick="() => CloneSession(session.Id, session.Type)" Variant=Variant.Outlined>Clone</MudButton>
                             <MudButton Href=@($"/open-practice/{session.Id}/marshal") Variant=Variant.Outlined>Marshal</MudButton>
                             <MudButton Href=@($"/open-practice/{session.Id}/results") Variant=Variant.Outlined>Results</MudButton>
+                            <MudButton Href=@($"/online?session={session.Id}") Variant=Variant.Outlined StartIcon=@Icons.Material.Filled.CloudSync>Online</MudButton>
                         </MudButtonGroup>
                     }
                 </td>

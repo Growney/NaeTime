@@ -41,6 +41,7 @@ builder.Services.AddSingleton<IntegrationEventClient>(x =>
     return new IntegrationEventClient(baseAddress, x.GetRequiredService<EventChannel>());
 });
 builder.Services.AddSingleton<TimingService>();
+builder.Services.AddScoped<NaeTime.Statistics.Pages.IOpenPracticeResultsSource, ClientOpenPracticeResultsSource>();
 
 WebAssemblyHost host = builder.Build();
 

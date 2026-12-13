@@ -1,4 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 using NaeTime.Events.Integration;
 using NaeTime.Events.Integration.Abstractions;
 using NaeTime.Query.Abstractions;
@@ -211,34 +211,7 @@ public sealed class TimingService : IAsyncDisposable
     }
 
     /// <summary>Puts the session's timing together from its pilots' timing, the same way the server does.</summary>
-    private static SessionTimingInformation BuildSessionTiming(SessionState session)
-    {
-        Dictionary<Guid, IEnumerable<TimingMoment>> moments = new();
-        Dictionary<Guid, IDictionary<Guid, Detection>> detections = new();
-        Dictionary<Guid, IEnumerable<IEnumerable<OpenPracticeLap>>> lapGroups = new();
-        Dictionary<Guid, IDictionary<uint, OpenPracticeLapRecord>> lapRecords = new();
-        Dictionary<Guid, Guid> lastLapGateDetections = new();
-
-        // The server only includes pilots that have detections in the session.
-        foreach ((Guid pilotId, SessionPilotTimingInfo pilot) in session.PilotTiming.Where(x => x.Value.IndexedDetections.Count > 0))
-        {
-            moments[pilotId] = pilot.Moments;
-            detections[pilotId] = pilot.IndexedDetections;
-            lapGroups[pilotId] = pilot.LapGroups;
-            lapRecords[pilotId] = pilot.LapRecords;
-            if (pilot.LastLapGateDetectionId.HasValue)
-            {
-                lastLapGateDetections[pilotId] = pilot.LastLapGateDetectionId.Value;
-            }
-        }
-
-        Dictionary<uint, IEnumerable<OpenPracticeLapRecord>> sessionRecords = lapRecords.Values
-            .SelectMany(x => x)
-            .GroupBy(x => x.Key, x => x.Value)
-            .ToDictionary(x => x.Key, x => (IEnumerable<OpenPracticeLapRecord>)x.OrderBy(record => record.Record).ToList());
-
-        return new SessionTimingInformation(moments, detections, lapGroups, lapRecords, sessionRecords, lastLapGateDetections);
-    }
+    private static SessionTimingInformation BuildSessionTiming(SessionState session) => LapTimingCalculations.CombinePilotTiming(session.PilotTiming);
 
     #endregion
 

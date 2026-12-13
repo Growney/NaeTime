@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- The NaeTime client's side of NaeTime Online: signing the device in, linking sessions and syncing their timing. Runs on the device's server. -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EventDbLite\EventDbLite\EventDbLite.csproj" />
+    <ProjectReference Include="..\NaeTime.Events.Domain\NaeTime.Events.Domain.csproj" />
+    <ProjectReference Include="..\NaeTime.Events.Integration\NaeTime.Events.Integration.csproj" />
+    <ProjectReference Include="..\NaeTime.Online.Abstractions\NaeTime.Online.Abstractions.csproj" />
+    <ProjectReference Include="..\NaeTime.Query.Abstractions\NaeTime.Query.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

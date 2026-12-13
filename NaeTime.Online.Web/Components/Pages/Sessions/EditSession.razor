@@ -1,0 +1,61 @@
+@page "/sessions/{Id:guid}/edit"
+@attribute [Authorize]
+@inherits OnlinePage
+@inject ClubDirectoryProjection Directory
+@inject ClubService Clubs
+@inject NavigationManager Navigation
+
+<PageTitle>Edit session · NaeTime Online</PageTitle>
+
+<div class="nt-page" style="max-width:640px">
+    @if (_session == null || _club == null)
+    {
+        <MudAlert Severity="Severity.Warning">That session doesn't exist.</MudAlert>
+    }
+    else if (!IsOrganiser(_club))
+    {
+        <MudAlert Severity="Severity.Warning">Only the club's organisers can edit its sessions.</MudAlert>
+    }
+    else
+    {
+        <div>
+            <MudText Typo="Typo.h5" HtmlTag="h1">Edit session</MudText>
+            <MudText Class="mud-text-secondary">@_club.Name</MudText>
+        </div>
+        <MudPaper Outlined="true" Class="pa-4">
+            <SessionForm Model="_model" TimeZoneId="@_club.TimeZoneId" SubmitText="Save" OnSubmit="Save" Error="@Error" CancelHref="@($"/sessions/{Id}")" />
+        </MudPaper>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ClubSessionView? _session;
+    private ClubView? _club;
+    private readonly SessionForm.SessionFormModel _model = new();
+
+    protected override Task OnPageInitializedAsync()
+    {
+        _session = Directory.GetSession(Id);
+        _club = _session != null ? Directory.GetClub(_session.ClubId) : null;
+        if (_session != null && _club != null)
+        {
+            DateTime starts = ClubTime.ToClubTime(_session.StartsUtc, _club.TimeZoneId);
+            _model.Name = _session.Name;
+            _model.Date = starts.Date;
+            _model.Time = starts.TimeOfDay;
+            _model.Location = _session.Location;
+            _model.Description = _session.Description;
+        }
+        return Task.CompletedTask;
+    }
+
+    private async Task Save()
+    {
+        if (await TryRun(() => Clubs.ChangeSessionDetails(Id, _model.Name, ClubTime.ToUtc(_model.Starts, _club!.TimeZoneId), _model.Location, _model.Description)))
+        {
+            Navigation.NavigateTo($"/sessions/{Id}");
+        }
+    }
+}
