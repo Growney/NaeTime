@@ -13,4 +13,6 @@ public static class TuningMapping
     public static LapRFLaneTuning ToCommand(this ImmersionRCLapRFLaneTuningSettings tuning) => new(tuning.Gain, tuning.Threshold);
 
     public static NodeTuning ToCommand(this NaeTimeNodeTuningSettings tuning) => new(tuning.AdcAttenuation);
+
+    public static GateLaneTuning ToCommand(this FPVGateLaneTuningSettings tuning) => new(tuning.EntryThreshold, tuning.ExitThreshold);
 }

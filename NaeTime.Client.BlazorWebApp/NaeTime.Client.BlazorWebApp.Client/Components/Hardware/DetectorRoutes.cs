@@ -10,6 +10,7 @@ public static class DetectorRoutes
         DetectorType.EthernetLapRF8Channel => $"/hardware/immersionrclaprf/ethernet8/{id}",
         DetectorType.NaeTimeSerial => $"/hardware/naetimeserial/{id}",
         DetectorType.NaeTimeEthernet => $"/hardware/naetimenode/network/{id}",
+        DetectorType.FPVGateNetwork => $"/hardware/fpvgate/network/{id}",
         _ => throw new NotSupportedException($"Detector type {type} is not supported."),
     };
 }

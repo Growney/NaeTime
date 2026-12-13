@@ -32,6 +32,10 @@ public static class IServiceCollectionExtensions
         services.AddSingleton<NaeTimeNodeLaneConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeLaneConnectorReactions>();
         services.AddConstantReactionClass<NaeTimeNodeLanePilotColourReactions>();
+        services.AddSingleton<FPVGateConnectorReactions>();
+        services.AddConstantReactionClass<FPVGateConnectorReactions>();
+        services.AddSingleton<FPVGateLaneConnectorReactions>();
+        services.AddConstantReactionClass<FPVGateLaneConnectorReactions>();
         services.AddConstantReactionClass<TuningReactions>();
 
         return services;

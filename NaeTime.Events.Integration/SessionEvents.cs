@@ -8,6 +8,11 @@ namespace NaeTime.Events.Integration;
 public record SessionLanePilotChanged(Guid SessionId, SessionType SessionType, byte Lane, Guid? PilotId);
 
 /// <summary>
+/// Raised when a session lane is added (such as when a timer on its track reports more lanes) or is enabled or disabled.
+/// </summary>
+public record SessionLaneChanged(Guid SessionId, SessionType SessionType, byte Lane);
+
+/// <summary>
 /// Raised when a session becomes the active session.
 /// </summary>
 public record SessionActivated(Guid SessionId, SessionType SessionType);

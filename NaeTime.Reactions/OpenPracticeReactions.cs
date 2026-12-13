@@ -14,12 +14,14 @@ internal class OpenPracticeReactions
     private readonly ITimingQueryHandler _openPracticeQueryHandler;
     private readonly ITrackQueryHandler _trackQueryHandler;
     private readonly ISessionQueryHandler _sessionQueryHandler;
+    private readonly IFPVGateCommandHandler _fpvGateCommandHandler;
     private readonly IAggregateRepository _aggregateRepository;
 
-    public OpenPracticeReactions(IAggregateRepository aggregateRepository, IImmersionRCLapRFCommandHandler immersionRCLapRFCommandHandler, INaeTimeNodeCommandHandler naeTimeNodeCommandHandler, IHardwareQueryHandler hardwareQueryHandler, ITimingQueryHandler openPracticeQueryHandler, ITrackQueryHandler trackQueryHandler, ISessionQueryHandler sessionQueryHandler)
+    public OpenPracticeReactions(IAggregateRepository aggregateRepository, IImmersionRCLapRFCommandHandler immersionRCLapRFCommandHandler, INaeTimeNodeCommandHandler naeTimeNodeCommandHandler, IFPVGateCommandHandler fpvGateCommandHandler, IHardwareQueryHandler hardwareQueryHandler, ITimingQueryHandler openPracticeQueryHandler, ITrackQueryHandler trackQueryHandler, ISessionQueryHandler sessionQueryHandler)
     {
         _immersionRCLapRFCommandHandler = immersionRCLapRFCommandHandler;
         _naeTimeNodeCommandHandler = naeTimeNodeCommandHandler;
+        _fpvGateCommandHandler = fpvGateCommandHandler;
         _hardwareQueryHandler = hardwareQueryHandler;
         _openPracticeQueryHandler = openPracticeQueryHandler;
         _trackQueryHandler = trackQueryHandler;
@@ -59,29 +61,100 @@ internal class OpenPracticeReactions
             throw new Exception("Invalid old track for change");
         }
 
-        if(newTrack.MaxLanes == oldTrack.MaxLanes)
+        await ResizeSessionLanes(changed.SessionId, oldTrack.MaxLanes, newTrack.MaxLanes);
+    }
+
+    // A timer can report a different number of lanes after it was added (an FPVGate's receiver was changed, a node's modules were
+    // reconfigured), which changes how many lanes its tracks have, so the sessions on them follow it as they do a track change.
+    private Task When(FPVGateLaneCountChanged changed) => FollowTimerLaneCount(changed.TimerId, changed.Lanes);
+    private Task When(NaeTimeNodeLaneCountChanged changed) => FollowTimerLaneCount(changed.TimerId, changed.Lanes);
+
+    // Reactions carry on from where they were, so a lane count that changed before this reaction followed it (or while it couldn't)
+    // is caught up with when the timer next connects. The sessions' new lanes are set up on the timers as they're added.
+    private Task When(TimerConnected connected) => FollowTimerLaneCount(connected.TimerId, null);
+
+    /// <param name="reportedLanes">
+    /// The timer's new lane count, which the projections may not have yet. Its lanes are then set up for the active session, as
+    /// lanes it didn't have before were skipped. Null to use the lane count the projections have.
+    /// </param>
+    private async Task FollowTimerLaneCount(Guid timerId, byte? reportedLanes)
+    {
+        Guid? activeSessionId = (await _sessionQueryHandler.GetActiveSession())?.Id;
+
+        foreach (NaeTime.Query.Abstractions.Models.Session session in await _sessionQueryHandler.GetAllSessions())
         {
-            return;
-        }
-        else if(oldTrack.MaxLanes > newTrack.MaxLanes)
-        {
-            // Close unused lanes
-            for (byte lane = newTrack.MaxLanes; lane < oldTrack.MaxLanes; lane++)
+            if (session.Type != NaeTime.Query.Abstractions.Models.SessionType.OpenPractice)
             {
-                OpenPracticeSessionLane? sessionLane = await _aggregateRepository.Get<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(new OpenPracticeSessionLane.LaneKey(changed.SessionId, lane));
-                sessionLane?.DisableLane();
-                if(sessionLane != null)
+                continue;
+            }
+
+            NaeTime.Query.Abstractions.Models.Track? track = await _trackQueryHandler.GetTrack(session.TrackId);
+            NaeTime.Query.Abstractions.Models.Detector? timer = track?.Detectors.FirstOrDefault(x => x.Id == timerId);
+            if (track is null || timer is null)
+            {
+                continue;
+            }
+
+            NaeTime.Query.Abstractions.Models.OpenPracticeSession? openPractice = await _openPracticeQueryHandler.GetByIdAsync(session.Id);
+            if (openPractice is null)
+            {
+                continue;
+            }
+
+            byte timerLanes = reportedLanes ?? timer.SupportedLanes;
+            byte trackLanes = track.Detectors.Max(x => x.Id == timerId ? timerLanes : x.SupportedLanes);
+            byte sessionLanes = openPractice.Lanes.Count == 0 ? (byte)0 : (byte)(openPractice.Lanes.Max(x => x.Lane) + 1);
+            await ResizeSessionLanes(session.Id, sessionLanes, trackLanes);
+
+            if (reportedLanes is null || session.Id != activeSessionId)
+            {
+                continue;
+            }
+
+            // The timer's new lanes are set up as the session has them, or as a lane that was just added has them
+            NaeTime.Query.Abstractions.Models.Detector resized = timer with { SupportedLanes = timerLanes };
+            for (byte lane = 0; lane < timerLanes; lane++)
+            {
+                NaeTime.Query.Abstractions.Models.OpenPracticeLane? sessionLane = openPractice.Lanes.FirstOrDefault(x => x.Lane == lane);
+                if (sessionLane is not null)
                 {
-                    await _aggregateRepository.Save<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(sessionLane);
+                    await SetupDetectorLane(resized, lane, sessionLane.IsEnabled, sessionLane.BandId, sessionLane.FrequencyInMHz);
+                }
+                else
+                {
+                    await SetupDetectorLane(resized, lane, true, Hardware.Frequency.Band.R.Id, DefaultFrequencyInMHz(lane));
                 }
             }
         }
-        else
+    }
+
+    // Raceband has a channel for each of the first eight lanes; any past those share the last
+    private static int DefaultFrequencyInMHz(byte lane)
+        => Hardware.Frequency.Band.R.Frequencies.Take(lane + 1).Last().FrequencyInMhz;
+
+    /// <summary>
+    /// Adds the lanes a session doesn't have up to <paramref name="lanes"/>, and disables those from there up to
+    /// <paramref name="previousLanes"/>. Lanes that come back keep what they had, including being disabled.
+    /// </summary>
+    private async Task ResizeSessionLanes(Guid sessionId, byte previousLanes, byte lanes)
+    {
+        for (byte lane = lanes; lane < previousLanes; lane++)
         {
-            for (byte lane = oldTrack.MaxLanes; lane < newTrack.MaxLanes; lane++)
+            OpenPracticeSessionLane? sessionLane = await _aggregateRepository.Get<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(new OpenPracticeSessionLane.LaneKey(sessionId, lane));
+            if (sessionLane != null)
             {
-                OpenPracticeSessionLane? sessionLane = await _aggregateRepository.Get<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(new OpenPracticeSessionLane.LaneKey(changed.SessionId, lane))
-                    ?? _aggregateRepository.CreateNew<OpenPracticeSessionLane>(() => new OpenPracticeSessionLane(changed.SessionId, lane, Hardware.Frequency.Band.R.Id, Hardware.Frequency.Band.R.Frequencies.ElementAt(lane).FrequencyInMhz));
+                sessionLane.DisableLane();
+                await _aggregateRepository.Save<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(sessionLane);
+            }
+        }
+
+        for (byte lane = previousLanes; lane < lanes; lane++)
+        {
+            OpenPracticeSessionLane? sessionLane = await _aggregateRepository.Get<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(new OpenPracticeSessionLane.LaneKey(sessionId, lane));
+            if (sessionLane == null)
+            {
+                byte newLane = lane;
+                sessionLane = _aggregateRepository.CreateNew<OpenPracticeSessionLane>(() => new OpenPracticeSessionLane(sessionId, newLane, Hardware.Frequency.Band.R.Id, DefaultFrequencyInMHz(newLane)));
                 await _aggregateRepository.Save<OpenPracticeSessionLane, OpenPracticeSessionLane.LaneKey>(sessionLane);
             }
         }
@@ -135,18 +208,27 @@ internal class OpenPracticeReactions
     {
         foreach (NaeTime.Query.Abstractions.Models.Detector detector in track.Detectors)
         {
-            if (lane >= detector.SupportedLanes)
-            {
-                continue;
-            }
-            if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.ImmersionRC))
-            {
-                await _immersionRCLapRFCommandHandler.SetupLaneForSession(detector.Id, lane, isEnabled, bandId, frequencyInMHz);
-            }
-            if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.NaeTime))
-            {
-                await _naeTimeNodeCommandHandler.SetupLaneForSession(detector.Id, lane, isEnabled, bandId, frequencyInMHz);
-            }
+            await SetupDetectorLane(detector, lane, isEnabled, bandId, frequencyInMHz);
+        }
+    }
+
+    private async Task SetupDetectorLane(NaeTime.Query.Abstractions.Models.Detector detector, byte lane, bool isEnabled, byte? bandId, int frequencyInMHz)
+    {
+        if (lane >= detector.SupportedLanes)
+        {
+            return;
+        }
+        if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.ImmersionRC))
+        {
+            await _immersionRCLapRFCommandHandler.SetupLaneForSession(detector.Id, lane, isEnabled, bandId, frequencyInMHz);
+        }
+        if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.NaeTime))
+        {
+            await _naeTimeNodeCommandHandler.SetupLaneForSession(detector.Id, lane, isEnabled, bandId, frequencyInMHz);
+        }
+        if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.FPVGate))
+        {
+            await _fpvGateCommandHandler.SetupLaneForSession(detector.Id, lane, isEnabled, bandId, frequencyInMHz);
         }
     }
 
@@ -196,6 +278,11 @@ internal class OpenPracticeReactions
 
         foreach (Query.Abstractions.Models.Detector detector in track.Detectors)
         {
+            // A timer with fewer lanes than the session (such as a single node gate) has no such lane to tune
+            if (tuned.Lane >= detector.SupportedLanes)
+            {
+                continue;
+            }
             if (detector.Type.HasFlag(Query.Abstractions.Models.DetectorType.ImmersionRC))
             {
                 await _immersionRCLapRFCommandHandler.RequestLaneFrequency(detector.Id, tuned.Lane, tuned.BandId, tuned.FrequencyInMHz);
@@ -203,6 +290,10 @@ internal class OpenPracticeReactions
             else if (detector.Type.HasFlag(Query.Abstractions.Models.DetectorType.NaeTime))
             {
                 await _naeTimeNodeCommandHandler.RequestLaneFrequency(detector.Id, tuned.Lane, tuned.BandId, tuned.FrequencyInMHz);
+            }
+            else if (detector.Type.HasFlag(Query.Abstractions.Models.DetectorType.FPVGate))
+            {
+                await _fpvGateCommandHandler.RequestLaneFrequency(detector.Id, tuned.Lane, tuned.BandId, tuned.FrequencyInMHz);
             }
         }
     }
@@ -230,6 +321,10 @@ internal class OpenPracticeReactions
 
         foreach (Query.Abstractions.Models.Detector detector in track.Detectors)
         {
+            if (status.Lane >= detector.SupportedLanes)
+            {
+                continue;
+            }
             if (detector.Type.HasFlag(Query.Abstractions.Models.DetectorType.ImmersionRC))
             {
                 await _immersionRCLapRFCommandHandler.RequestLaneStatus(detector.Id, status.Lane, status.IsEnabled);
@@ -237,6 +332,10 @@ internal class OpenPracticeReactions
             else if (detector.Type.HasFlag(Query.Abstractions.Models.DetectorType.NaeTime))
             {
                 await _naeTimeNodeCommandHandler.RequestLaneStatus(detector.Id, status.Lane, status.IsEnabled);
+            }
+            else if (detector.Type.HasFlag(Query.Abstractions.Models.DetectorType.FPVGate))
+            {
+                await _fpvGateCommandHandler.RequestLaneStatus(detector.Id, status.Lane, status.IsEnabled);
             }
         }
     }

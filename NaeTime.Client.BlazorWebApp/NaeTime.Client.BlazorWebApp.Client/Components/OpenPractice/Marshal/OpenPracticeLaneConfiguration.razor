@@ -5,7 +5,7 @@
 
 <div class="lane-card @(_lane.IsEnabled ? string.Empty : "lane-disabled")">
     @* Header: lane identity, frequency summary, timer status and enable switch *@
-    <div class="lane-header d-flex align-center gap-2">
+    <div class="lane-header d-flex align-center gap-1">
         <div class="lane-number">@_lane.Lane</div>
         @* Quick channel picker: click the channel to choose another channel in the current band *@
         @if (Band.Bands.FirstOrDefault(b => b.Id == _lane.BandId) is Band quickBand)
@@ -57,7 +57,7 @@
                            Href="@($"/open-practice/{Session.Id}/tuner?lane={LaneId}")" />
         </MudTooltip>
         <MudTooltip Text="@(_lane.IsEnabled ? "Lane enabled" : "Lane disabled")">
-            <MudSwitch Color="Color.Primary" T="bool" Value="_lane.IsEnabled" ValueChanged="x => EnabledChanged(x)" Class="lane-switch" />
+            <MudSwitch Color="Color.Primary" T="bool" Size="Size.Small" Value="_lane.IsEnabled" ValueChanged="x => EnabledChanged(x)" Class="lane-switch" />
         </MudTooltip>
     </div>
 
@@ -189,6 +189,17 @@
             else if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.NaeTime))
             {
                 <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId=detectorId LaneId=LaneId PilotId="_lane.PilotId"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.NaeTimeNetworkNodeLapRFTimerLaneTuner>
+            }
+            else if (detector.Type.HasFlag(NaeTime.Query.Abstractions.Models.DetectorType.FPVGate))
+            {
+                @if (LaneId < detector.SupportedLanes)
+                {
+                    <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.FPVGateTimerLaneTuner TimerId=detectorId LaneId=LaneId PilotId="_lane.PilotId"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.FPVGateTimerLaneTuner>
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">This gate has no node for this lane.</MudText>
+                }
             }
         </MudPaper>
     }

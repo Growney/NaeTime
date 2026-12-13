@@ -56,6 +56,21 @@ public record LapRFLaneTuning(ushort? Gain = null, float? Threshold = null)
     }
 }
 
+/// <summary>An FPVGate lane's Enter At and Exit At levels, on the gate's 0-255 RSSI scale.</summary>
+public record GateLaneTuning(byte? EntryThreshold = null, byte? ExitThreshold = null)
+{
+    /// <returns>Why the values that are set aren't valid, or null if they are.</returns>
+    public string? GetValidationError()
+    {
+        // Only checked when both are set at the same level; either can be inherited from a level below
+        if (EntryThreshold is byte entry && ExitThreshold is byte exit && exit >= entry)
+        {
+            return "Exit threshold must be below the entry threshold";
+        }
+        return null;
+    }
+}
+
 /// <summary>Settings for a whole NaeTime node.</summary>
 /// <param name="AdcAttenuation">Attenuation of every lane's RSSI ADC: 0 = 0dB, 1 = 2.5dB, 2 = 6dB, 3 = 11dB.</param>
 public record NodeTuning(byte? AdcAttenuation = null)

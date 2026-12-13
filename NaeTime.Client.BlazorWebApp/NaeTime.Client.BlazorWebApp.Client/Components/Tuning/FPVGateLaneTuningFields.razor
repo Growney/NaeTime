@@ -1,0 +1,19 @@
+@using NaeTime.Query.Abstractions.Models
+
+@* The FPVGate lane values at one level of a tuning profile. Values left empty inherit from the level below. *@
+<MudGrid Spacing="1">
+    <MudItem xs="6" md="3"><TuningNumberField T="byte" Label="Enter At" Value="Value.EntryThreshold" ValueChanged="v => Set(Value with { EntryThreshold = v })" Inherited="Inherited.EntryThreshold" Min="1" /></MudItem>
+    <MudItem xs="6" md="3"><TuningNumberField T="byte" Label="Exit At" Value="Value.ExitThreshold" ValueChanged="v => Set(Value with { ExitThreshold = v })" Inherited="Inherited.ExitThreshold" /></MudItem>
+</MudGrid>
+
+@code {
+    [Parameter, EditorRequired]
+    public FPVGateLaneTuningSettings Value { get; set; } = FPVGateLaneTuningSettings.Empty;
+    [Parameter]
+    public EventCallback<FPVGateLaneTuningSettings> ValueChanged { get; set; }
+    /// <summary>The values used for any that aren't set here.</summary>
+    [Parameter, EditorRequired]
+    public FPVGateLaneTuningSettings Inherited { get; set; } = FPVGateLaneTuningSettings.BuiltIn;
+
+    private Task Set(FPVGateLaneTuningSettings value) => ValueChanged.InvokeAsync(value);
+}

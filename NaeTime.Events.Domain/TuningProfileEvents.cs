@@ -7,6 +7,8 @@ namespace NaeTime.Events.Domain;
 /// <summary>Pass detection on a NaeTime node lane; see NodeDetectionSettings for what each value means.</summary>
 public record NaeTimeNodeLaneTuning(bool? IsAutomatic, byte? EntryPercent, byte? ExitPercent, byte? AcceptPercent, byte? TimingPercent, ushort? MinimumPeakHeight, ushort? PoweredMargin, ushort? FlyingMovement, ushort? MergeMilliseconds, ushort? EntryThreshold, ushort? ExitThreshold);
 public record ImmersionRCLapRFLaneTuning(ushort? Gain, float? Threshold);
+/// <summary>An FPVGate lane's Enter At and Exit At levels (0-255).</summary>
+public record FPVGateLaneTuning(byte? EntryThreshold, byte? ExitThreshold);
 /// <summary>Settings for a whole NaeTime node.</summary>
 public record NaeTimeNodeTuning(byte? AdcAttenuation);
 
@@ -30,6 +32,12 @@ public record TuningProfileNaeTimeNodePilotOverrideSet(Guid ProfileId, Guid Pilo
 public record TuningProfileNaeTimeNodePilotOverrideCleared(Guid ProfileId, Guid PilotId);
 public record TuningProfileImmersionRCLapRFPilotOverrideSet(Guid ProfileId, Guid PilotId, ImmersionRCLapRFLaneTuning Tuning);
 public record TuningProfileImmersionRCLapRFPilotOverrideCleared(Guid ProfileId, Guid PilotId);
+
+public record TuningProfileFPVGateLaneDefaultsSet(Guid ProfileId, FPVGateLaneTuning Tuning);
+public record TuningProfileFPVGateLaneOverrideSet(Guid ProfileId, Guid TimerId, byte Lane, FPVGateLaneTuning Tuning);
+public record TuningProfileFPVGateLaneOverrideCleared(Guid ProfileId, Guid TimerId, byte Lane);
+public record TuningProfileFPVGatePilotOverrideSet(Guid ProfileId, Guid PilotId, FPVGateLaneTuning Tuning);
+public record TuningProfileFPVGatePilotOverrideCleared(Guid ProfileId, Guid PilotId);
 
 // ActiveTuningProfile aggregate, a single stream like ActiveSession
 public record TuningProfileActivated(Guid ProfileId);

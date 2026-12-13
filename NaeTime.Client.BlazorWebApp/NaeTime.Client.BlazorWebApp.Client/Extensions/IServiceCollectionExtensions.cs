@@ -23,6 +23,7 @@ public static class IServiceCollectionExtensions
         // Command handlers
         services.AddScoped<IImmersionRCLapRFCommandHandler, ImmersionRCCommandClient>();
         services.AddScoped<INaeTimeNodeCommandHandler, NaeTimeNodeCommandClient>();
+        services.AddScoped<IFPVGateCommandHandler, FPVGateCommandClient>();
         services.AddScoped<IOpenPracticeCommandHandler, OpenPracticeCommandClient>();
         services.AddScoped<IPilotCommandHandler, PilotCommandClient>();
         services.AddScoped<ISessionsCommandHandler, SessionsCommandClient>();
@@ -39,6 +40,7 @@ public static class IServiceCollectionExtensions
 
         // Hardware
         services.AddScoped<NaeTime.Hardware.Abstractions.INaeTimeNodeProbe, NaeTimeNodeProbeClient>();
+        services.AddScoped<NaeTime.Hardware.Abstractions.IFPVGateProbe, FPVGateProbeClient>();
 
         return services;
     }

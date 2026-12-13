@@ -84,6 +84,32 @@ public static class HardwareQueryEndpoints
             return Results.Ok(config);
         });
 
+        // GET api/hardware/fpvgate/{id}
+        app.MapGet("/api/hardware/fpvgate/{id:guid}", async (Guid id, IHardwareQueryHandler handler) =>
+        {
+            var gate = await handler.GetNetworkFPVGate(id).ConfigureAwait(false);
+            return gate is null ? Results.NotFound() : Results.Ok(gate);
+        });
+
+        // GET api/hardware/fpvgate/all
+        app.MapGet("/api/hardware/fpvgate/all", async (IHardwareQueryHandler handler) =>
+        {
+            var gates = await handler.GetAllFPVGates().ConfigureAwait(false);
+            return Results.Ok(gates);
+        });
+
+        // GET api/hardware/fpvgate/{timerId}/lane/{laneId}
+        app.MapGet("/api/hardware/fpvgate/{timerId:guid}/lane/{laneId:int}", async (Guid timerId, int laneId, IHardwareQueryHandler handler) =>
+        {
+            if (laneId < byte.MinValue || laneId > byte.MaxValue)
+            {
+                return Results.BadRequest($"laneId must be between {byte.MinValue} and {byte.MaxValue}.");
+            }
+
+            var lane = await handler.GetFPVGateLane(timerId, (byte)laneId).ConfigureAwait(false);
+            return lane is null ? Results.NotFound() : Results.Ok(lane);
+        });
+
         // GET api/hardware/immersionrclaprflane/{timerId}/{laneId}
         app.MapGet("/api/hardware/immersionrclaprflane/{timerId:guid}/{laneId:int}", async (Guid timerId, int laneId, IHardwareQueryHandler handler) =>
         {

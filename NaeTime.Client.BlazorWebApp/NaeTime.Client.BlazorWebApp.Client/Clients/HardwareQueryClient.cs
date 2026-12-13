@@ -91,6 +91,18 @@ public class HardwareQueryClient : IHardwareQueryHandler
         return result ?? Enumerable.Empty<DesiredNaeTimeNodeLane>();
     }
 
+    public Task<NetworkFPVGate?> GetNetworkFPVGate(Guid id)
+        => GetFromJsonOrNullAsync<NetworkFPVGate>($"/api/hardware/fpvgate/{id}");
+
+    public Task<FPVGateLane?> GetFPVGateLane(Guid timerId, byte laneId)
+        => GetFromJsonOrNullAsync<FPVGateLane>($"/api/hardware/fpvgate/{timerId}/lane/{laneId}");
+
+    public async Task<IEnumerable<NetworkFPVGate>> GetAllFPVGates()
+    {
+        var result = await GetFromJsonOrNullAsync<IEnumerable<NetworkFPVGate>>("/api/hardware/fpvgate/all").ConfigureAwait(false);
+        return result ?? Enumerable.Empty<NetworkFPVGate>();
+    }
+
     public async Task<TimerDetails> GetDetails(Guid timerId)
     {
         var res = await _http.GetAsync($"/api/hardware/timer/details/{timerId}").ConfigureAwait(false);

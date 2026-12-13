@@ -20,6 +20,10 @@ public interface IHardwareQueryHandler
     public Task<IEnumerable<NaeTimeNode>> GetAllNaeTimeNodes();
     public Task<IEnumerable<DesiredNaeTimeNodeLane>> GetActiveNaeTimeNodeLanesConfiguration(Guid timerId);
 
+    public Task<NetworkFPVGate?> GetNetworkFPVGate(Guid id);
+    public Task<FPVGateLane?> GetFPVGateLane(Guid timerId, byte laneId);
+    public Task<IEnumerable<NetworkFPVGate>> GetAllFPVGates();
+
     public Task<Interface?> GetInterface(Guid id);
     public Task<IEnumerable<Interface>> GetAllInterfaces();
     public Task<IEnumerable<Interface>> GetInterfaces(IEnumerable<Guid> ids);

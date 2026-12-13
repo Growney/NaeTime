@@ -42,6 +42,23 @@ public class DetectorProjection : IDetectorProjection
             _detectors[e.TimerId] = detector with { Name = e.Name };
     }
 
+    private void When(FPVGateNetworkDeviceRegistered e)
+    {
+        _detectors[e.TimerId] = new Detector(e.TimerId, e.Name, DetectorType.FPVGateNetwork, e.Lanes);
+    }
+
+    private void When(FPVGateLaneCountChanged e)
+    {
+        if (_detectors.TryGetValue(e.TimerId, out var detector))
+            _detectors[e.TimerId] = detector with { SupportedLanes = e.Lanes };
+    }
+
+    private void When(FPVGateRenamed e)
+    {
+        if (_detectors.TryGetValue(e.TimerId, out var detector))
+            _detectors[e.TimerId] = detector with { Name = e.Name };
+    }
+
     public IEnumerable<Detector> GetDetectors() => _detectors.Values;
     public Detector? GetDetector(Guid id) => _detectors.TryGetValue(id, out var detector) ? detector : null;
     public IEnumerable<Detector> GetDetectors(IEnumerable<Guid> ids)

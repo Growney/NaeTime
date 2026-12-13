@@ -10,6 +10,7 @@ public static class Endpoints
         application.MapHardwareQueryHandlerEndpoints();
         application.MapImmersionRCCommandHandlerEndpoints();
         application.MapNaeTimeNodeCommandHandlerEndpoints();
+        application.MapFPVGateCommandHandlerEndpoints();
         application.MapOpenPracticeCommandHandlerEndpoints();
         application.MapTimingQueryHandlerEndpoints();
         application.MapPilotCommandHandlerEndpoints();

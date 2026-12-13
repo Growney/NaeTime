@@ -107,6 +107,11 @@
                         {
                             <NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()" />
                         }
+                        else if (stored?.Type.HasFlag(DetectorType.FPVGate) == true && _lane.Value < stored.SupportedLanes)
+                        {
+                            <FPVGateTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()"
+                                                   OnThresholdChanged="x => _thresholds[timer.Id] = x" />
+                        }
                         else
                         {
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">This timer has no lane settings to tune here.</MudText>

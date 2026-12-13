@@ -271,6 +271,40 @@
         }
     }
 
+    // Lanes usually change several at once, and the server's session can be a moment behind the event that says they changed
+    private static readonly TimeSpan LaneReloadDelay = TimeSpan.FromMilliseconds(300);
+    private bool _isReloadingLanes;
+    private bool _lanesChangedWhileReloading;
+
+    /// <summary>Reloads the session's lanes once they've stopped changing. Only call on the renderer's thread.</summary>
+    private async Task ReloadLanes()
+    {
+        if (_isReloadingLanes)
+        {
+            _lanesChangedWhileReloading = true;
+            return;
+        }
+
+        _isReloadingLanes = true;
+        try
+        {
+            do
+            {
+                _lanesChangedWhileReloading = false;
+                await Task.Delay(LaneReloadDelay, _cancellationTokenSource.Token);
+                await ReloadSession();
+            }
+            while (_lanesChangedWhileReloading);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _isReloadingLanes = false;
+        }
+    }
+
     [Inject]
     private NaeTime.Events.Integration.Abstractions.IEventChannel EventChannel { get; set; } = null!;
 
@@ -482,6 +516,9 @@
         {
             // Published once the race's lanes have been set up.
             _ = EventChannel.On<NaeTime.Events.Integration.RaceCountdownStarted>(async _ => await InvokeAsync(ReloadSession),
+                x => x.SessionId == Id, _cancellationTokenSource.Token);
+            // Lanes are added when a timer on the track reports more of them, and disabled when it reports fewer
+            _ = EventChannel.On<NaeTime.Events.Integration.SessionLaneChanged>(async _ => await InvokeAsync(ReloadLanes),
                 x => x.SessionId == Id, _cancellationTokenSource.Token);
         }
         _minimumLapTimeMs = _session?.MinimumLapTime.HasValue == true ? (long?)_session.MinimumLapTime.Value.TotalMilliseconds : null;

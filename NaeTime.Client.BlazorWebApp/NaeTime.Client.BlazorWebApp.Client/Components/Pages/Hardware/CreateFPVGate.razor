@@ -1,0 +1,136 @@
+@page "/hardware/fpvgate/network/create"
+@using NaeTime.Client.BlazorWebApp.Client.Components.Hardware
+@using NaeTime.Hardware.Abstractions
+
+<MudGrid Justify=Justify.Center>
+    <MudItem xs=12 sm=8 md=5 lg=4>
+        <MudIconButton Icon=@Icons.Material.Filled.ArrowLeft Href="/hardware/list"></MudIconButton>
+        <MudPaper Class="p-4">
+            <MudText Typo="Typo.h6">FPVGate</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                Timed through the gate's RotorHazard interface (FPVGate firmware 1.9.0 or later). Put the gate on the same network
+                (Settings, WiFi &amp; Connection, Station mode) and enter the address it shows, or its name, fpvgate.local.
+                Don't use it with RotorHazard at the same time, as both would set its frequencies and levels.
+            </MudText>
+            <MudForm @bind-IsValid="_isValid">
+                <MudTextField @bind-Value="_name" Label="Name" Required="true"></MudTextField>
+                <NetworkHostField Host="@_host" HostChanged="OnHostChanged" DomainNameHelperText="The gate calls itself fpvgate.local" />
+                <MudNumericField T=ushort Value="_port" ValueChanged="OnPortChanged" Label="Port" Required="true" Min="1" Max="65535"></MudNumericField>
+
+                @if (_isChecking)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="my-2">Asking the gate about itself...</MudAlert>
+                }
+                else if (_probe != null && _probe.Connected)
+                {
+                    <MudAlert Severity="Severity.Success" Dense="true" Class="my-2">
+                        Connected@(_probe.FirmwareVersion is null ? "" : $" to firmware {_probe.FirmwareVersion}"). The gate has @_probe.LaneCount node(s).
+                    </MudAlert>
+                }
+                else if (_probe != null)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="my-2">
+                        @_probe.Error
+                        <br />
+                        You can still add it with @DefaultLanes lane(s); the node count is read from the gate when it connects.
+                    </MudAlert>
+                }
+
+                <MudButton Disabled=@(!CanSubmit) Variant="Variant.Filled" Color="Color.Primary" OnClick="Create">
+                    @(_probe != null && !_probe.Connected ? "Add anyway" : "Create")
+                </MudButton>
+            </MudForm>
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_error</MudAlert>
+            }
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    // Used when the gate can't be reached: the RX5808 gate has one node. The multi-pilot gate's other lanes are added when it connects.
+    private const byte DefaultLanes = 1;
+
+    [Inject]
+    private IFPVGateCommandHandler FPVGateCommandHandler { get; set; } = null!;
+
+    [Inject]
+    private IFPVGateProbe FPVGateProbe { get; set; } = null!;
+
+    [Inject]
+    private NavigationManager NavigationManager { get; set; } = null!;
+
+    private readonly Guid _id = Guid.NewGuid();
+    private string? _name;
+    private string? _host = "fpvgate.local";
+    private ushort _port = 80;
+
+    private bool _isValid = false;
+    private bool _isChecking = false;
+    private string? _error;
+
+    // What the gate said at the current host and port; cleared when either changes
+    private FPVGateProbeResult? _probe;
+
+    private bool CanSubmit => _isValid && !_isChecking && NetworkHost.IsValid(_host);
+
+    private void OnHostChanged(string? host)
+    {
+        _host = host;
+        _probe = null;
+    }
+
+    private void OnPortChanged(ushort port)
+    {
+        _port = port;
+        _probe = null;
+    }
+
+    private async Task Create()
+    {
+        if (string.IsNullOrWhiteSpace(_name) || !NetworkHost.IsValid(_host) || _port < 1)
+        {
+            return;
+        }
+
+        // Ask the gate first to read how many nodes it has. If it can't be reached, show why; pressing again ("Add anyway") adds it with
+        // the default lane count.
+        if (_probe == null)
+        {
+            _isChecking = true;
+            StateHasChanged();
+            try
+            {
+                _probe = await FPVGateProbe.ProbeNetworkGate(_host!, _port);
+            }
+            catch (Exception ex)
+            {
+                _probe = new FPVGateProbeResult(false, null, null, $"Could not check the gate: {ex.Message}");
+            }
+            finally
+            {
+                _isChecking = false;
+            }
+
+            if (!_probe.Connected)
+            {
+                return;
+            }
+        }
+
+        byte lanes = _probe.LaneCount is byte laneCount && laneCount > 0 ? laneCount : DefaultLanes;
+
+        try
+        {
+            await FPVGateCommandHandler.RegisterNetworkGate(_id, _name, _host!, _port, lanes);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            return;
+        }
+
+        NavigationManager.NavigateTo($"/hardware/fpvgate/network/{_id}");
+    }
+}

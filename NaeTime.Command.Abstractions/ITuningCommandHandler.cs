@@ -32,4 +32,10 @@ public interface ITuningCommandHandler
     Task ClearNaeTimeNodePilotOverride(Guid profileId, Guid pilotId);
     Task SetImmersionRCLapRFPilotOverride(Guid profileId, Guid pilotId, LapRFLaneTuning tuning);
     Task ClearImmersionRCLapRFPilotOverride(Guid profileId, Guid pilotId);
+
+    Task SetFPVGateLaneDefaults(Guid profileId, GateLaneTuning tuning);
+    Task SetFPVGateLaneOverride(Guid profileId, Guid timerId, byte lane, GateLaneTuning tuning);
+    Task ClearFPVGateLaneOverride(Guid profileId, Guid timerId, byte lane);
+    Task SetFPVGatePilotOverride(Guid profileId, Guid pilotId, GateLaneTuning tuning);
+    Task ClearFPVGatePilotOverride(Guid profileId, Guid pilotId);
 }

@@ -10,6 +10,21 @@
 .lane-header {
     padding-bottom: 8px;
     border-bottom: 1px solid var(--mud-palette-lines-default);
+    min-width: 0;
+}
+
+/* The channel takes the room that's left and is truncated, so the buttons and the enable switch always fit in the card.
+   The MudMenu is rendered by MudBlazor, so its classes are only reached through ::deep. */
+.lane-header ::deep .lane-frequency-summary,
+.lane-header ::deep .lane-frequency-summary .mud-menu-activator {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.lane-header ::deep .mud-tooltip-root,
+.lane-number {
+    flex-shrink: 0;
 }
 
 .lane-number {
@@ -46,8 +61,13 @@
     background-color: var(--mud-palette-action-default-hover);
 }
 
+.lane-channel-picker,
 .lane-channel-text {
     min-width: 0;
+}
+
+.lane-channel-text {
+    overflow: hidden;
 }
 
 .lane-timer {

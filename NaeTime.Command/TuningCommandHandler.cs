@@ -22,6 +22,9 @@ public class TuningCommandHandler(IAggregateRepository repository) : ITuningComm
     private static Domain.ImmersionRCLapRFLaneTuning ToDomain(LapRFLaneTuning tuning)
         => new(tuning.Gain, tuning.Threshold);
 
+    private static Domain.FPVGateLaneTuning ToDomain(GateLaneTuning tuning)
+        => new(tuning.EntryThreshold, tuning.ExitThreshold);
+
     private static void ThrowIfInvalid(string? error, string parameterName)
     {
         if (error != null)
@@ -158,4 +161,28 @@ public class TuningCommandHandler(IAggregateRepository repository) : ITuningComm
 
     public Task ClearImmersionRCLapRFPilotOverride(Guid profileId, Guid pilotId)
         => UpdateProfile(profileId, x => x.ClearImmersionRCLapRFPilotOverride(pilotId));
+
+    public Task SetFPVGateLaneDefaults(Guid profileId, GateLaneTuning tuning)
+    {
+        ThrowIfInvalid(tuning.GetValidationError(), nameof(tuning));
+        return UpdateProfile(profileId, x => x.SetFPVGateLaneDefaults(ToDomain(tuning)));
+    }
+
+    public Task SetFPVGateLaneOverride(Guid profileId, Guid timerId, byte lane, GateLaneTuning tuning)
+    {
+        ThrowIfInvalid(tuning.GetValidationError(), nameof(tuning));
+        return UpdateProfile(profileId, x => x.SetFPVGateLaneOverride(timerId, lane, ToDomain(tuning)));
+    }
+
+    public Task ClearFPVGateLaneOverride(Guid profileId, Guid timerId, byte lane)
+        => UpdateProfile(profileId, x => x.ClearFPVGateLaneOverride(timerId, lane));
+
+    public Task SetFPVGatePilotOverride(Guid profileId, Guid pilotId, GateLaneTuning tuning)
+    {
+        ThrowIfInvalid(tuning.GetValidationError(), nameof(tuning));
+        return UpdateProfile(profileId, x => x.SetFPVGatePilotOverride(pilotId, ToDomain(tuning)));
+    }
+
+    public Task ClearFPVGatePilotOverride(Guid profileId, Guid pilotId)
+        => UpdateProfile(profileId, x => x.ClearFPVGatePilotOverride(pilotId));
 }

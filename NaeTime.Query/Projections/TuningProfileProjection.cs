@@ -18,6 +18,8 @@ public class TuningProfileProjection : ITuningProfileProjection
 
     private static ImmersionRCLapRFLaneTuningSettings FromDomain(ImmersionRCLapRFLaneTuning tuning) => new(tuning.Gain, tuning.Threshold);
 
+    private static FPVGateLaneTuningSettings FromDomain(FPVGateLaneTuning tuning) => new(tuning.EntryThreshold, tuning.ExitThreshold);
+
     private void Update(Guid profileId, Func<TuningProfile, TuningProfile> update)
     {
         if (_profiles.TryGetValue(profileId, out TuningProfile? profile))
@@ -92,6 +94,26 @@ public class TuningProfileProjection : ITuningProfileProjection
     private void When(TuningProfileImmersionRCLapRFPilotOverrideCleared e) => Update(e.ProfileId, x => x with
     {
         ImmersionRCLapRFPilotOverrides = Replace<ImmersionRCLapRFPilotTuningOverride>(x.ImmersionRCLapRFPilotOverrides, o => o.PilotId == e.PilotId, null),
+    });
+
+    private void When(TuningProfileFPVGateLaneDefaultsSet e) => Update(e.ProfileId, x => x with { FPVGateLaneDefaults = FromDomain(e.Tuning) });
+
+    private void When(TuningProfileFPVGateLaneOverrideSet e) => Update(e.ProfileId, x => x with
+    {
+        FPVGateLaneOverrides = Replace(x.FPVGateLaneOverrides, o => o.TimerId == e.TimerId && o.Lane == e.Lane, new FPVGateLaneTuningOverride(e.TimerId, e.Lane, FromDomain(e.Tuning))),
+    });
+    private void When(TuningProfileFPVGateLaneOverrideCleared e) => Update(e.ProfileId, x => x with
+    {
+        FPVGateLaneOverrides = Replace<FPVGateLaneTuningOverride>(x.FPVGateLaneOverrides, o => o.TimerId == e.TimerId && o.Lane == e.Lane, null),
+    });
+
+    private void When(TuningProfileFPVGatePilotOverrideSet e) => Update(e.ProfileId, x => x with
+    {
+        FPVGatePilotOverrides = Replace(x.FPVGatePilotOverrides, o => o.PilotId == e.PilotId, new FPVGatePilotTuningOverride(e.PilotId, FromDomain(e.Tuning))),
+    });
+    private void When(TuningProfileFPVGatePilotOverrideCleared e) => Update(e.ProfileId, x => x with
+    {
+        FPVGatePilotOverrides = Replace<FPVGatePilotTuningOverride>(x.FPVGatePilotOverrides, o => o.PilotId == e.PilotId, null),
     });
 
     private void When(TuningProfileActivated e) => _activeProfileId = e.ProfileId;

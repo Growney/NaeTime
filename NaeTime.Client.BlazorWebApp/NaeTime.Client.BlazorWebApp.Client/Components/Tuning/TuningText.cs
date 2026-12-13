@@ -93,6 +93,18 @@ public static class TuningText
         return Join(parts);
     }
 
+    public static string Describe(FPVGateLaneTuningSettings? tuning)
+    {
+        if (tuning is null)
+        {
+            return "Nothing set";
+        }
+        List<string> parts = [];
+        Add(parts, tuning.EntryThreshold, x => $"Enter At {x}");
+        Add(parts, tuning.ExitThreshold, x => $"Exit At {x}");
+        return Join(parts);
+    }
+
     public static string Describe(NaeTimeNodeTuningSettings? tuning)
     {
         if (tuning is null)

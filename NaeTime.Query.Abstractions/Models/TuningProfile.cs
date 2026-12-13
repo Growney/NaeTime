@@ -8,6 +8,8 @@ public record NaeTimeNodeLaneTuningOverride(Guid TimerId, byte Lane, NaeTimeNode
 public record ImmersionRCLapRFLaneTuningOverride(Guid TimerId, byte Lane, ImmersionRCLapRFLaneTuningSettings Tuning);
 public record NaeTimeNodePilotTuningOverride(Guid PilotId, NaeTimeNodeLaneTuningSettings Tuning);
 public record ImmersionRCLapRFPilotTuningOverride(Guid PilotId, ImmersionRCLapRFLaneTuningSettings Tuning);
+public record FPVGateLaneTuningOverride(Guid TimerId, byte Lane, FPVGateLaneTuningSettings Tuning);
+public record FPVGatePilotTuningOverride(Guid PilotId, FPVGateLaneTuningSettings Tuning);
 
 /// <summary>
 /// A named set of timer tuning: defaults for each type of timer, then overrides for particular timers, timer lanes and pilots.
@@ -22,6 +24,35 @@ public record TuningProfile(Guid Id, string Name, bool IsActive,
     IReadOnlyList<NaeTimeNodePilotTuningOverride> NaeTimeNodePilotOverrides,
     IReadOnlyList<ImmersionRCLapRFPilotTuningOverride> ImmersionRCLapRFPilotOverrides)
 {
+    public FPVGateLaneTuningSettings FPVGateLaneDefaults { get; init; } = FPVGateLaneTuningSettings.Empty;
+    public IReadOnlyList<FPVGateLaneTuningOverride> FPVGateLaneOverrides { get; init; } = [];
+    public IReadOnlyList<FPVGatePilotTuningOverride> FPVGatePilotOverrides { get; init; } = [];
+
+    public FPVGateLaneTuningSettings? GetFPVGateLaneOverride(Guid timerId, byte lane)
+        => FPVGateLaneOverrides.FirstOrDefault(x => x.TimerId == timerId && x.Lane == lane)?.Tuning;
+
+    public FPVGateLaneTuningSettings? GetFPVGatePilotOverride(Guid pilotId)
+        => FPVGatePilotOverrides.FirstOrDefault(x => x.PilotId == pilotId)?.Tuning;
+
+    /// <summary>What an FPVGate lane is tuned to.</summary>
+    /// <param name="pilotId">The pilot flying the lane, if any.</param>
+    public ResolvedTuning<FPVGateLaneTuningSettings> ResolveFPVGateLane(Guid timerId, byte lane, Guid? pilotId)
+    {
+        FPVGateLaneTuningSettings? timer = GetFPVGateLaneOverride(timerId, lane);
+        FPVGateLaneTuningSettings? pilot = pilotId.HasValue ? GetFPVGatePilotOverride(pilotId.Value) : null;
+
+        FPVGateLaneTuningSettings value = FPVGateLaneDefaults.Over(FPVGateLaneTuningSettings.BuiltIn);
+        if (timer != null)
+        {
+            value = timer.Over(value);
+        }
+        if (pilot != null)
+        {
+            value = pilot.Over(value);
+        }
+        return new(value, FPVGateLaneTuningSettings.BuiltIn, FPVGateLaneDefaults, timer, pilot);
+    }
+
     public NaeTimeNodeTuningSettings? GetNaeTimeNodeOverride(Guid timerId)
         => NaeTimeNodeOverrides.FirstOrDefault(x => x.TimerId == timerId)?.Tuning;
 

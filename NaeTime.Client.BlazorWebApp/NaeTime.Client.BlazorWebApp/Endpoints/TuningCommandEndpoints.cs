@@ -82,5 +82,20 @@ public static class TuningCommandEndpoints
 
         app.MapPost("/api/tuning/clear-laprf-pilot-override", (ITuningCommandHandler handler, [FromQuery] Guid profileId, [FromQuery] Guid pilotId)
             => Run(() => handler.ClearImmersionRCLapRFPilotOverride(profileId, pilotId)));
+
+        app.MapPost("/api/tuning/fpvgate-lane-defaults", (ITuningCommandHandler handler, [FromQuery] Guid profileId, [FromBody] GateLaneTuning tuning)
+            => Run(() => handler.SetFPVGateLaneDefaults(profileId, tuning)));
+
+        app.MapPost("/api/tuning/fpvgate-lane-override", (ITuningCommandHandler handler, [FromQuery] Guid profileId, [FromQuery] Guid timerId, [FromQuery] byte lane, [FromBody] GateLaneTuning tuning)
+            => Run(() => handler.SetFPVGateLaneOverride(profileId, timerId, lane, tuning)));
+
+        app.MapPost("/api/tuning/clear-fpvgate-lane-override", (ITuningCommandHandler handler, [FromQuery] Guid profileId, [FromQuery] Guid timerId, [FromQuery] byte lane)
+            => Run(() => handler.ClearFPVGateLaneOverride(profileId, timerId, lane)));
+
+        app.MapPost("/api/tuning/fpvgate-pilot-override", (ITuningCommandHandler handler, [FromQuery] Guid profileId, [FromQuery] Guid pilotId, [FromBody] GateLaneTuning tuning)
+            => Run(() => handler.SetFPVGatePilotOverride(profileId, pilotId, tuning)));
+
+        app.MapPost("/api/tuning/clear-fpvgate-pilot-override", (ITuningCommandHandler handler, [FromQuery] Guid profileId, [FromQuery] Guid pilotId)
+            => Run(() => handler.ClearFPVGatePilotOverride(profileId, pilotId)));
     }
 }

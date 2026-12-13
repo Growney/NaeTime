@@ -12,7 +12,7 @@
 {
     <MudTextField @key="@("domain")" T="string" Value="_domainName" ValueChanged="DomainNameChanged" Label="Domain Name" Required="true"
                   Validation="@(new Func<string?, string?>(ValidateDomainName))"
-                  HelperText="The name set in the node's network menu, e.g. naetimenode-a1b2 (add .local if your network has no DNS for it)" />
+                  HelperText="@DomainNameHelperText" />
 }
 else
 {
@@ -28,6 +28,10 @@ else
     /// <summary>Raised with the new host, or an empty string if what was entered isn't valid.</summary>
     [Parameter]
     public EventCallback<string> HostChanged { get; set; }
+
+    /// <summary>Says where to find the device's domain name.</summary>
+    [Parameter]
+    public string DomainNameHelperText { get; set; } = "The name set in the node's network menu, e.g. naetimenode-a1b2 (add .local if your network has no DNS for it)";
 
     private bool _useDomainName;
     private string? _ipAddress;

@@ -12,6 +12,7 @@ public class TuningProfile : AggregateRoot<Guid>
     private static readonly NaeTimeNodeTuning _emptyNode = new(null);
     private static readonly NaeTimeNodeLaneTuning _emptyNodeLane = new(null, null, null, null, null, null, null, null, null, null, null);
     private static readonly ImmersionRCLapRFLaneTuning _emptyLapRFLane = new(null, null);
+    private static readonly FPVGateLaneTuning _emptyFPVGateLane = new(null, null);
 
     private string _name = string.Empty;
     private bool _isDeleted;
@@ -25,6 +26,10 @@ public class TuningProfile : AggregateRoot<Guid>
     private readonly Dictionary<(Guid TimerId, byte Lane), ImmersionRCLapRFLaneTuning> _immersionRCLapRFLaneOverrides = [];
     private readonly Dictionary<Guid, NaeTimeNodeLaneTuning> _naeTimeNodePilotOverrides = [];
     private readonly Dictionary<Guid, ImmersionRCLapRFLaneTuning> _immersionRCLapRFPilotOverrides = [];
+
+    private FPVGateLaneTuning _fpvGateLaneDefaults = _emptyFPVGateLane;
+    private readonly Dictionary<(Guid TimerId, byte Lane), FPVGateLaneTuning> _fpvGateLaneOverrides = [];
+    private readonly Dictionary<Guid, FPVGateLaneTuning> _fpvGatePilotOverrides = [];
 
     public TuningProfile() { }
 
@@ -76,6 +81,12 @@ public class TuningProfile : AggregateRoot<Guid>
     private void When(TuningProfileNaeTimeNodePilotOverrideCleared cleared) => _naeTimeNodePilotOverrides.Remove(cleared.PilotId);
     private void When(TuningProfileImmersionRCLapRFPilotOverrideSet set) => _immersionRCLapRFPilotOverrides[set.PilotId] = set.Tuning;
     private void When(TuningProfileImmersionRCLapRFPilotOverrideCleared cleared) => _immersionRCLapRFPilotOverrides.Remove(cleared.PilotId);
+
+    private void When(TuningProfileFPVGateLaneDefaultsSet set) => _fpvGateLaneDefaults = set.Tuning;
+    private void When(TuningProfileFPVGateLaneOverrideSet set) => _fpvGateLaneOverrides[(set.TimerId, set.Lane)] = set.Tuning;
+    private void When(TuningProfileFPVGateLaneOverrideCleared cleared) => _fpvGateLaneOverrides.Remove((cleared.TimerId, cleared.Lane));
+    private void When(TuningProfileFPVGatePilotOverrideSet set) => _fpvGatePilotOverrides[set.PilotId] = set.Tuning;
+    private void When(TuningProfileFPVGatePilotOverrideCleared cleared) => _fpvGatePilotOverrides.Remove(cleared.PilotId);
 
     public void Rename(string name)
     {
@@ -235,6 +246,59 @@ public class TuningProfile : AggregateRoot<Guid>
         }
     }
 
+    public void SetFPVGateLaneDefaults(FPVGateLaneTuning tuning)
+    {
+        ThrowIfNotUsable();
+        if (tuning != _fpvGateLaneDefaults)
+        {
+            Raise(new TuningProfileFPVGateLaneDefaultsSet(Id, tuning));
+        }
+    }
+
+    public void SetFPVGateLaneOverride(Guid timerId, byte lane, FPVGateLaneTuning tuning)
+    {
+        ThrowIfNotUsable();
+        if (tuning == _emptyFPVGateLane)
+        {
+            ClearFPVGateLaneOverride(timerId, lane);
+        }
+        else if (!_fpvGateLaneOverrides.TryGetValue((timerId, lane), out FPVGateLaneTuning? existing) || existing != tuning)
+        {
+            Raise(new TuningProfileFPVGateLaneOverrideSet(Id, timerId, lane, tuning));
+        }
+    }
+
+    public void ClearFPVGateLaneOverride(Guid timerId, byte lane)
+    {
+        ThrowIfNotUsable();
+        if (_fpvGateLaneOverrides.ContainsKey((timerId, lane)))
+        {
+            Raise(new TuningProfileFPVGateLaneOverrideCleared(Id, timerId, lane));
+        }
+    }
+
+    public void SetFPVGatePilotOverride(Guid pilotId, FPVGateLaneTuning tuning)
+    {
+        ThrowIfNotUsable();
+        if (tuning == _emptyFPVGateLane)
+        {
+            ClearFPVGatePilotOverride(pilotId);
+        }
+        else if (!_fpvGatePilotOverrides.TryGetValue(pilotId, out FPVGateLaneTuning? existing) || existing != tuning)
+        {
+            Raise(new TuningProfileFPVGatePilotOverrideSet(Id, pilotId, tuning));
+        }
+    }
+
+    public void ClearFPVGatePilotOverride(Guid pilotId)
+    {
+        ThrowIfNotUsable();
+        if (_fpvGatePilotOverrides.ContainsKey(pilotId))
+        {
+            Raise(new TuningProfileFPVGatePilotOverrideCleared(Id, pilotId));
+        }
+    }
+
     /// <summary>Sets everything set in this profile in <paramref name="copy"/>, a newly created profile.</summary>
     public void CopyInto(TuningProfile copy)
     {
@@ -263,6 +327,16 @@ public class TuningProfile : AggregateRoot<Guid>
         foreach ((Guid pilotId, ImmersionRCLapRFLaneTuning tuning) in _immersionRCLapRFPilotOverrides)
         {
             copy.SetImmersionRCLapRFPilotOverride(pilotId, tuning);
+        }
+
+        copy.SetFPVGateLaneDefaults(_fpvGateLaneDefaults);
+        foreach (((Guid timerId, byte lane), FPVGateLaneTuning tuning) in _fpvGateLaneOverrides)
+        {
+            copy.SetFPVGateLaneOverride(timerId, lane, tuning);
+        }
+        foreach ((Guid pilotId, FPVGateLaneTuning tuning) in _fpvGatePilotOverrides)
+        {
+            copy.SetFPVGatePilotOverride(pilotId, tuning);
         }
     }
 }

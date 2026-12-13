@@ -17,3 +17,10 @@ public record NodeLaneSettings(bool? IsEnabled = null, LaneFrequency? Frequency 
 /// Settings for a LapRF lane. Only the values given are changed (or confirmed); null leaves a setting as it is.
 /// </summary>
 public record LapRFLaneSettings(bool? IsEnabled = null, LaneFrequency? Frequency = null, ushort? Gain = null, float? Threshold = null);
+
+/// <summary>
+/// Settings for an FPVGate lane (one of the gate's nodes). Only the values given are changed (or confirmed); null leaves a setting as it is.
+/// </summary>
+/// <param name="EntryThreshold">The gate's Enter At level (0-255): a pass starts when RSSI rises above it.</param>
+/// <param name="ExitThreshold">The gate's Exit At level (0-255): a pass ends once RSSI has stayed below it for a moment.</param>
+public record GateLaneSettings(bool? IsEnabled = null, LaneFrequency? Frequency = null, byte? EntryThreshold = null, byte? ExitThreshold = null);

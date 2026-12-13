@@ -21,11 +21,13 @@ internal class TuningReactions
     private readonly ITrackQueryHandler _trackQueryHandler;
     private readonly INaeTimeNodeCommandHandler _naeTimeNodeCommandHandler;
     private readonly IImmersionRCLapRFCommandHandler _immersionRCLapRFCommandHandler;
+    private readonly IFPVGateCommandHandler _fpvGateCommandHandler;
 
     public TuningReactions(ILogger<TuningReactions> logger, ITuningQueryHandler tuningQueryHandler, IHardwareQueryHandler hardwareQueryHandler, ISessionQueryHandler sessionQueryHandler,
         ITimingQueryHandler openPracticeQueryHandler, ITrackQueryHandler trackQueryHandler, INaeTimeNodeCommandHandler naeTimeNodeCommandHandler,
-        IImmersionRCLapRFCommandHandler immersionRCLapRFCommandHandler)
+        IImmersionRCLapRFCommandHandler immersionRCLapRFCommandHandler, IFPVGateCommandHandler fpvGateCommandHandler)
     {
+        _fpvGateCommandHandler = fpvGateCommandHandler ?? throw new ArgumentNullException(nameof(fpvGateCommandHandler));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _tuningQueryHandler = tuningQueryHandler ?? throw new ArgumentNullException(nameof(tuningQueryHandler));
         _hardwareQueryHandler = hardwareQueryHandler ?? throw new ArgumentNullException(nameof(hardwareQueryHandler));
@@ -53,6 +55,11 @@ internal class TuningReactions
     private Task When(TuningProfileNaeTimeNodePilotOverrideCleared e) => ApplyIfActive(e.ProfileId);
     private Task When(TuningProfileImmersionRCLapRFPilotOverrideSet e) => ApplyIfActive(e.ProfileId);
     private Task When(TuningProfileImmersionRCLapRFPilotOverrideCleared e) => ApplyIfActive(e.ProfileId);
+    private Task When(TuningProfileFPVGateLaneDefaultsSet e) => ApplyIfActive(e.ProfileId);
+    private Task When(TuningProfileFPVGateLaneOverrideSet e) => ApplyIfActive(e.ProfileId);
+    private Task When(TuningProfileFPVGateLaneOverrideCleared e) => ApplyIfActive(e.ProfileId);
+    private Task When(TuningProfileFPVGatePilotOverrideSet e) => ApplyIfActive(e.ProfileId);
+    private Task When(TuningProfileFPVGatePilotOverrideCleared e) => ApplyIfActive(e.ProfileId);
 
     // A different pilot on a lane, or different timers on the active session's track
     private Task When(OpenPracticeSessionActivated _) => ApplyActiveProfile();
@@ -70,6 +77,8 @@ internal class TuningReactions
     private Task When(NaeTimeNodeRFLaneCreated _) => ApplyActiveProfile();
     // A LapRF's lanes are created before the LapRF is registered, so it's tuned once it is
     private Task When(ImmersionRCLapRFNetworkDeviceRegistered _) => ApplyActiveProfile();
+    private Task When(FPVGateNetworkDeviceRegistered _) => ApplyActiveProfile();
+    private Task When(FPVGateLaneCreated _) => ApplyActiveProfile();
 
     private async Task ApplyIfActive(Guid profileId)
     {
@@ -111,6 +120,14 @@ internal class TuningReactions
             foreach (ImmersionRCLapRFLane lane in lapRF.Lanes)
             {
                 await Try(lapRF.Id, lane.LaneId, () => ApplyImmersionRCLapRFLane(lapRF.Id, lane, profile.ResolveImmersionRCLapRFLane(lapRF.Id, lane.LaneId, PilotOn(lapRF.Id, lane.LaneId)).Value));
+            }
+        }
+
+        foreach (NetworkFPVGate gate in await _hardwareQueryHandler.GetAllFPVGates())
+        {
+            foreach (FPVGateLane lane in gate.Lanes)
+            {
+                await Try(gate.Id, lane.LaneId, () => ApplyFPVGateLane(gate.Id, lane, profile.ResolveFPVGateLane(gate.Id, lane.LaneId, PilotOn(gate.Id, lane.LaneId)).Value));
             }
         }
     }
@@ -180,6 +197,18 @@ internal class TuningReactions
         if (settings != new LapRFLaneSettings())
         {
             await _immersionRCLapRFCommandHandler.RequestLaneSettings(timerId, lane.LaneId, settings);
+        }
+    }
+
+    private async Task ApplyFPVGateLane(Guid timerId, FPVGateLane lane, FPVGateLaneTuningSettings tuning)
+    {
+        GateLaneSettings settings = new(
+            EntryThreshold: tuning.EntryThreshold is byte entry && lane.EntryThreshold.Requested != entry ? entry : null,
+            ExitThreshold: tuning.ExitThreshold is byte exit && lane.ExitThreshold.Requested != exit ? exit : null);
+
+        if (settings != new GateLaneSettings())
+        {
+            await _fpvGateCommandHandler.RequestLaneSettings(timerId, lane.LaneId, settings);
         }
     }
 

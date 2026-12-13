@@ -23,4 +23,9 @@ internal class SessionLaneReactions
         => _eventChannel.PublishAsync(new SessionLanePilotChanged(reset.SessionId, SessionType.OpenPractice, reset.Lane, null)).AsTask();
     private Task When(OpenPracticeSessionLanePilotSwapped swapped)
         => _eventChannel.PublishAsync(new SessionLanePilotChanged(swapped.SessionId, SessionType.OpenPractice, swapped.Lane, swapped.PilotId)).AsTask();
+
+    private Task When(OpenPracticeSessionLaneConfigured configured)
+        => _eventChannel.PublishAsync(new SessionLaneChanged(configured.SessionId, SessionType.OpenPractice, configured.Lane)).AsTask();
+    private Task When(OpenPracticeSessionLaneStatusSet status)
+        => _eventChannel.PublishAsync(new SessionLaneChanged(status.SessionId, SessionType.OpenPractice, status.Lane)).AsTask();
 }

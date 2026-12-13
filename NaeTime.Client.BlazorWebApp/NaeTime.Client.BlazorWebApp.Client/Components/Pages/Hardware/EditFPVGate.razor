@@ -1,0 +1,145 @@
+@page "/hardware/fpvgate/network/{id:guid}"
+@using NaeTime.Client.BlazorWebApp.Client.Components.Hardware
+@using NaeTime.Query.Abstractions.Models
+
+@if (_gate != null)
+{
+    <MudGrid Justify=Justify.Center>
+        <MudItem xs=12 sm=8 md=5 lg=4>
+            <MudIconButton Icon=@Icons.Material.Filled.ArrowLeft Href="/hardware/list"></MudIconButton>
+            <MudPaper Class="p-4">
+                <div class="d-flex align-center gap-2">
+                    <MudText Typo="Typo.h6" Class="flex-grow-1">FPVGate</MudText>
+                    <MudChip T="string" Size="Size.Small" Color="@(_gate.IsConnected ? Color.Success : Color.Default)">@(_gate.IsConnected ? "Connected" : "Not connected")</MudChip>
+                </div>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+                    It's connected to while the active session's track uses it.
+                </MudText>
+                <MudForm @bind-IsValid="_isValid">
+                    <MudTextField T=string Value="_gate.Name" ValueChanged=NameChanged Label="Name" Required="true"></MudTextField>
+                    <NetworkHostField Host="@_enteredHost" HostChanged="HostChanged" DomainNameHelperText="The gate calls itself fpvgate.local" />
+                    <MudNumericField T=ushort Value="_gate.Port" ValueChanged=PortChanged Label="Port" Required="true" Min="1" Max="65535"></MudNumericField>
+                </MudForm>
+                @if (_error != null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_error</MudAlert>
+                }
+            </MudPaper>
+
+            <MudPaper Class="p-4 mt-3">
+                <MudText Typo="Typo.subtitle1">Nodes</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-1">
+                    What each lane is asked to have, and what the gate has where that's different. Lanes are tuned from the session and the tuning profile.
+                </MudText>
+                <MudSimpleTable Dense="true" Elevation="0">
+                    <thead>
+                        <tr><th>Lane</th><th>Enabled</th><th>Frequency</th><th>Enter At</th><th>Exit At</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (FPVGateLane lane in _gate.Lanes)
+                        {
+                            <tr>
+                                <td>@(lane.LaneId + 1)</td>
+                                <td>@Show(lane.IsEnabled, x => x ? "Yes" : "No")</td>
+                                <td>@Show(lane.FrequencyInMHz, x => $"{x} MHz")</td>
+                                <td>@Show(lane.EntryThreshold, x => x.ToString())</td>
+                                <td>@Show(lane.ExitThreshold, x => x.ToString())</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs=12 md=9 lg=6>
+            <ClockSyncDiagnostics TimerId="Id" />
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [Inject]
+    private IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
+    [Inject]
+    private IFPVGateCommandHandler FPVGateCommandHandler { get; set; } = null!;
+    [Inject]
+    private NavigationManager NavigationManager { get; set; } = null!;
+
+    private NetworkFPVGate? _gate;
+    private bool _isValid;
+    private string? _error;
+
+    // What the host field currently holds (empty while invalid); _gate.Host is the saved host
+    private string? _enteredHost;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _gate = await HardwareQueryHandler.GetNetworkFPVGate(Id);
+        if (_gate == null)
+        {
+            NavigationManager.NavigateTo("/hardware/list");
+            return;
+        }
+        _enteredHost = _gate.Host;
+    }
+
+    /// <summary>The value asked for, and what the gate has if that's different.</summary>
+    private static string Show<T>(RequestableValue<T?> value, Func<T, string> format) where T : struct
+    {
+        string requested = value.Requested is T asked ? format(asked) : "-";
+        if (value.Confirmed is T has && !Equals(value.Requested, value.Confirmed))
+        {
+            return $"{requested} (gate: {format(has)})";
+        }
+        return requested;
+    }
+
+    private async Task Run(Func<Task> command)
+    {
+        try
+        {
+            await command();
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task NameChanged(string name)
+    {
+        if (_gate == null || string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+        await Run(() => FPVGateCommandHandler.RenameDevice(_gate.Id, name));
+        _gate = _gate with { Name = name };
+    }
+
+    // host is an IP address or a domain name
+    private async Task HostChanged(string host)
+    {
+        _enteredHost = host;
+        if (_gate == null || !NetworkHost.IsValid(host) || host == _gate.Host)
+        {
+            return;
+        }
+
+        await Run(() => FPVGateCommandHandler.ReconfigureNetworkDevice(_gate.Id, host, _gate.Port));
+        _gate = _gate with { Host = host };
+    }
+
+    private async Task PortChanged(ushort port)
+    {
+        if (_gate == null || port < 1 || !NetworkHost.IsValid(_gate.Host))
+        {
+            return;
+        }
+
+        await Run(() => FPVGateCommandHandler.ReconfigureNetworkDevice(_gate.Id, _gate.Host, port));
+        _gate = _gate with { Port = port };
+    }
+}

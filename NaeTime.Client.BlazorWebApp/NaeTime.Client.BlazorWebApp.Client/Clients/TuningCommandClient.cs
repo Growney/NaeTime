@@ -73,4 +73,15 @@ public class TuningCommandClient : ITuningCommandHandler
         => PostAsync($"/api/tuning/laprf-pilot-override?profileId={profileId}&pilotId={pilotId}", tuning);
     public Task ClearImmersionRCLapRFPilotOverride(Guid profileId, Guid pilotId)
         => PostAsync($"/api/tuning/clear-laprf-pilot-override?profileId={profileId}&pilotId={pilotId}");
+
+    public Task SetFPVGateLaneDefaults(Guid profileId, GateLaneTuning tuning)
+        => PostAsync($"/api/tuning/fpvgate-lane-defaults?profileId={profileId}", tuning);
+    public Task SetFPVGateLaneOverride(Guid profileId, Guid timerId, byte lane, GateLaneTuning tuning)
+        => PostAsync($"/api/tuning/fpvgate-lane-override?profileId={profileId}&timerId={timerId}&lane={lane}", tuning);
+    public Task ClearFPVGateLaneOverride(Guid profileId, Guid timerId, byte lane)
+        => PostAsync($"/api/tuning/clear-fpvgate-lane-override?profileId={profileId}&timerId={timerId}&lane={lane}");
+    public Task SetFPVGatePilotOverride(Guid profileId, Guid pilotId, GateLaneTuning tuning)
+        => PostAsync($"/api/tuning/fpvgate-pilot-override?profileId={profileId}&pilotId={pilotId}", tuning);
+    public Task ClearFPVGatePilotOverride(Guid profileId, Guid pilotId)
+        => PostAsync($"/api/tuning/clear-fpvgate-pilot-override?profileId={profileId}&pilotId={pilotId}");
 }

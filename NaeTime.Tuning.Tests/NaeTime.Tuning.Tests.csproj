@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NaeTime.Command\NaeTime.Command.csproj" />
+    <ProjectReference Include="..\NaeTime.Hardware.FPVGate\NaeTime.Hardware.FPVGate.csproj" />
     <ProjectReference Include="..\NaeTime.Query\NaeTime.Query.csproj" />
     <ProjectReference Include="..\NaeTime.Reactions\NaeTime.Reactions.csproj" />
   </ItemGroup>

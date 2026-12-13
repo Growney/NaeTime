@@ -67,6 +67,24 @@ public record ImmersionRCLapRFLaneTuningSettings(ushort? Gain = null, float? Thr
         => new(NaeTimeNodeLaneTuningSettings.Changed(Gain, original.Gain), NaeTimeNodeLaneTuningSettings.Changed(Threshold, original.Threshold));
 }
 
+/// <summary>An FPVGate lane's Enter At and Exit At levels, on the gate's 0-255 RSSI scale.</summary>
+public record FPVGateLaneTuningSettings(byte? EntryThreshold = null, byte? ExitThreshold = null)
+{
+    /// <summary>The levels the gate's firmware starts with.</summary>
+    public static FPVGateLaneTuningSettings BuiltIn { get; } = new(72, 68);
+
+    public static FPVGateLaneTuningSettings Empty { get; } = new();
+
+    public bool IsEmpty => this == Empty;
+
+    /// <summary>These values, with any that aren't set taken from <paramref name="lower"/>.</summary>
+    public FPVGateLaneTuningSettings Over(FPVGateLaneTuningSettings lower) => new(EntryThreshold ?? lower.EntryThreshold, ExitThreshold ?? lower.ExitThreshold);
+
+    /// <summary>Only the values that are different from <paramref name="original"/>.</summary>
+    public FPVGateLaneTuningSettings ChangedFrom(FPVGateLaneTuningSettings original)
+        => new(NaeTimeNodeLaneTuningSettings.Changed(EntryThreshold, original.EntryThreshold), NaeTimeNodeLaneTuningSettings.Changed(ExitThreshold, original.ExitThreshold));
+}
+
 /// <summary>Settings for a whole NaeTime node.</summary>
 /// <param name="AdcAttenuation">Attenuation of every lane's RSSI ADC: 0 = 0dB, 1 = 2.5dB, 2 = 6dB, 3 = 11dB.</param>
 public record NaeTimeNodeTuningSettings(byte? AdcAttenuation = null)

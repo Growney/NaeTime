@@ -18,8 +18,9 @@
     overflow-x: scroll;
 }
 
+/* Wide enough for the lane header's channel, three buttons and enable switch (min-width wins over max-width when they clash) */
 .open-practice-lane-configuration-column {
-    min-width: 270px;
+    min-width: 290px;
     max-width: 12%;
 }
 

@@ -72,6 +72,14 @@ else
                           OnClear="() => SaveLapRFLaneDefaults(ImmersionRCLapRFLaneTuningSettings.Empty)" ClearText="Use built-in defaults">
                 <Fields Context="draft"><LapRFLaneTuningFields @bind-Value="draft.Value" Inherited="ImmersionRCLapRFLaneTuningSettings.BuiltIn" /></Fields>
             </TuningEditor>
+
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.h6">FPVGate lanes</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">Every node of every FPVGate, unless a lane or pilot override sets it. Levels are on the gate's 0-255 RSSI scale.</MudText>
+            <TuningEditor T="FPVGateLaneTuningSettings" Saved="_profile.FPVGateLaneDefaults" Empty="FPVGateLaneTuningSettings.Empty" OnSave="SaveFPVGateLaneDefaults"
+                          OnClear="() => SaveFPVGateLaneDefaults(FPVGateLaneTuningSettings.Empty)" ClearText="Use built-in defaults">
+                <Fields Context="draft"><FPVGateLaneTuningFields @bind-Value="draft.Value" Inherited="FPVGateLaneTuningSettings.BuiltIn" /></Fields>
+            </TuningEditor>
         </MudTabPanel>
 
         <MudTabPanel Text="Timers">
@@ -85,6 +93,7 @@ else
                     Detector thisDetector = detector;
                     bool isNode = detector.Type.HasFlag(DetectorType.NaeTime);
                     bool isLapRF = detector.Type.HasFlag(DetectorType.ImmersionRC);
+                    bool isGate = detector.Type.HasFlag(DetectorType.FPVGate);
                     <MudExpansionPanel @key="detector.Id">
                         <TitleContent>
                             <div class="d-flex align-center gap-2">
@@ -137,6 +146,20 @@ else
                                             </ChildContent>
                                         </MudExpansionPanel>
                                     }
+                                    else if (isGate)
+                                    {
+                                        FPVGateLaneTuningSettings? laneOverride = _profile.GetFPVGateLaneOverride(detector.Id, lane);
+                                        <MudExpansionPanel @key="@($"{thisDetector.Id}-{thisLane}")">
+                                            <TitleContent><LaneTitle Lane="thisLane" Summary="@(laneOverride is null ? null : TuningText.Describe(laneOverride))" /></TitleContent>
+                                            <ChildContent>
+                                                <TuningEditor T="FPVGateLaneTuningSettings" Saved="laneOverride" Empty="FPVGateLaneTuningSettings.Empty"
+                                                              OnSave="t => Save(() => TuningCommandHandler.SetFPVGateLaneOverride(Id, thisDetector.Id, thisLane, t.ToCommand()))"
+                                                              OnClear="() => Save(() => TuningCommandHandler.ClearFPVGateLaneOverride(Id, thisDetector.Id, thisLane))">
+                                                    <Fields Context="draft"><FPVGateLaneTuningFields @bind-Value="draft.Value" Inherited="_profile.FPVGateLaneDefaults.Over(FPVGateLaneTuningSettings.BuiltIn)" /></Fields>
+                                                </TuningEditor>
+                                            </ChildContent>
+                                        </MudExpansionPanel>
+                                    }
                                 }
                             </MudExpansionPanels>
                         </ChildContent>
@@ -168,11 +191,12 @@ else
                     Guid thisPilot = pilotId;
                     NaeTimeNodeLaneTuningSettings? nodeOverride = _profile.GetNaeTimeNodePilotOverride(pilotId);
                     ImmersionRCLapRFLaneTuningSettings? lapRFOverride = _profile.GetImmersionRCLapRFPilotOverride(pilotId);
+                    FPVGateLaneTuningSettings? gateOverride = _profile.GetFPVGatePilotOverride(pilotId);
                     <MudExpansionPanel @key="pilotId">
                         <TitleContent>
                             <div class="d-flex align-center gap-2">
                                 <MudText Typo="Typo.subtitle1">@TuningText.PilotName(_pilots.GetValueOrDefault(pilotId))</MudText>
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@PilotSummary(nodeOverride, lapRFOverride)</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@PilotSummary(nodeOverride, lapRFOverride, gateOverride)</MudText>
                             </div>
                         </TitleContent>
                         <ChildContent>
@@ -189,6 +213,14 @@ else
                                           OnSave="t => Save(() => TuningCommandHandler.SetImmersionRCLapRFPilotOverride(Id, thisPilot, t.ToCommand()))"
                                           OnClear="() => Save(() => TuningCommandHandler.ClearImmersionRCLapRFPilotOverride(Id, thisPilot))">
                                 <Fields Context="draft"><LapRFLaneTuningFields @bind-Value="draft.Value" Inherited="_profile.ImmersionRCLapRFLaneDefaults.Over(ImmersionRCLapRFLaneTuningSettings.BuiltIn)" /></Fields>
+                            </TuningEditor>
+
+                            <MudDivider Class="my-3" />
+                            <MudText Typo="Typo.subtitle2">FPVGate lanes</MudText>
+                            <TuningEditor T="FPVGateLaneTuningSettings" Saved="gateOverride" Empty="FPVGateLaneTuningSettings.Empty"
+                                          OnSave="t => Save(() => TuningCommandHandler.SetFPVGatePilotOverride(Id, thisPilot, t.ToCommand()))"
+                                          OnClear="() => Save(() => TuningCommandHandler.ClearFPVGatePilotOverride(Id, thisPilot))">
+                                <Fields Context="draft"><FPVGateLaneTuningFields @bind-Value="draft.Value" Inherited="_profile.FPVGateLaneDefaults.Over(FPVGateLaneTuningSettings.BuiltIn)" /></Fields>
                             </TuningEditor>
                         </ChildContent>
                     </MudExpansionPanel>
@@ -253,6 +285,7 @@ else
         }
         return _profile.NaeTimeNodePilotOverrides.Select(x => x.PilotId)
             .Concat(_profile.ImmersionRCLapRFPilotOverrides.Select(x => x.PilotId))
+            .Concat(_profile.FPVGatePilotOverrides.Select(x => x.PilotId))
             .Concat(_addedPilots)
             .Distinct()
             .OrderBy(x => TuningText.PilotName(_pilots.GetValueOrDefault(x)))
@@ -274,9 +307,9 @@ else
         {
             return string.Empty;
         }
-        int lanes = detector.Type.HasFlag(DetectorType.NaeTime)
-            ? _profile.NaeTimeNodeLaneOverrides.Count(x => x.TimerId == detector.Id)
-            : _profile.ImmersionRCLapRFLaneOverrides.Count(x => x.TimerId == detector.Id);
+        int lanes = _profile.NaeTimeNodeLaneOverrides.Count(x => x.TimerId == detector.Id)
+            + _profile.ImmersionRCLapRFLaneOverrides.Count(x => x.TimerId == detector.Id)
+            + _profile.FPVGateLaneOverrides.Count(x => x.TimerId == detector.Id);
         bool node = _profile.GetNaeTimeNodeOverride(detector.Id) != null;
 
         List<string> parts = [];
@@ -291,7 +324,7 @@ else
         return parts.Count == 0 ? "Profile defaults" : string.Join(", ", parts);
     }
 
-    private static string PilotSummary(NaeTimeNodeLaneTuningSettings? node, ImmersionRCLapRFLaneTuningSettings? lapRF)
+    private static string PilotSummary(NaeTimeNodeLaneTuningSettings? node, ImmersionRCLapRFLaneTuningSettings? lapRF, FPVGateLaneTuningSettings? gate)
     {
         List<string> parts = [];
         if (node != null)
@@ -301,6 +334,10 @@ else
         if (lapRF != null)
         {
             parts.Add($"LapRF: {TuningText.Describe(lapRF)}");
+        }
+        if (gate != null)
+        {
+            parts.Add($"FPVGate: {TuningText.Describe(gate)}");
         }
         return parts.Count == 0 ? "Nothing set" : string.Join(" · ", parts);
     }
@@ -315,6 +352,7 @@ else
     private Task SaveNodeLaneDefaults(NaeTimeNodeLaneTuningSettings tuning) => Save(() => TuningCommandHandler.SetNaeTimeNodeLaneDefaults(Id, tuning.ToCommand()));
     private Task SaveNodeDefaults(NaeTimeNodeTuningSettings tuning) => Save(() => TuningCommandHandler.SetNaeTimeNodeDefaults(Id, tuning.ToCommand()));
     private Task SaveLapRFLaneDefaults(ImmersionRCLapRFLaneTuningSettings tuning) => Save(() => TuningCommandHandler.SetImmersionRCLapRFLaneDefaults(Id, tuning.ToCommand()));
+    private Task SaveFPVGateLaneDefaults(FPVGateLaneTuningSettings tuning) => Save(() => TuningCommandHandler.SetFPVGateLaneDefaults(Id, tuning.ToCommand()));
 
     private async Task RenameAsync()
     {

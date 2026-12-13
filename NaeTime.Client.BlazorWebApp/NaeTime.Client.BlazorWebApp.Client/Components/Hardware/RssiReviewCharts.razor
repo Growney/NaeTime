@@ -456,9 +456,16 @@
 
     private static object ChartTimer(Detector timer, int index) => new { id = timer.Id.ToString(), name = TimerName(timer), colour = TimerColour(index), maxValue = MaxValue(timer) };
 
-    // The reading at the top of a timer's line: a node's whole range, or none for a LapRF, whose readings depend on its gain, so its
-    // line is fitted to them.
-    private static int? MaxValue(Detector timer) => timer.Type.HasFlag(DetectorType.ImmersionRC) ? null : ushort.MaxValue;
+    // The reading at the top of a timer's line: a node's whole range, an FPVGate's 0-255, or none for a LapRF, whose readings depend on
+    // its gain, so its line is fitted to them.
+    private static int? MaxValue(Detector timer)
+    {
+        if (timer.Type.HasFlag(DetectorType.ImmersionRC))
+        {
+            return null;
+        }
+        return timer.Type.HasFlag(DetectorType.FPVGate) ? byte.MaxValue : ushort.MaxValue;
+    }
 
     public static double ToMs(DateTime utcTime) => RssiTimeline.ToMs(utcTime);
 

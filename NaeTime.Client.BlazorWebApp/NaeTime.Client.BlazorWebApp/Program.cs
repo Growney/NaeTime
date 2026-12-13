@@ -37,6 +37,7 @@ builder.Services.AddNaeTimeEventReactions();
 builder.Services.AddImmersionRCHardware();
 builder.Services.AddBackpack();
 builder.Services.AddEsp32NodeTimers();
+builder.Services.AddFPVGateHardware();
 
 // Sends live RSSI to the browsers, in batches of what each has subscribed to (see RssiHub).
 builder.Services.AddSingleton<RssiDistributionService>();
@@ -60,7 +61,19 @@ builder.Services.AddNaeTimeOnlineClient(builder.Configuration);
 builder.Services.AddRazorComponents()
     .AddInteractiveWebAssemblyComponents();
 
+builder.Services.AddCors(x =>
+{
+    x.AddDefaultPolicy(p =>
+    {
+        p.AllowAnyHeader();
+        p.AllowAnyMethod();
+        p.AllowAnyOrigin();
+    });
+});
+
 WebApplication app = builder.Build();
+
+app.UseCors();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

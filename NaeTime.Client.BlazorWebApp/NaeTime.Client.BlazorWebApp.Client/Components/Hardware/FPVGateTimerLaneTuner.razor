@@ -1,0 +1,325 @@
+@using NaeTime.Client.BlazorWebApp.Client.Services
+@using NaeTime.Client.BlazorWebApp.Client.Components.Tuning
+@using NaeTime.Query.Abstractions.Models
+@implements IDisposable
+
+@* An FPVGate lane's Enter At and Exit At levels (0-255). A pass starts when RSSI rises above Enter At, and ends once it has stayed below
+   Exit At for 300 ms; the gate times it at its peak. *@
+
+@if (!Embedded)
+{
+    <NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart @ref=_rssiChart ChartType="fpvgate-rssi" ChartSeries=_chartSeries HorizontalLines=_horizontalLines MinValue="0" MaxValue="byte.MaxValue"></NaeTime.Client.BlazorWebApp.Client.Components.Hardware.RssiChart>
+}
+
+@if (_lane != null && _resolved != null)
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+        From the <b>@_profile?.Name</b> tuning profile; each value says where it comes from. Saving puts changes in the profile, which applies them.
+    </MudText>
+    <MudGrid Spacing="1">
+        <MudItem xs="6"><MudNumericField Label="@Label("Enter At", x => x.EntryThreshold)" T="byte" @bind-Value="_editEntry" Min="1" HelperText="A pass starts when RSSI rises above this" /></MudItem>
+        <MudItem xs="6"><MudNumericField Label="@Label("Exit At", x => x.ExitThreshold)" T="byte" @bind-Value="_editExit" HelperText="It ends once RSSI stays below this" /></MudItem>
+    </MudGrid>
+    <TuningProfileSaveBar PilotId="PilotId" HasLaneOverride="_resolved.Timer != null" HasPilotOverride="_resolved.Pilot != null" Notice="@_notice"
+                          OnSave="SaveToProfile" OnUndo="UndoProfileChanges" OnClearLane="ClearLaneOverride" OnClearPilot="ClearPilotOverride" />
+}
+else if (_lane != null)
+{
+    <MudGrid Spacing="1">
+        <MudItem xs="6"><MudNumericField Label="Enter At" T="byte" Value="CurrentEntry" ValueChanged="EntryChanged" Min="1" HelperText="Applied straight away" /></MudItem>
+        <MudItem xs="6"><MudNumericField Label="Exit At" T="byte" Value="CurrentExit" ValueChanged="ExitChanged" HelperText="Applied straight away" /></MudItem>
+    </MudGrid>
+}
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-1">@_error</MudAlert>
+}
+
+@code {
+    [Parameter]
+    public Guid TimerId { get; set; }
+    [Parameter]
+    public byte LaneId { get; set; }
+    /// <summary>
+    /// Shown on a page that charts the lane itself (the track tuner): no chart of its own, just the gate's settings. The page draws the
+    /// Enter At level from <see cref="OnThresholdChanged"/>.
+    /// </summary>
+    [Parameter]
+    public bool Embedded { get; set; }
+    /// <summary>The Enter At level the lane is set to, when it's first read and whenever it changes, for a chart elsewhere to draw.</summary>
+    [Parameter]
+    public EventCallback<float> OnThresholdChanged { get; set; }
+    /// <summary>The pilot flying the lane, if any, whose tuning profile override applies to it.</summary>
+    [Parameter]
+    public Guid? PilotId { get; set; }
+
+    [Inject]
+    private IFPVGateCommandHandler FPVGateCommandHandler { get; set; } = null!;
+    [Inject]
+    private IHardwareQueryHandler HardwareQueryHandler { get; set; } = null!;
+    [Inject]
+    private RssiService RssiService { get; set; } = null!;
+    [Inject]
+    private ITuningQueryHandler TuningQueryHandler { get; set; } = null!;
+    [Inject]
+    private ITuningCommandHandler TuningCommandHandler { get; set; } = null!;
+
+    /// <summary>The active tuning profile, which the lane is tuned from; null when there isn't one and the lane is tuned directly.</summary>
+    private TuningProfile? _profile;
+    /// <summary>What the profile tunes the lane to, and where each value comes from.</summary>
+    private ResolvedTuning<FPVGateLaneTuningSettings>? _resolved;
+    private Guid? _resolvedPilotId;
+    private byte _editEntry;
+    private byte _editExit;
+    private string? _notice;
+    private string? _error;
+
+    private FPVGateLane? _lane;
+
+    private RssiChart? _rssiChart;
+    private RssiListener? _listener;
+
+    private readonly List<RssiChart.HorizontalLine> _horizontalLines = new();
+
+    private readonly List<RssiChart.Series> _chartSeries = new()
+    {
+        new RssiChart.Series("rssi"),
+    };
+
+    private byte CurrentEntry => _lane?.EntryThreshold.Requested ?? _lane?.EntryThreshold.Confirmed ?? FPVGateLaneTuningSettings.BuiltIn.EntryThreshold!.Value;
+    private byte CurrentExit => _lane?.ExitThreshold.Requested ?? _lane?.ExitThreshold.Confirmed ?? FPVGateLaneTuningSettings.BuiltIn.ExitThreshold!.Value;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _lane = await HardwareQueryHandler.GetFPVGateLane(TimerId, LaneId);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't read the lane: {ex.Message}";
+        }
+
+        _horizontalLines.Add(new RssiChart.HorizontalLine("entry", CurrentEntry, 2f, "#198754"));
+        _horizontalLines.Add(new RssiChart.HorizontalLine("exit", CurrentExit, 2f, "#fd7e14"));
+
+        await LoadProfileAsync();
+
+        if (_lane != null)
+        {
+            await OnThresholdChanged.InvokeAsync(CurrentEntry);
+        }
+        if (!Embedded)
+        {
+            _listener = RssiService.Listen(RssiSubscription.Lane(LaneId), OnBatch);
+        }
+    }
+
+    public void Dispose()
+    {
+        _listener?.Dispose();
+    }
+
+    private void OnBatch(RssiBatch batch)
+    {
+        List<(DateTime UtcTime, float Value)> readings = batch.Readings
+            .Where(x => x.TimerId == TimerId && x.Lane == LaneId)
+            .Select(x => (x.UtcTime, x.Rssi))
+            .ToList();
+        if (readings.Count > 0)
+        {
+            _ = DrawAsync(readings);
+        }
+    }
+
+    private async Task DrawAsync(List<(DateTime UtcTime, float Value)> readings)
+    {
+        try
+        {
+            if (_rssiChart != null)
+            {
+                await _rssiChart.AddSeriesValues("rssi", readings);
+            }
+        }
+        catch
+        {
+            // Ignore JS errors
+        }
+    }
+
+    /// <summary>Draws the lane's levels on its chart: the card's own, or the Enter At level on the page's when it's embedded.</summary>
+    private async Task ShowLevelsAsync(byte entry, byte exit)
+    {
+        if (_rssiChart != null)
+        {
+            await _rssiChart.UpdateHorizontalLineValue("entry", entry);
+            await _rssiChart.UpdateHorizontalLineValue("exit", exit);
+        }
+        await OnThresholdChanged.InvokeAsync(entry);
+    }
+
+    private async Task EntryChanged(byte entry)
+    {
+        if (_lane is null)
+        {
+            return;
+        }
+        if (entry <= CurrentExit)
+        {
+            _error = "Enter At must be above Exit At";
+            return;
+        }
+
+        _error = null;
+        await FPVGateCommandHandler.RequestLaneEntryThreshold(TimerId, LaneId, entry);
+        _lane = _lane with { EntryThreshold = _lane.EntryThreshold with { Requested = entry } };
+        await ShowLevelsAsync(CurrentEntry, CurrentExit);
+    }
+
+    private async Task ExitChanged(byte exit)
+    {
+        if (_lane is null)
+        {
+            return;
+        }
+        if (exit >= CurrentEntry)
+        {
+            _error = "Exit At must be below Enter At";
+            return;
+        }
+
+        _error = null;
+        await FPVGateCommandHandler.RequestLaneExitThreshold(TimerId, LaneId, exit);
+        _lane = _lane with { ExitThreshold = _lane.ExitThreshold with { Requested = exit } };
+        await ShowLevelsAsync(CurrentEntry, CurrentExit);
+    }
+
+    protected override void OnParametersSet()
+    {
+        _listener?.Change(RssiSubscription.Lane(LaneId));
+
+        // A different pilot on the lane brings their override with them
+        if (_profile != null && PilotId != _resolvedPilotId)
+        {
+            Resolve();
+            ResetEdit();
+            _notice = null;
+        }
+    }
+
+    private async Task LoadProfileAsync()
+    {
+        try
+        {
+            _profile = await TuningQueryHandler.GetActiveProfile();
+        }
+        catch (Exception ex)
+        {
+            _profile = null;
+            _error = $"Couldn't read the active tuning profile: {ex.Message}";
+        }
+        Resolve();
+        ResetEdit();
+    }
+
+    private void Resolve()
+    {
+        _resolved = _profile?.ResolveFPVGateLane(TimerId, LaneId, PilotId);
+        _resolvedPilotId = PilotId;
+    }
+
+    private void ResetEdit()
+    {
+        if (_resolved != null)
+        {
+            _editEntry = _resolved.Value.EntryThreshold!.Value;
+            _editExit = _resolved.Value.ExitThreshold!.Value;
+        }
+    }
+
+    /// <summary>The name of a setting, with where its value comes from.</summary>
+    private string Label(string name, Func<FPVGateLaneTuningSettings, object?> value)
+        => _resolved == null ? name : $"{name} · {TuningText.Source(_resolved.SourceOf(value))}";
+
+    /// <summary>Saves what was changed into the active profile, at <paramref name="target"/>'s level; the profile then applies it.</summary>
+    private async Task SaveToProfile(TuningSaveTarget target)
+    {
+        if (_profile == null || _resolved == null)
+        {
+            return;
+        }
+
+        FPVGateLaneTuningSettings edited = new(_editEntry, _editExit);
+        string? error = edited.ToCommand().GetValidationError();
+        if (error != null)
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        FPVGateLaneTuningSettings changes = edited.ChangedFrom(_resolved.Value);
+        if (changes.IsEmpty)
+        {
+            _notice = "Nothing has changed";
+            return;
+        }
+
+        switch (target)
+        {
+            case TuningSaveTarget.Lane:
+                await TuningCommandHandler.SetFPVGateLaneOverride(_profile.Id, TimerId, LaneId, changes.Over(_resolved.Timer ?? FPVGateLaneTuningSettings.Empty).ToCommand());
+                break;
+            case TuningSaveTarget.Pilot when PilotId.HasValue:
+                await TuningCommandHandler.SetFPVGatePilotOverride(_profile.Id, PilotId.Value, changes.Over(_resolved.Pilot ?? FPVGateLaneTuningSettings.Empty).ToCommand());
+                break;
+            case TuningSaveTarget.ProfileDefault:
+                await TuningCommandHandler.SetFPVGateLaneDefaults(_profile.Id, changes.Over(_resolved.ProfileDefault).ToCommand());
+                break;
+            default:
+                return;
+        }
+
+        await ReloadProfileAsync();
+
+        // Values set at a higher level than the one saved to (e.g. by the pilot) still win on this lane
+        FPVGateLaneTuningSettings overridden = edited.ChangedFrom(_resolved!.Value);
+        _notice = overridden.IsEmpty
+            ? "Saved to the profile, which is applying it to the gate"
+            : $"Saved, but a higher level (the lane or pilot) still sets these on this lane, so they don't apply here: {TuningText.Describe(overridden)}";
+    }
+
+    private async Task ClearLaneOverride()
+    {
+        if (_profile != null)
+        {
+            await TuningCommandHandler.ClearFPVGateLaneOverride(_profile.Id, TimerId, LaneId);
+            await ReloadProfileAsync();
+            _notice = "Cleared this lane's override";
+        }
+    }
+
+    private async Task ClearPilotOverride()
+    {
+        if (_profile != null && PilotId.HasValue)
+        {
+            await TuningCommandHandler.ClearFPVGatePilotOverride(_profile.Id, PilotId.Value);
+            await ReloadProfileAsync();
+            _notice = "Cleared the pilot's override";
+        }
+    }
+
+    private void UndoProfileChanges()
+    {
+        ResetEdit();
+        _notice = null;
+    }
+
+    /// <summary>Reads the profile again after changing it, and shows what the lane is now tuned to.</summary>
+    private async Task ReloadProfileAsync()
+    {
+        await LoadProfileAsync();
+        if (_resolved?.Value is { EntryThreshold: byte entry, ExitThreshold: byte exit })
+        {
+            await ShowLevelsAsync(entry, exit);
+        }
+    }
+}

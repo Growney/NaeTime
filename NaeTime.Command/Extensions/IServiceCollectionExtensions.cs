@@ -9,6 +9,7 @@ public static class IServiceCollectionExtensions
     {
         services.AddTransient<IImmersionRCLapRFCommandHandler, ImmersionRCLapRFCommandHandler>();
         services.AddTransient<INaeTimeNodeCommandHandler, NaeTimeNodeCommandHandler>();
+        services.AddTransient<IFPVGateCommandHandler, FPVGateCommandHandler>();
         services.AddTransient<IOpenPracticeCommandHandler, OpenPracticeCommandHandler>();
         services.AddTransient<IPilotCommandHandler, PilotCommandHandler>();
         services.AddTransient<ITrackCommandHandler, TrackCommandHandler>();
