@@ -87,10 +87,10 @@
             <MudSpacer />
             @if (IsConnected)
             {
-                <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" OnClick="LoadOnline" Disabled="_busy" title="Refresh" />
+                <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" OnClick="LoadOnline" Disabled="_busy || _onlineLoading" title="Refresh" />
             }
         </div>
-        @if (_account == null)
+        @if (_account == null || (_onlineLoading && _startable.Count == 0))
         {
             <MudProgressLinear Indeterminate="true" />
         }
@@ -196,6 +196,7 @@
     private readonly Dictionary<Guid, Guid?> _selectedTracks = [];
     private string? _error;
     private bool _busy;
+    private bool _onlineLoading;
     private System.Threading.Timer? _timer;
 
     private bool IsConnected => _account?.State == OnlineConnectionState.Connected;
@@ -209,7 +210,13 @@
     {
         _sessions = new List<NaeTime.Query.Abstractions.Models.Session>(await SessionQueryHandler.GetAllSessions());
         _tracks = (await TrackQueryHandler.GetAllTracks()).OrderBy(x => x.Name).ToList();
-        await LoadOnline();
+        await LoadAccount();
+        // The sessions from NaeTime Online load after the local ones are shown, so an unreachable server doesn't hold up the page.
+        _ = InvokeAsync(async () =>
+        {
+            await LoadOnlineSessions();
+            StateHasChanged();
+        });
         // Keeps the sync status of published sessions up to date.
         _timer = new System.Threading.Timer(_ => InvokeAsync(async () =>
         {
@@ -220,24 +227,46 @@
 
     private async Task LoadOnline()
     {
+        await LoadAccount();
+        await LoadOnlineSessions();
+    }
+
+    // The connection state and links are held here, so they load quickly.
+    private async Task LoadAccount()
+    {
         try
         {
             _account = await OnlineQueryHandler.GetAccountStatus();
-            await LoadLinks();
-            if (IsConnected)
-            {
-                _clubs = await OnlineQueryHandler.GetClubs();
-                _startable = (await OnlineQueryHandler.GetOnlineSessions()).Where(x => x.LocalSessionId == null).ToList();
-            }
-            else
-            {
-                _clubs = [];
-                _startable = [];
-            }
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't load the NaeTime Online connection: {ex.Message}";
+        }
+        await LoadLinks();
+    }
+
+    // The clubs and their sessions come from NaeTime Online itself.
+    private async Task LoadOnlineSessions()
+    {
+        if (!IsConnected)
+        {
+            _clubs = [];
+            _startable = [];
+            return;
+        }
+        _onlineLoading = true;
+        try
+        {
+            _clubs = await OnlineQueryHandler.GetClubs();
+            _startable = (await OnlineQueryHandler.GetOnlineSessions()).Where(x => x.LocalSessionId == null).ToList();
         }
         catch (Exception ex)
         {
             _error = $"Couldn't load NaeTime Online sessions: {ex.Message}";
+        }
+        finally
+        {
+            _onlineLoading = false;
         }
     }
 
