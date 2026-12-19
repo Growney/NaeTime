@@ -53,6 +53,8 @@ window.rssiReview = (function () {
     var activityNames = ['No drone', 'Drone on', 'Flying', 'Over gate'];
     var verdictNames = ['Pass', 'Too small', 'Below typical', 'Too long'];
     var activityStripHeight = 4;
+    // More rejected peaks than this in view and they are drawn without labels, which could not be read at that density anyway.
+    var maxPeakLabels = 30;
     var minMillisPerPixel = 0.5;
     var maxMillisPerPixel = 5000;
     // Time grid steps, picked so lines are at least ~90px apart.
@@ -475,14 +477,26 @@ window.rssiReview = (function () {
             drawLabel(context, 'Threshold ' + Math.round(line.threshold), 0, y >= 17 ? y - 17 : y + 2, colours.entry, chartWidth, stacked ? line.colour : null);
         });
 
-        // Peaks, over the levels
+        // Peaks, over the levels. Drawn every frame while live, so only the ones in view are looked at; and when there are more
+        // rejected ones in view than can be read anyway (a timer seeing false peaks, zoomed out), they're drawn without their
+        // labels, which were most of the time a frame took.
+        var margin = 20 * review.millisPerPixel;
+        var rejectedInView = 0;
+        entry.lines.forEach(function (line) {
+            var end = peakLowerBound(line.peaks, to + margin);
+            for (var i = peakLowerBound(line.peaks, from - margin); i < end; i++) {
+                if (line.peaks[i].verdict !== 0) {
+                    rejectedInView++;
+                }
+            }
+        });
+        var labelPeaks = rejectedInView <= maxPeakLabels;
         var labelRow = 0;
         entry.lines.forEach(function (line) {
-            line.peaks.forEach(function (peak) {
+            var end = peakLowerBound(line.peaks, to + margin);
+            for (var i = peakLowerBound(line.peaks, from - margin); i < end; i++) {
+                var peak = line.peaks[i];
                 var x = timeToX(review, entry, peak.time);
-                if (x < -20 || x > chartWidth + 20) {
-                    return;
-                }
                 var y = valueToY(entry, line, peak.peak);
                 var accepted = peak.verdict === 0;
                 context.strokeStyle = accepted ? colours.peakAccepted : colours.peakRejected;
@@ -497,15 +511,36 @@ window.rssiReview = (function () {
                     context.lineTo(x - 5, y + 5);
                 }
                 context.stroke();
-                if (!accepted) {
+                if (!accepted && labelPeaks) {
                     // Why it wasn't counted, and how it compared with a typical pass
                     var text = (stacked ? line.name + ' · ' : '') + verdictNames[peak.verdict] +
                         (peak.typical > 0 ? ' · ' + Math.round(peak.height * 100 / peak.typical) + '% of typical' : ' · ' + peak.height);
                     drawLabel(context, text, x, Math.max(52, y - 26 - (labelRow % 2) * 16), colours.peakRejected, chartWidth, stacked ? line.colour : null);
                     labelRow++;
                 }
-            });
+            }
         });
+        if (!labelPeaks) {
+            drawLabel(context, rejectedInView + ' rejected peaks in view: zoom in to see why', 0, 34, colours.peakRejected, chartWidth, null);
+        }
+    }
+
+    // The first of a line's peaks (kept in time order) at or after t.
+    function peakLowerBound(peaks, t) {
+        var low = 0, high = peaks.length;
+        while (low < high) {
+            var mid = (low + high) >> 1;
+            if (peaks[mid].time < t) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        return low;
+    }
+
+    function byTime(a, b) {
+        return a.time - b.time;
     }
 
     // A timer's detection levels at time t, as a line of text: what it thinks is on the lane, and its levels.
@@ -1012,7 +1047,8 @@ window.rssiReview = (function () {
             if (!line) {
                 return;
             }
-            line.peaks = (peaks || []).slice();
+            // In time order, so the ones in view can be found quickly
+            line.peaks = (peaks || []).slice().sort(byTime);
             scheduleRender(review);
         },
 
@@ -1021,7 +1057,15 @@ window.rssiReview = (function () {
             if (!line || !peaks || peaks.length === 0) {
                 return;
             }
-            line.peaks = line.peaks.concat(peaks);
+            // Kept in time order; new peaks are nearly always the latest, so this is usually just an append
+            for (var i = 0; i < peaks.length; i++) {
+                var peak = peaks[i];
+                if (line.peaks.length === 0 || peak.time >= line.peaks[line.peaks.length - 1].time) {
+                    line.peaks.push(peak);
+                } else {
+                    line.peaks.splice(peakLowerBound(line.peaks, peak.time), 0, peak);
+                }
+            }
             scheduleRender(review);
         },
 

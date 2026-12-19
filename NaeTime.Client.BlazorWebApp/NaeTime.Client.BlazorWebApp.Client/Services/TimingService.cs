@@ -56,6 +56,14 @@ public sealed class TimingService : IAsyncDisposable
 {
     private static readonly SessionPilotTimingInfo NoTiming = new([], new Dictionary<Guid, Detection>(), [], new Dictionary<uint, OpenPracticeLapRecord>());
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
+    // The shortest gap between one round of loads and the next. A busy track (or a timer seeing false passes) sends timing changes
+    // several times a second; each round's loads are decoded on the browser's one thread, so without a gap the browser can spend
+    // most of its time loading. Changes in the gap are queued and loaded together. Last detections are shown straight away from
+    // their events, so lap gate passes don't wait for this.
+    private static readonly TimeSpan MinimumLoadInterval = TimeSpan.FromMilliseconds(750);
+    // Up to this many pilots changed at once are loaded one by one; more load the whole session. A pilot's timing is only their
+    // own detections and laps, so a few of them are far less to fetch and decode than everyone's.
+    private const int MaximumPilotLoads = 4;
 
     private sealed class SessionState(Guid sessionId)
     {
@@ -144,6 +152,17 @@ public sealed class TimingService : IAsyncDisposable
             return null;
         }
         return session.Timing ??= BuildSessionTiming(session);
+    }
+
+    /// <summary>
+    /// The pilots with timing in the session; null until the session has loaded. With <see cref="GetPilotTiming"/>, a cheaper way
+    /// to read pilots' detections than <see cref="GetSessionTiming"/>, which puts the whole session's timing together again after
+    /// any pilot's changes.
+    /// </summary>
+    public IReadOnlyCollection<Guid>? GetSessionPilotIds(Guid sessionId)
+    {
+        SessionState session = GetSession(sessionId);
+        return session.IsLoaded ? session.PilotTiming.Keys.ToList() : null;
     }
 
     /// <summary>The pilot's timing in the session; null until the session has loaded.</summary>
@@ -406,15 +425,25 @@ public sealed class TimingService : IAsyncDisposable
     {
         try
         {
+            DateTime lastRoundUtc = DateTime.MinValue;
             while (!cancellationToken.IsCancellationRequested)
             {
                 await _loadSignal.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+                // A session nothing has loaded yet is loaded straight away; anything else waits out the gap since the last round.
+                TimeSpan wait = lastRoundUtc + MinimumLoadInterval - DateTime.UtcNow;
+                if (wait > TimeSpan.Zero && !_sessions.Values.Any(x => !x.IsLoaded && _sessionsToLoad.ContainsKey(x.SessionId)))
+                {
+                    await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+                }
 
                 // Whole sessions first, so the changes queued while they loaded are loaded after them.
                 bool succeeded = await LoadSessionsAsync().ConfigureAwait(false);
                 succeeded &= await LoadLapTimeOverridesAsync().ConfigureAwait(false);
                 succeeded &= await LoadPilotTimingAsync().ConfigureAwait(false);
                 succeeded &= await LoadRacesAsync().ConfigureAwait(false);
+                // From the end of the round, so a slow load doesn't use up the gap
+                lastRoundUtc = DateTime.UtcNow;
 
                 if (!succeeded)
                 {
@@ -524,30 +553,41 @@ public sealed class TimingService : IAsyncDisposable
             Guid sessionId = session.SessionId;
             Guid trackId = session.TrackId.Value;
             List<Guid> pilotIds = changed.ToList();
-            try
+            if (pilotIds.Count > MaximumPilotLoads)
             {
-                if (pilotIds.Count > 1)
+                // When many pilots changed at once (e.g. the session's lap limits changed), one load of the whole session beats a
+                // load per pilot.
+                try
                 {
-                    // When several pilots changed at once (e.g. the session's lap limits changed), one load of the whole session
-                    // beats a load per pilot.
                     ApplySessionTiming(session, await QueryAsync(x => x.GetTimingInformation(sessionId, trackId)).ConfigureAwait(false));
                     RaiseChanged(new TimingChange(sessionId, null, TimingData.PilotTiming | TimingData.LastDetection));
                 }
-                else
+                catch (Exception ex)
                 {
-                    Guid pilotId = pilotIds[0];
+                    Console.WriteLine($"TimingService failed to load timing for session {sessionId}: {ex.Message}");
+                    foreach (Guid pilotId in pilotIds)
+                    {
+                        _pilotTimingToLoad[(sessionId, pilotId)] = 0;
+                    }
+                    succeeded = false;
+                }
+                continue;
+            }
+
+            // A few pilots, such as the ones who just passed the gate: just their timing, which is a fraction of the session's.
+            foreach (Guid pilotId in pilotIds)
+            {
+                try
+                {
                     ApplyPilotTiming(session, pilotId, await QueryAsync(x => x.GetTimingInformation(sessionId, trackId, pilotId)).ConfigureAwait(false));
                     RaiseChanged(new TimingChange(sessionId, pilotId, TimingData.PilotTiming | TimingData.LastDetection));
                 }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"TimingService failed to load timing for session {sessionId}: {ex.Message}");
-                foreach (Guid pilotId in pilotIds)
+                catch (Exception ex)
                 {
+                    Console.WriteLine($"TimingService failed to load timing for pilot {pilotId} in session {sessionId}: {ex.Message}");
                     _pilotTimingToLoad[(sessionId, pilotId)] = 0;
+                    succeeded = false;
                 }
-                succeeded = false;
             }
         }
         return succeeded;

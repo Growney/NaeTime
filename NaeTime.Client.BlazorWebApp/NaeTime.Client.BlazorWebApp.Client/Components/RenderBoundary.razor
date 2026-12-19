@@ -1,0 +1,27 @@
+@* Keeps what's inside from being drawn again every time the page around it is: it's only drawn again when Key changes. The
+   components inside still draw themselves whenever they need to. Use it around something heavy (a form full of fields, say) on a
+   page that redraws often for other reasons, and put everything the content depends on into Key. *@
+@ChildContent
+
+@code {
+    /// <summary>What the content depends on: it's drawn again, with the page's current values, only when this changes.</summary>
+    [Parameter, EditorRequired]
+    public string Key { get; set; } = string.Empty;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private string? _renderedKey;
+
+    protected override bool ShouldRender()
+    {
+        if (Key == _renderedKey)
+        {
+            return false;
+        }
+        _renderedKey = Key;
+        return true;
+    }
+
+    protected override void OnInitialized() => _renderedKey = Key;
+}

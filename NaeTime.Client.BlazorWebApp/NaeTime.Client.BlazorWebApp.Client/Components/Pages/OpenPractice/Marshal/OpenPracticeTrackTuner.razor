@@ -98,31 +98,35 @@
                             <LaneActivityIndicator TimerId="timer.Id" LaneId="_lane.Value" />
                             <TimerStatus TimerId="timer.Id" LaneId="_lane.Value" />
                         </div>
-                        @if (stored?.Type.HasFlag(DetectorType.ImmersionRC) == true)
-                        {
-                            <ImmersionRCLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()"
-                                                            OnThresholdChanged="x => _thresholds[timer.Id] = x" />
-                        }
-                        else if (stored?.Type.HasFlag(DetectorType.NaeTime) == true)
-                        {
-                            <NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()" />
-                        }
-                        else if (stored?.Type.HasFlag(DetectorType.FPVGate) == true && _lane.Value < stored.SupportedLanes)
-                        {
-                            <FPVGateTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()"
-                                                   OnThresholdChanged="x => _thresholds[timer.Id] = x" />
-                        }
-                        else
-                        {
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">This timer has no lane settings to tune here.</MudText>
-                        }
+                        @* The settings are a lot to draw, and redraw themselves as they change, so they aren't drawn again with the page *@
+                        <RenderBoundary Key="@($"{timer.Id}-{_lane}-{LanePilotId()}-{stored?.Type}-{stored?.SupportedLanes}")">
+                            @if (stored?.Type.HasFlag(DetectorType.ImmersionRC) == true)
+                            {
+                                <ImmersionRCLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()"
+                                                                OnThresholdChanged="x => _thresholds[timer.Id] = x" />
+                            }
+                            else if (stored?.Type.HasFlag(DetectorType.NaeTime) == true)
+                            {
+                                <NaeTimeNetworkNodeLapRFTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()" />
+                            }
+                            else if (stored?.Type.HasFlag(DetectorType.FPVGate) == true && _lane.Value < stored.SupportedLanes)
+                            {
+                                <FPVGateTimerLaneTuner TimerId="timer.Id" LaneId="_lane.Value" Embedded="true" PilotId="LanePilotId()"
+                                                       OnThresholdChanged="x => _thresholds[timer.Id] = x" />
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">This timer has no lane settings to tune here.</MudText>
+                            }
+                        </RenderBoundary>
                     </MudPaper>
                 </MudItem>
             }
         </MudGrid>
 
         @* The peaks the timers found in the window, to jump to *@
-        <LaneDetectionPanel Timers="_timers"
+        <LaneDetectionPanel @ref="_panel"
+                            Timers="_timers"
                             Detection="_detection"
                             IsLive="true"
                             ShowTimerLevels="false"
@@ -156,6 +160,7 @@
     private RssiService RssiService { get; set; } = null!;
 
     private RssiReviewView? _view;
+    private LaneDetectionPanel? _panel;
 
     private OpenPracticeSession? _session;
     private IEnumerable<Pilot> _pilots = [];
@@ -165,6 +170,16 @@
     private Dictionary<Guid, Detector> _detectors = new();
     private IReadOnlyList<OpenPracticeRace> _races = [];
     private IReadOnlyList<Detection> _laneDetections = [];
+    // The lane's detections by pilot, so a pilot's timing changing only reads that pilot's again
+    private readonly Dictionary<Guid, List<Detection>> _laneDetectionsByPilot = new();
+
+    // Timing changes come with every pass on every lane, so they're gathered up and read at most this often. The charts show
+    // live half a second behind now, so a detection marker is still on the chart about as it scrolls into view.
+    private static readonly TimeSpan _timingRefreshInterval = TimeSpan.FromMilliseconds(500);
+    private readonly HashSet<Guid> _changedPilots = new();
+    private bool _allPilotsChanged;
+    private bool _timingRefreshDue;
+    private bool _disposed;
 
     private byte? _lane;
     private int _windowMinutes = 3;
@@ -222,37 +237,106 @@
 
     private void OnTimingChanged(TimingChange change)
     {
-        if (change.Affects(Id, TimingData.PilotTiming | TimingData.Races))
+        if (!change.Affects(Id, TimingData.PilotTiming | TimingData.Races))
         {
-            _ = InvokeAsync(() =>
-            {
-                ReadTiming();
-                StateHasChanged();
-            });
+            return;
         }
+        _ = InvokeAsync(() =>
+        {
+            if (change.PilotId is Guid pilotId && (change.Data & TimingData.PilotTiming) != TimingData.None)
+            {
+                _changedPilots.Add(pilotId);
+            }
+            else if ((change.Data & TimingData.PilotTiming) != TimingData.None)
+            {
+                _allPilotsChanged = true;
+            }
+            if (!_timingRefreshDue)
+            {
+                _timingRefreshDue = true;
+                _ = RefreshTimingSoonAsync();
+            }
+        });
+    }
+
+    /// <summary>Reads what changed in the timing a moment from now, with whatever else changes meanwhile.</summary>
+    private async Task RefreshTimingSoonAsync()
+    {
+        await Task.Delay(_timingRefreshInterval);
+        if (_disposed)
+        {
+            return;
+        }
+        await InvokeAsync(() =>
+        {
+            _timingRefreshDue = false;
+            IReadOnlyList<Detector> timers = _timers;
+            bool all = _allPilotsChanged;
+            List<Guid> pilots = _changedPilots.ToList();
+            _allPilotsChanged = false;
+            _changedPilots.Clear();
+
+            bool changed = ReadTiming(all ? null : pilots);
+            // Only drawn again when something it shows changed: most passes are on other lanes
+            if (changed || !ReferenceEquals(timers, _timers))
+            {
+                StateHasChanged();
+            }
+        });
     }
 
     /// <summary>Reads the track, races and the lane's detections from the timing service.</summary>
-    private void ReadTiming()
+    /// <param name="changedPilots">The pilots whose detections to read again; null for everyone's.</param>
+    /// <returns>Whether the markers on the charts changed.</returns>
+    private bool ReadTiming(IReadOnlyCollection<Guid>? changedPilots = null)
     {
         _track = TimingService.GetSessionTrack(Id);
+        bool timersChanged = false;
         // Keep the same list while the track's timers are the same, so the charts aren't rebuilt.
         if (_track != null && !_timers.Select(x => x.Id).SequenceEqual(_track.Detectors.Select(x => x.Id)))
         {
             _timers = _track.Detectors;
             _liveFeed?.SetTimers(_timers.Select(x => x.Id));
+            timersChanged = true;
         }
         _races = TimingService.GetSessionRaces(Id) ?? [];
 
+        if (!_lane.HasValue)
+        {
+            _laneDetectionsByPilot.Clear();
+            _laneDetections = [];
+            return UpdateMarkers();
+        }
+
+        // Each pilot's timing is read on its own rather than through the session's, which would be put together again from every
+        // pilot's after each change.
         HashSet<Guid> timerIds = _timers.Select(x => x.Id).ToHashSet();
-        _laneDetections = _lane.HasValue
-            ? (TimingService.GetSessionTiming(Id)?.PilotDetections.Values ?? [])
-                .SelectMany(x => x.Values)
+        IReadOnlyCollection<Guid> pilotIds;
+        if (changedPilots == null || timersChanged)
+        {
+            _laneDetectionsByPilot.Clear();
+            pilotIds = TimingService.GetSessionPilotIds(Id) ?? [];
+        }
+        else
+        {
+            pilotIds = changedPilots;
+        }
+        foreach (Guid pilotId in pilotIds)
+        {
+            List<Detection> detections = (TimingService.GetPilotTiming(Id, pilotId)?.Detections ?? [])
                 .Where(x => x.Lane == _lane && x.TimerId.HasValue && timerIds.Contains(x.TimerId.Value))
-                .OrderBy(x => x.UtcTime)
-                .ToList()
-            : [];
-        UpdateMarkers();
+                .ToList();
+            if (detections.Count > 0)
+            {
+                _laneDetectionsByPilot[pilotId] = detections;
+            }
+            else
+            {
+                _laneDetectionsByPilot.Remove(pilotId);
+            }
+        }
+        _laneDetections = _laneDetectionsByPilot.Values.SelectMany(x => x).OrderBy(x => x.UtcTime).ToList();
+        return UpdateMarkers();
     }
 
     /// <summary>The lane's detections and races in the window, to mark on the charts.</summary>
@@ -378,7 +462,13 @@
         }
         _rangeEnd = end > _rangeEnd ? end : _rangeEnd;
 
-        bool redraw = peaks.Count > 0;
+        // New peaks only change the peak list, which redraws itself a few times a second at most: false peaks can come several a
+        // second, and drawing the whole page (with every timer's settings) for each of them is what used to slow it right down.
+        if (peaks.Count > 0)
+        {
+            _panel?.Refresh();
+        }
+        bool redraw = false;
         DateTime cutoff = _rangeEnd - Window;
         if (cutoff - _lastTrimUtc >= _trimInterval)
         {
@@ -390,6 +480,7 @@
             _peaks.RemoveAll(x => x.PassUtcTime < cutoff);
             await _view.TrimBeforeAsync(cutoff);
             // The peak list and the view's range move on with it
+            _panel?.Refresh();
             redraw = true;
         }
 
@@ -449,6 +540,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         TimingService.Changed -= OnTimingChanged;
         if (_liveFeed != null)
         {
